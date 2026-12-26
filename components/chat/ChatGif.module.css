@@ -2,33 +2,33 @@
 /* MEDIA-SIZE: the GIF box is reserved at its final 200px height before GIPHY answers or the GIF loads. */
 .play { position: relative; display: block; width: 100%; height: 200px; padding: 0; border: 0; background: var(--chat-panel-raised); color: var(--chat-text); cursor: pointer; }
 .image { display: block; width: 100%; height: 200px; object-fit: contain; }
-.badge { position: absolute; bottom: 10px; left: 10px; padding: 7px 10px; border-radius: 5px; background: #07110de8; color: #fff; font: 700 12px/1.4 var(--chat-font-ui); }
-.source { display: block; padding: 10px; font-size: 11px; color: var(--chat-muted); }
+.badge { position: absolute; bottom: 10px; left: 10px; padding: 7px 10px; border-radius: 5px; background: #07110de8; color: #fff; font: 700 calc(12px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); }
+.source { display: block; padding: 10px; font-size: calc(11px * var(--chat-text-scale, 1)); color: var(--chat-muted); }
 .tools { flex: 0 0 auto; }
-.button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--chat-line); border-radius: 6px; background: var(--chat-panel-raised); color: var(--chat-palm); font: 700 12px var(--chat-font-ui); cursor: pointer; }
+.button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--chat-line); border-radius: 6px; background: var(--chat-panel-raised); color: var(--chat-palm); font: 700 calc(12px * var(--chat-text-scale, 1)) var(--chat-font-ui); cursor: pointer; }
 .button:disabled { opacity: .5; cursor: not-allowed; }
 .panel { position: absolute; z-index: 5; bottom: calc(100% + 8px); left: 12px; right: 12px; margin: 0; box-shadow: 0 8px 32px var(--chat-shadow); padding: 12px; max-height: 42dvh; overflow-y: auto; border: 1px solid var(--chat-line); border-radius: 8px; background: var(--chat-panel); color: var(--chat-text); }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.panel p { margin: 8px 0; font-size: 12px; line-height: 1.5; color: var(--chat-muted); }
+.panel p { margin: 8px 0; font-size: calc(12px * var(--chat-text-scale, 1)); line-height: 1.5; color: var(--chat-muted); }
 .panel a { color: var(--chat-palm); }
-.panel label { display: block; font-size: 12px; margin: 10px 0 6px; }
-.panel input { width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--chat-line); border-radius: 5px; background: var(--chat-panel-raised); color: var(--chat-text); font-size: 16px; }
+.panel label { display: block; font-size: calc(12px * var(--chat-text-scale, 1)); margin: 10px 0 6px; }
+.panel input { width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--chat-line); border-radius: 5px; background: var(--chat-panel-raised); color: var(--chat-text); font-size: calc(16px * max(1, var(--chat-text-scale, 1))); }
 .button:focus-visible, .play:focus-visible, .source:focus-visible, .panel input:focus-visible, .panel a:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
 .library { margin-top: 12px; }
-.library .heading { margin: 12px 0 8px; font-size: 12px; }
+.library .heading { margin: 12px 0 8px; font-size: calc(12px * var(--chat-text-scale, 1)); }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .tile { padding: 0; border: 1px solid var(--chat-line); border-radius: 6px; overflow: hidden; background: var(--chat-panel-raised); color: var(--chat-text); cursor: pointer; }
 .tile img { width: 100%; height: 105px; object-fit: contain; }
 .tile:hover, .tile:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
 .attribution { display: block; width: 130px; height: auto; background: #000; padding: 4px; border-radius: 3px; }
-.selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; margin-top: 12px; }
-.panel summary { cursor: pointer; font-size: 12px; color: var(--chat-muted); margin-top: 12px; }
+.selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: calc(12px * var(--chat-text-scale, 1)); margin-top: 12px; }
+.panel summary { cursor: pointer; font-size: calc(12px * var(--chat-text-scale, 1)); color: var(--chat-muted); margin-top: 12px; }
 @media (max-width: 40rem) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-.addButton { width: 44px; height: 46px; padding: 0; font-size: 26px; font-weight: 400; line-height: 1; }
+.addButton { width: 44px; height: 46px; padding: 0; font-size: calc(26px * var(--chat-text-scale, 1)); font-weight: 400; line-height: 1; }
 .addMenu { position: absolute; z-index: 5; right: 18px; bottom: calc(100% + 8px); min-width: 180px; padding: 6px; border: 1px solid var(--chat-line); border-radius: 8px; background: var(--chat-panel); box-shadow: 0 8px 32px var(--chat-shadow); }
-.menuItem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 5px; background: var(--chat-panel); color: var(--chat-text); cursor: pointer; font-size: 13px; }
+.menuItem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 5px; background: var(--chat-panel); color: var(--chat-text); cursor: pointer; font-size: calc(13px * var(--chat-text-scale, 1)); }
 .menuItem:hover { background: var(--chat-panel-raised); }
 .menuItem:focus-visible { outline: 2px solid var(--chat-palm); }
-.gifIcon { border: 1px solid var(--chat-line); border-radius: 4px; padding: 4px; color: var(--chat-palm); font: 700 10px var(--chat-font-mono); }
+.gifIcon { border: 1px solid var(--chat-line); border-radius: 4px; padding: 4px; color: var(--chat-palm); font: 700 calc(10px * var(--chat-text-scale, 1)) var(--chat-font-mono); }
 .addMenuStart { left: 12px; right: auto; }

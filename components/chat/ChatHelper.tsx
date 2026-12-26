@@ -591,7 +591,7 @@ export default function ChatHelper({
         <div ref={listRef} className={styles.messages} aria-live="polite">
           {turns.length === 0 ? (
             <p className={styles.empty}>
-              Hi, I&apos;m Booker Bot. Ask about upcoming webinars, switching views, changing your theme, opening a room, or finding settings.
+              Hi, I&apos;m Booker Bot. Ask about upcoming webinars, switching views, changing your theme or text size, opening a room, or finding settings.
             </p>
           ) : null}
 

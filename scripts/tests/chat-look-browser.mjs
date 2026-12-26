@@ -202,7 +202,7 @@ try{
  await sleep(1500);
  assert.deepEqual(await old.evaluate(()=>window.__looks),['dark|'],'plain Dark throughout');
  assert.equal((await mainLook(old)).bg,plainDark);
- assert.deepEqual(await old.evaluate(async()=>(await fetch('/api/chat/theme',{cache:'no-store'})).json()),{theme:'dark',palette:null});
+ assert.deepEqual(await old.evaluate(async()=>(await fetch('/api/chat/theme',{cache:'no-store'})).json()),{theme:'dark',palette:null,textSize:null});
  // One left under a theme it does not belong to is ignored too.
  await sql(`update public.chat_activity_preferences set theme='terminal',palette='ocean' where account_id=${ACCOUNT}`);
  await old.reload({waitUntil:'domcontentloaded'});
@@ -219,7 +219,7 @@ try{
  await device(early,ahead,'light',null);
  await signIn(ahead,base,'alice@example.test',{next:'/chat?room=main'});
  await ahead.waitForFunction(()=>document.querySelector('main[data-theme]')?.dataset.theme==='dark',{timeout:30000});
- assert.deepEqual(await ahead.evaluate(async()=>{const r=await fetch('/api/chat/theme',{cache:'no-store'});return [r.status,await r.json()];}),[200,{theme:'dark',palette:null}]);
+ assert.deepEqual(await ahead.evaluate(async()=>{const r=await fetch('/api/chat/theme',{cache:'no-store'});return [r.status,await r.json()];}),[200,{theme:'dark',palette:null,textSize:null}]);
  await ahead.evaluate(()=>window.dispatchEvent(new CustomEvent('chat-open-profile-settings',{detail:'look'})));
  posted=savedToAccount(ahead);
  await pick(ahead,'rose');

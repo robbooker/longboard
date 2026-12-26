@@ -12,9 +12,9 @@
   background: var(--chat-composer, var(--chat-panel));
   box-shadow: 0 0 0 1px var(--chat-line);
   color: var(--chat-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   font-style: italic;
-  line-height: 18px;
+  line-height: calc(18px * var(--chat-text-scale, 1));
   white-space: nowrap;
   text-overflow: ellipsis;
   pointer-events: none;

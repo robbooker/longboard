@@ -383,7 +383,8 @@ describe("Juniper and Linden", () => {
     const head = rule(css.table, '[data-theme="linden"] .table thead th');
     expect(head["text-transform"]).toBe("uppercase");
     expect(head["letter-spacing"]).toBe("0.05em");
-    expect(head["font-size"]).toBe("11px");
+    // 11px, times the member's Text size (1 at Default).
+    expect(head["font-size"]).toBe("calc(11px * var(--chat-text-scale, 1))");
     expect(rule(css.table, '[data-theme="linden"] .table thead th[data-sorted]').color).toBe("var(--chat-palm)");
     const indigo = rule(css.table, '[data-theme="linden"] .table tbody tr[data-open] .symbol');
     expect(indigo["box-shadow"]).toBe("inset 3px 0 0 var(--chat-palm-fill)");

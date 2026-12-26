@@ -2,7 +2,7 @@
 .notice {
   margin: 6px 0 0;
   color: var(--chat-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   line-height: 1.5;
 }
 
@@ -30,7 +30,7 @@
   background: none;
   color: var(--chat-palm, currentColor);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   font-weight: 600;
   cursor: pointer;
   text-decoration: underline;

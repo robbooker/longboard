@@ -5,7 +5,7 @@
   flex: 0 0 100%;
   grid-column: 1 / -1;
   margin: 6px 0;
-  font: 12px/1.4 var(--chat-font-ui, system-ui);
+  font: calc(12px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui);
   text-align: left;
 }
 

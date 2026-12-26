@@ -3,11 +3,11 @@
 .list { height: 100%; min-height: 0; overflow: auto; padding: 8px 10px 12px; background: var(--chat-panel); color: var(--chat-text); font-family: var(--chat-font-ui); }
 .list button { font-family: inherit; cursor: pointer; }
 .list button:focus-visible, .back:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
-.hint { margin: 0; padding: 16px 8px; color: var(--chat-muted); font-size: 13px; line-height: 1.6; }
+.hint { margin: 0; padding: 16px 8px; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); line-height: 1.6; }
 .card { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--chat-panel); color: var(--chat-text); font-family: var(--chat-font-ui); }
 .bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-bottom: 1px solid var(--chat-line); }
-.back { flex: none; min-height: 32px; padding: 5px 10px; border: 1px solid var(--chat-line); border-radius: 6px; background: var(--chat-panel-raised); color: inherit; font: 500 13px var(--chat-font-ui); cursor: pointer; }
+.back { flex: none; min-height: 32px; padding: 5px 10px; border: 1px solid var(--chat-line); border-radius: 6px; background: var(--chat-panel-raised); color: inherit; font: 500 calc(13px * var(--chat-text-scale, 1)) var(--chat-font-ui); cursor: pointer; }
 .back:hover { background: var(--chat-palm-soft); }
-.name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 14px/1.2 var(--chat-font-ui); }
+.name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 calc(14px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui); }
 .conversation { flex: 1; min-height: 0; min-width: 0; position: relative; overflow: hidden; }
 @media (max-width: 760px) { .back { min-height: 44px; } }

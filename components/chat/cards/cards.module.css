@@ -3,8 +3,8 @@
    elements are sized here, so new columns (#548) keep working. */
 .gainers.gainers { height: 100%; min-height: 0; padding: 0; overflow: auto; background: var(--chat-panel); display: flex; flex-direction: column; }
 .gainers.gainers > div { padding: 8px 10px; gap: 8px; overflow: visible; }
-.gainers.gainers p { font-size: 12px; }
-.gainers.gainers table { font-size: 12.5px; }
+.gainers.gainers p { font-size: calc(12px * var(--chat-text-scale, 1)); }
+.gainers.gainers table { font-size: calc(12.5px * var(--chat-text-scale, 1)); }
 .gainers.gainers th,
 .gainers.gainers td { padding: 5px 7px; }
 /* #383: the News Feed on a card. The feed itself is the scroller (it keeps its place when new
@@ -35,10 +35,10 @@
    while the room is not live it holds one short line instead. */
 /* #510: while the room is not live the card is a panel in the member's theme; once it is, the player covers it (dark in every theme). */
 .liveVideo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--chat-panel); color: var(--chat-text); }
-.liveVideoNote { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; padding: 16px; font: 400 13px/1.4 var(--chat-font-ui); text-align: center; }
-.liveVideoNote strong { font-size: 15px; font-weight: 600; }
+.liveVideoNote { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; padding: 16px; font: 400 calc(13px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); text-align: center; }
+.liveVideoNote strong { font-size: calc(15px * var(--chat-text-scale, 1)); font-weight: 600; }
 .liveVideoNote span { color: var(--chat-muted); }
-.studioNoteLink { display: inline-flex; align-items: center; min-height: 30px; padding: 4px 10px; border: 1px solid var(--chat-line); border-radius: 7px; color: var(--chat-text); font-size: 12px; font-weight: 500; text-decoration: none; }
+.studioNoteLink { display: inline-flex; align-items: center; min-height: 30px; padding: 4px 10px; border: 1px solid var(--chat-line); border-radius: 7px; color: var(--chat-text); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 500; text-decoration: none; }
 .studioNoteLink:hover { border-color: var(--chat-muted); }
 
 /* Studio live video inside a Dual, Quad or Six view card: mirrors StageVideo's fill layout. */
@@ -55,7 +55,7 @@
   container-type: size;
   background: #000000;
   color: #e6eaf0;
-  font: 400 13px/1.4 var(--chat-font-ui, system-ui, sans-serif);
+  font: 400 calc(13px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui, sans-serif);
 }
 .studioStageWrap,
 .studioControls {
@@ -101,7 +101,7 @@
   border-radius: 4px;
   background: #d13438;
   color: #ffffff;
-  font-size: 10px;
+  font-size: calc(10px * var(--chat-text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.06em;
   flex: none;
@@ -119,7 +119,7 @@
 .studioRoomName {
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -127,7 +127,7 @@
 }
 .studioStatusNote {
   flex: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--chat-text-scale, 1));
   color: #f5b83d;
 }
 .studioSoundPrompt {
@@ -144,7 +144,7 @@
   border-radius: 999px;
   background: #ffffff;
   color: #0a0d12;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
@@ -158,7 +158,7 @@
   border-radius: 8px;
   background: #f5b83d;
   color: #0a0d12;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   font-weight: 700;
   cursor: pointer;
 }
@@ -202,7 +202,7 @@
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.06);
   color: #e6eaf0;
-  font-size: 11px;
+  font-size: calc(11px * var(--chat-text-scale, 1));
   font-weight: 600;
   white-space: nowrap;
   text-decoration: none;

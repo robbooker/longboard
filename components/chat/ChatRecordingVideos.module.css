@@ -13,7 +13,7 @@
 .play::before { content: ""; margin-left: 6px; border-style: solid; border-width: 13px 0 13px 22px; border-color: transparent transparent transparent #fff; }
 .still:hover .play { background: rgba(255, 255, 255, .26); }
 .caption { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 2px; padding: 10px 14px 12px; text-align: left; background: linear-gradient(transparent, rgba(0, 0, 0, .55)); }
-.label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .8; }
-.title { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.label { font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .8; }
+.title { overflow: hidden; font-size: calc(14px * var(--chat-text-scale, 1)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 480px) { .play { width: 54px; height: 54px; } .play::before { border-width: 10px 0 10px 17px; margin-left: 5px; } }
 @media (prefers-reduced-motion: reduce) { .play { transition: none; } }

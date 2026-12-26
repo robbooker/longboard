@@ -4,29 +4,29 @@
 /* Three across, two down, filling the window on a monitor. */
 .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .cardHeader { gap: 6px; padding: 4px 6px 4px 10px; min-height: 44px; }
-.cardTitle { flex: 1; min-width: 0; margin: 0; font: 600 14px/1.2 var(--chat-font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cardKind { display: inline-block; margin-right: 6px; padding: 1px 5px; border-radius: 4px; background: var(--chat-panel-raised); color: var(--chat-muted); font-size: 11px; font-weight: 600; vertical-align: 1px; }
-.headerButton { border: 1px solid var(--chat-line); border-radius: 6px; background: var(--chat-panel-raised); color: inherit; padding: 5px 9px; font: 500 13px var(--chat-font-ui); cursor: pointer; flex: none; }
+.cardTitle { flex: 1; min-width: 0; margin: 0; font: 600 calc(14px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardKind { display: inline-block; margin-right: 6px; padding: 1px 5px; border-radius: 4px; background: var(--chat-panel-raised); color: var(--chat-muted); font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; vertical-align: 1px; }
+.headerButton { border: 1px solid var(--chat-line); border-radius: 6px; background: var(--chat-panel-raised); color: inherit; padding: 5px 9px; font: 500 calc(13px * var(--chat-text-scale, 1)) var(--chat-font-ui); cursor: pointer; flex: none; }
 .headerButton:hover { background: var(--chat-palm-soft); }
 .headerButton:focus-visible, .picker :focus-visible, .viewSwitch a:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
 .viewSwitch { display: flex; gap: 2px; margin-left: auto; margin-right: 4px; padding: 2px; border: 1px solid var(--chat-line); border-radius: 8px; }
-.viewSwitch a { padding: 5px 12px; border-radius: 6px; font-size: 14px; }
+.viewSwitch a { padding: 5px 12px; border-radius: 6px; font-size: calc(14px * var(--chat-text-scale, 1)); }
 .viewSwitch a[aria-current="page"] { background: var(--chat-palm-soft); font-weight: 600; }
 
 .picker { position: absolute; inset: 0; z-index: 5; overflow: auto; padding: 14px 16px; background: var(--chat-panel); }
-.picker h3 { margin: 0 0 10px; font-size: 15px; }
+.picker h3 { margin: 0 0 10px; font-size: calc(15px * var(--chat-text-scale, 1)); }
 .picker fieldset { margin: 0 0 12px; padding: 0; border: 0; display: grid; gap: 6px; }
-.picker legend { margin-bottom: 6px; color: var(--chat-muted); font-size: 13px; }
+.picker legend { margin-bottom: 6px; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); }
 .typeOption { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--chat-line); border-radius: 8px; cursor: pointer; }
 .typeOption:has(input:checked) { border-color: var(--chat-palm); background: var(--chat-palm-soft); }
 .typeOption input { margin-top: 3px; accent-color: var(--chat-palm); }
 .typeOption span { display: flex; flex-direction: column; gap: 2px; }
-.typeOption small { color: var(--chat-muted); font-size: 12px; }
-.sourceLabel { display: grid; gap: 6px; color: var(--chat-muted); font-size: 13px; }
-.sourceLabel select { font: 600 14px var(--chat-font-ui); color: var(--chat-text); background: var(--chat-panel-raised); border: 1px solid var(--chat-line); border-radius: 6px; padding: 8px; }
-.pickerNote { margin: 8px 0 0; color: var(--chat-error); font-size: 13px; }
+.typeOption small { color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); }
+.sourceLabel { display: grid; gap: 6px; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); }
+.sourceLabel select { font: 600 calc(14px * var(--chat-text-scale, 1)) var(--chat-font-ui); color: var(--chat-text); background: var(--chat-panel-raised); border: 1px solid var(--chat-line); border-radius: 6px; padding: 8px; }
+.pickerNote { margin: 8px 0 0; color: var(--chat-error); font-size: calc(13px * var(--chat-text-scale, 1)); }
 .pickerActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-.pickerActions button { border: 1px solid var(--chat-line); border-radius: 8px; background: var(--chat-panel-raised); color: inherit; padding: 8px 12px; cursor: pointer; font: 500 14px var(--chat-font-ui); }
+.pickerActions button { border: 1px solid var(--chat-line); border-radius: 8px; background: var(--chat-panel-raised); color: inherit; padding: 8px 12px; cursor: pointer; font: 500 calc(14px * var(--chat-text-scale, 1)) var(--chat-font-ui); }
 .pickerActions .primary { background: var(--chat-palm); border-color: var(--chat-palm); color: var(--chat-bg); font-weight: 600; }
 .pickerActions button:disabled { opacity: 0.5; cursor: not-allowed; }
 
