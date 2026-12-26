@@ -348,6 +348,8 @@ export const TESTS = [
   { name: 'chat-ss-theme', timeout: 360 },
   { name: 'chat-quad-pin-collapse' },
   { name: 'chat-quick-switch' },
+  // #415 Trader Radio: the Gainers control, the listening states, a squawk playing, the Quad marker (made-up routes and clip).
+  { name: 'chat-radio', area: 'radio', fixture: 'none' },
   { name: 'chat-reaction-footer', retired: 'Checks the palm/lemon reaction footer (#259), which the message reaction picker replaced; the picker is covered by chat-message-reactions, chat-announcement-likes and chat-mobile-reaction-details.' },
   { name: 'chat-reaction-timeout', fixture: 'none' },
   { name: 'chat-reactions-review', fixture: 'none' },

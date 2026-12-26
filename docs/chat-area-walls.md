@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, and the Trading Desk. Each area is a group of files that do
+the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, and the Trading Desk. Each area is a group of files that do
 one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -606,6 +606,21 @@ original that rides along with a sent DM (`lib/chatPendingMessages.ts`, shared).
 
 Allowed crossings: none.
 
+#### Radio (`radio`, 8 files)
+
+Trader Radio in the Gainers room: the play and pause control, the page's one player and its
+listening rules, who may listen, and the routes for the listening key, the shared playout and the
+clips.
+
+Lives in: `lib/chatRadio*`, `components/chat/ChatRadio*`, `components/chat/room/useChatRadio.ts`,
+`app/api/chat/radio/`.
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ChatRadio.tsx` | The Trader Radio control, and the "Trader Radio playing" marker outside the Gainers room | Only `room/ChatHeader.tsx`, `QuadChat.tsx` and `SixChat.tsx` |
+
+Allowed crossings: none.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -622,7 +637,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
 `whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
-`deskstrip`, `polls`, `news`, `clarity`, `desk`.
+`deskstrip`, `polls`, `news`, `clarity`, `radio`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
@@ -712,6 +727,11 @@ now (`ClarityComposerTools` in `components/chat/ClarityComposer.tsx`), which dra
 DM screen drew; that file also passes on the hook and the "My original" note, so it is the DM
 screen's one way in. Clarity had no browser test; `chat-clarity` was written with the wall.
 
+### Into Radio (0)
+
+None, and nothing had to move: the control was already the one file anything outside imports. What
+it lacked was a browser test, which every area must have; `chat-radio` was written with the wall.
+
 ### Worth a look, though the wall allows it
 
 - Membership and Billing leans on shared chat code that has no wall: the chat sign-in
@@ -752,8 +772,6 @@ screen's one way in. Clarity had no browser test; `chat-clarity` was written wit
   bot?" for Superstar Shorts and TV as well as the Crossword. A shared, plainly named gate would
   say so.
 - Not walled yet, and why:
-  - Radio (8 files, one front door: `components/chat/ChatRadio.tsx`). Ready to wall, but every
-    area must have a browser test (a test checks it) and Radio has none. Write one, then wall it.
   - The bell, toasts and room-notify choices (10 files). Eight of the ten are read all over the
     chat (the unread counts, the pop-up alert switches). They are shared plumbing, not an area.
 - `lib/chatGainersFacts.ts`, `lib/chatGainersBorrow.ts` and `lib/chatDirectMessages.ts` are public

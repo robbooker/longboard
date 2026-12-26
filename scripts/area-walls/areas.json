@@ -520,6 +520,21 @@
         { "file": "lib/clarity/drafts.ts", "offers": "The one call made after a reviewed DM is sent: saves what the sender first wrote beside the message (saveClarityDraft).", "onlyFrom": ["app/api/chat/inbox/route.ts"] }
       ],
       "allowed": []
+    },
+    {
+      "id": "radio",
+      "name": "Radio",
+      "protects": "Trader Radio in the Gainers room: the play and pause control, the page's one player and its listening rules, who may listen, and the routes for the listening key, the shared playout and the clips.",
+      "files": [
+        "lib/chatRadio**",
+        "components/chat/ChatRadio**",
+        "components/chat/room/useChatRadio.ts",
+        "app/api/chat/radio/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatRadio.tsx", "offers": "The Trader Radio control: play, pause, what is playing and volume in the Gainers room, and the small 'Trader Radio playing' marker everywhere else.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] }
+      ],
+      "allowed": []
     }
   ]
 }
