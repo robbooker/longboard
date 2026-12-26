@@ -78,6 +78,39 @@ describe("card layout route", () => {
     expect((await response.json()).layout).toEqual(expected);
     expect(upsert.mock.calls[0][0]).toMatchObject({ account_id: "acct-1", view: "six", slots: expected });
   });
+  it("card stacks: saves a spot's whole stack, checked card by card, and reads it back", async () => {
+    auth.mockResolvedValue(ssMember);
+    const { db, upsert } = fakeDb();
+    admin.mockReturnValue(db);
+    const ss = { type: "room", source: "shortscout" }, table = { type: "gainers-table", source: "" }, social = { type: "room", source: "social" };
+    const response = await post({
+      view: "six",
+      layout: [
+        // LB is not theirs: it leaves the stack, and the card that was showing still shows.
+        { ...table, stack: [{ type: "room", source: "main" }, ss, table, social], at: 2 },
+        // The same card as in the first spot's stack, and the same stack-less card twice: allowed.
+        ss,
+        ss,
+        // Only one card of this stack is theirs: a plain card again.
+        { type: "room", source: "main", stack: [{ type: "room", source: "main" }, social], at: 0 },
+      ],
+    });
+    expect(response.status).toBe(200);
+    const expected = [{ ...table, stack: [ss, table, social], at: 1 }, ss, ss, social, null, null];
+    expect((await response.json()).layout).toEqual(expected);
+    expect(upsert.mock.calls[0][0]).toMatchObject({ account_id: "acct-1", view: "six", slots: expected });
+    // Read back as saved; and a row saved before stacks (plain cards) reads as it always did.
+    admin.mockReturnValue(fakeDb(expected).db);
+    expect((await (await get()).json()).layout).toEqual(expected);
+    admin.mockReturnValue(fakeDb([ss, null, table]).db);
+    expect((await (await get()).json()).layout).toEqual([ss, null, table, null, null, null]);
+    // A stack that is not well formed is refused whole, before anything is read or saved.
+    const bad = fakeDb();
+    admin.mockReturnValue(bad.db);
+    for (const layout of [[{ ...ss, stack: [ss, social], at: 5 }], [{ ...ss, stack: Array(9).fill(ss), at: 0 }], [{ ...ss, stack: [ss, { ...social, more: 1 }], at: 0 }]])
+      expect((await post({ view: "six", layout })).status).toBe(400);
+    expect(bad.upsert).not.toHaveBeenCalled();
+  });
   it("#383: saves the News Feed card for Gainers members and empties it for everyone else", async () => {
     auth.mockResolvedValue(ssMember);
     admin.mockReturnValue(fakeDb().db);

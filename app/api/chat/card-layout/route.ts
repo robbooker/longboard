@@ -15,8 +15,14 @@ const parseView = (value: unknown): View | null => (value === "six" ? value : nu
  * #379: a member's saved card layout for a multi-card view (Six). GET ?view=six returns it checked
  * against what the member can reach right now; POST {view, layout} checks and saves it. Cards the
  * member can't use (unknown types, rooms they're not in, DMs that aren't theirs, the Gainers Table
- * without the Gainers room, repeats) are saved and returned as empty slots; a malformed body is a 400.
+ * without the Gainers room) are saved and returned as empty slots; a malformed body is a 400.
  * The account always comes from the verified sign-in, never from the request.
+ *
+ * Card stacks: a spot may hold a stack of up to eight cards (lib/chatCardStacks.ts). It is saved in
+ * the same `slots` column as { type, source, stack: [...], at }, where type and source are the card
+ * being shown; a spot with one card is saved as { type, source }, as before. Every card in a stack
+ * is checked like any other, and the ones the member can't use are dropped from it. The same card
+ * may be in more than one spot.
  *
  * #470: the row also keeps Six's card widths (`widths`, or null for even). GET returns them as
  * `widths`; a POST that includes `widths` saves them (null resets to even), and one without leaves
