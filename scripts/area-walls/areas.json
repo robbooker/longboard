@@ -568,6 +568,14 @@
         { "file": "lib/chatReads/activity.ts", "offers": "The bell's read, shared with the combined updates route, and the call that drops a member's remembered read after they act on a DM.", "onlyFrom": ["app/api/chat/updates/route.ts", "app/api/chat/inbox/route.ts"] }
       ],
       "allowed": []
+    },
+    {
+      "id": "designvote",
+      "name": "Design Vote",
+      "protects": "The public design vote: the blind knockout between designs, the voter cookie, the saved picks, the optional prize draw entry and its rules page, and the admin results and draw. Its content files hold the style names, which must never reach the voting page.",
+      "files": ["lib/designVote/**", "components/designVote/**", "content/designVote**", "app/design-vote/**", "app/api/design-vote/**", "app/chat/design-vote/**", "app/api/chat/design-vote/**"],
+      "public": [],
+      "allowed": []
     }
   ]
 }

@@ -542,4 +542,9 @@ export const TESTS = [
   // Signed out at /chat?page=free-willy: the sign-in page keeps the page, and signing in lands on Free Willy
   // (1280 and 390 wide); a made-up or off-site page is dropped; no page is as before.
   { name: 'chat-login-keeps-page', timeout: 300 },
+  // The public design vote as it ships (open, three screens of ten): signed-out voting by cookie, resume after a reload,
+  // a forged pick refused, tall phone pictures never cropped, the finished page (code names only once finished, runners-up,
+  // every design, how everyone voted, the one question, the prize draw, the offer card), a phone, no code name or email
+  // in anything an unfinished voter's browser is sent, results and the CSV file for admins only, the draw shut until voting closes.
+  { name: 'chat-design-vote', area: 'designvote', timeout: 600 },
 ];
