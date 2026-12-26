@@ -5,6 +5,9 @@
 //   3. the TradeZero borrow cost (tradezero.mjs, through the same borrowRound the desktop runs).
 // The DilutionTracker News tab read (#387) needs a signed-in browser and stays on the desktop, as does
 // reading a company's page when the API can't answer for it.
+// With GAINERS_NEWS_ON_SERVER set ("shadow" or "1"; off by default) a run also asks for each ticker's
+// press releases from a source that needs no browser, last of all (lib/gainersLookupServerNews.ts). That
+// is beside the desktop's News tab read, never instead of it.
 //
 // Every limit of the desktop program holds here, with its memory kept in the database (gainersLookupStore):
 //  * One run at a time: a run takes the lease or does nothing, so two runs can never both ask TradeZero.
@@ -27,6 +30,8 @@ import { parseGainersIb, type GainersIbInput } from "@/lib/chatGainersIb";
 import { parseGainersBorrow, type GainersBorrowInput } from "@/lib/chatGainersBorrow";
 import { parseGainersFacts, type GainersFactsInput } from "@/lib/chatGainersFacts";
 import type { GainersLookupLists } from "@/lib/chatGainersLookup";
+import type { GainersNewsItemInput } from "@/lib/chatGainersNews";
+import { NEWS_CAP_MS, newsPart, serverNewsEnv } from "@/lib/gainersLookupServerNews";
 import { BORROW_CLAIM_MS, SERVER_ALIVE_MS, dayJustStarted, serverLookupEnv, type LookupState, type LookupStore, type LookupWork } from "@/lib/gainersLookupStore";
 import { createDtApi } from "../scripts/gainers-lookup/dt-api.mjs";
 import { createIbReader, ibPosts, ibRowsFor, ibUnsent } from "../scripts/gainers-lookup/ib.mjs";
@@ -54,6 +59,10 @@ export type GainersLookupDeps = {
   saveBorrow: (day: string, borrow: GainersBorrowInput) => Promise<boolean>;
   saveIb: (ib: GainersIbInput) => Promise<number | null>;
   ibFor: (tickers: string[]) => Promise<Map<string, GainersIb> | null>;
+  /** The server's press releases for one ticker, saved WITHOUT marking it read for the day (GAINERS_NEWS_ON_SERVER=1 only). */
+  saveNews?: (ticker: string, items: GainersNewsItemInput[]) => Promise<number | null>;
+  /** #436: the newest release under the stock's first alert today, after a save. */
+  postHeadline?: (day: string, ticker: string) => Promise<unknown>;
   /** One file from IB's FTP server (lib/gainersIbFtp.ts). */
   ftpGet: (name: string, options?: { timeout?: number }) => Promise<Buffer>;
   fetch?: typeof globalThis.fetch;
@@ -70,6 +79,8 @@ export type GainersLookupResult = {
   facts?: number;
   ib?: number;
   borrow?: number;
+  /** Tickers asked for press releases this run (only with GAINERS_NEWS_ON_SERVER set). */
+  news?: number;
 };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : "failed");
@@ -285,6 +296,19 @@ export async function runGainersLookup(given: GainersLookupDeps): Promise<Gainer
       say(`borrow: ${message(error)}`);
       return 0;
     });
+    // Press releases (off unless GAINERS_NEWS_ON_SERVER is "shadow" or "1"): beside the desktop's read, never
+    // instead of it. Last, so the borrow checks never wait for it: in what is left of the run, NEWS_CAP_MS at most.
+    const news = serverNewsEnv(given.env);
+    if (news.mode !== "off") {
+      const saveNews = deps.saveNews;
+      if (!news.fmpKey) say("news skipped: FMP_API_KEY isn't set");
+      else if (news.mode === "on" && !saveNews) say("news skipped: it can't be saved here");
+      else if (now() < started + RUN_BUDGET_MS)
+        result.news = await newsPart({ store, mode: news.mode, key: news.fmpKey, fetch: deps.fetch, now, sleep: deps.sleep, say, saveNews: saveNews ?? (async () => null), postHeadline: deps.postHeadline }, day, lists, work, Math.min(started + RUN_BUDGET_MS, now() + NEWS_CAP_MS)).catch((error) => {
+          say(`news: ${message(error)} (is the 20270208120000 migration applied?); nothing more asked this run`);
+          return 0;
+        });
+    }
     return result;
   } catch (error) {
     say(`run failed: ${message(error)}`);

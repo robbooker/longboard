@@ -643,6 +643,23 @@ describe("/api/chat/gainers/facts news reads (#387)", () => {
     vi.useRealTimers();
     delete process.env.CHAT_GAINERS_LOOKUP_TOKEN;
   });
+  it("drops the server's copies after every desktop read, whatever the news switch says", async () => {
+    const { POST } = await import("@/app/api/chat/gainers/facts/route");
+    try {
+      for (const value of [undefined, "shadow", "0", "1"]) {
+        vi.clearAllMocks();
+        if (value === undefined) delete process.env.GAINERS_NEWS_ON_SERVER;
+        else process.env.GAINERS_NEWS_ON_SERVER = value;
+        const response = await POST(post(news));
+        expect(await response.json()).toEqual({ saved: 2, ticker: "NEWT", kind: "news", headline: "unavailable" });
+        // The desktop's own save (which marks the day) first, then the clean-up, then the headline.
+        expect(rpc.mock.calls.map(([name]) => name)).toEqual(["save_chat_gainers_news", "chat_gainers_news_drop_server_copies", "post_chat_gainers_alert_news"]);
+        expect(rpc).toHaveBeenCalledWith("chat_gainers_news_drop_server_copies", { p_ticker: "NEWT" });
+      }
+    } finally {
+      delete process.env.GAINERS_NEWS_ON_SERVER;
+    }
+  });
   it("saves one ticker's read for today, keyed by DilutionTracker's id or the link", async () => {
     const { POST } = await import("@/app/api/chat/gainers/facts/route");
     const response = await POST(post(news));

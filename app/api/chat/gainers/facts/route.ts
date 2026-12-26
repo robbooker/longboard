@@ -2,7 +2,7 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { gainersAuthorized } from "@/lib/chatGainers";
 import { parseGainersBorrow } from "@/lib/chatGainersBorrow";
 import { parseGainersIb } from "@/lib/chatGainersIb";
-import { gainersLookupLists, saveGainersBorrow, saveGainersFacts, saveGainersIb } from "@/lib/chatGainersLookup";
+import { dropServerNewsCopies, gainersLookupLists, saveGainersBorrow, saveGainersFacts, saveGainersIb } from "@/lib/chatGainersLookup";
 import { parseGainersNews } from "@/lib/chatGainersNews";
 import { postGainersAlertNews } from "@/lib/chatGainersAlertNews";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
@@ -38,7 +38,9 @@ function refused(request: NextRequest) {
  * #664: while the server job (/api/cron/gainers-lookup) is switched on, the lists leave out what it
  * does itself, so the lookup program on Rob's computer (whatever its version) never doubles it up: a
  * part the server has comes back empty (`borrow`, `tickers`), and `needs` keeps only the tickers whose
- * facts the DilutionTracker API can't give (the page is their fallback). `news` is never the server's.
+ * facts the DilutionTracker API can't give (the page is their fallback). `news` is never the server's:
+ * even with GAINERS_NEWS_ON_SERVER on, the server's press releases never mark a ticker read, so `news`
+ * lists it until the desktop's own DilutionTracker read is saved.
  * `server` says which parts the server has right now; a part goes back to the desktop when the job
  * stops, its DilutionTracker API is paused, or Interactive Brokers stops answering it (serverHandOver).
  * TradeZero checks go back one way only, for the rest of the day, and `borrow` never lists a ticker the
@@ -122,6 +124,9 @@ export async function POST(request: NextRequest) {
       p_items: news.items,
     });
     if (error) return json({ error: "lookup_unavailable" }, 503);
+    // The server job's copy of a release this read brought with a link of its own goes, so a release is
+    // never two rows. Whatever GAINERS_NEWS_ON_SERVER says now: its rows outlive the switch.
+    await dropServerNewsCopies(db, news.ticker);
     // #436: the newest release under the stock's first alert today (once; the database decides and
     // guards). A failure here never fails the saved read.
     const headline = await postGainersAlertNews(db, day, news.ticker);

@@ -1,8 +1,9 @@
 // #437: a Gainers Table row's press releases. Clicking (or tapping) a row opens a panel under it with
 // that stock's releases from the last 30 days, newest first: time, wire and the headline as a link.
-// Only DilutionTracker's releases, as the lookup program already saves them once a day per ticker
-// (#387, public.chat_gainers_news, read through public.chat_gainers_news_for). Nothing here reads
-// another news source. The route is /api/chat/gainers/news?ticker=SYM.
+// The saved releases only (public.chat_gainers_news, read through public.chat_gainers_news_for):
+// DilutionTracker's, as the lookup program saves them once a day per ticker (#387), and, with
+// GAINERS_NEWS_ON_SERVER on, the server job's (lib/gainersLookupServerNews.ts). Nothing here reads a
+// news source itself. The route is /api/chat/gainers/news?ticker=SYM.
 // A public file of the Gainers area (scripts/area-walls/areas.json), for the stage's stock panel only:
 // shapes, labels and parsing. Keep it free of database and network code.
 

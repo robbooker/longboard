@@ -7,7 +7,7 @@ import { borrowNeeded, type GainersBorrow, type GainersBorrowInput } from "@/lib
 import { borrowForDay } from "@/lib/chatGainersBorrowDb";
 import { factsNeeded, type GainersFactsInput, type GainersTableDbRow } from "@/lib/chatGainersFacts";
 import type { GainersIbInput } from "@/lib/chatGainersIb";
-import { newsCheckedForDay, newsNeeded } from "@/lib/chatGainersNews";
+import { newsCheckedForDay, newsNeeded, type GainersNewsItemInput } from "@/lib/chatGainersNews";
 import { clubLookupNeeds } from "@/lib/stockClubLookupNeeds";
 
 export type GainersLookupLists = {
@@ -100,4 +100,37 @@ export async function saveGainersIb(db: SupabaseClient, ib: GainersIbInput): Pro
   });
   if (error) return null;
   return typeof data === "number" ? data : ib.rows.length;
+}
+
+/**
+ * The server job's press releases for one ticker (lib/gainersLookupServerNews.ts). Unlike a desktop read
+ * (save_chat_gainers_news) this never marks the ticker read for the day, so the desktop's
+ * DilutionTracker read still happens; an empty list writes nothing at all. Returns how many rows were
+ * added or changed, or null when it couldn't be saved (the migration isn't applied yet included).
+ */
+export async function saveGainersNewsServer(db: SupabaseClient, ticker: string, items: GainersNewsItemInput[]): Promise<number | null> {
+  if (!items.length) return 0;
+  const { data, error } = await db.rpc("save_chat_gainers_news_server", { p_ticker: ticker, p_items: items });
+  if (error) return null;
+  return typeof data === "number" ? data : items.length;
+}
+
+/**
+ * After the desktop saved its DilutionTracker read: removes the server's copy of any release the
+ * desktop saved with a link of its own, so a release is never two rows. Run after every desktop read,
+ * whatever GAINERS_NEWS_ON_SERVER says now (rows saved while it was on are still there after it is
+ * turned off); with no server rows it changes nothing. Never throws. "none": the function isn't there
+ * yet (the migration isn't applied, so there are no server rows); "failed" is logged.
+ */
+export async function dropServerNewsCopies(db: SupabaseClient, ticker: string, say: (line: string) => void = (line) => console.warn(line)): Promise<number | "none" | "failed"> {
+  try {
+    const { data, error } = await db.rpc("chat_gainers_news_drop_server_copies", { p_ticker: ticker });
+    if (!error) return typeof data === "number" ? data : 0;
+    const code = (error as { code?: unknown }).code;
+    if (code === "PGRST202" || code === "42883") return "none";
+  } catch {
+    // Logged below.
+  }
+  say(`gainers-lookup: ${ticker} news: the clean-up of the server's copies failed; a release may be listed twice until the next read`);
+  return "failed";
 }
