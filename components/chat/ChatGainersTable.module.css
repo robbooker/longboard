@@ -1,14 +1,14 @@
 /* #371 Gainers Table: the table in place of the room. Uses the chat's own --chat-* tokens. */
 /* #445: the column fills the page's height so the table's frame can be the scroll area (below). */
 .column { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; width: 100%; max-width: 980px; min-width: 0; min-height: 0; }
-.intro { margin: 0; color: var(--chat-muted); font-size: 13px; }
+.intro { margin: 0; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); }
 /* #372: the frame scrolls sideways if the columns ever don't fit; the page never does.
    #376/#398: a phone shows five narrow columns, which fit, so it doesn't scroll there either. */
 /* #445: the frame is also the table's up-and-down scroll area: it takes the page's height that is left
    under the intro (never less than 12rem; in a very short window the page scrolls a little too), and
    the headings stick to its top while the rows scroll under them. */
 .frame { flex: 0 1 auto; min-width: 0; min-height: 12rem; max-width: 100%; overflow: auto; overscroll-behavior-x: contain; border: 1px solid var(--chat-line); border-radius: 10px; background: var(--chat-panel); }
-.table { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--chat-text); font: 400 14px/1.35 var(--chat-font-ui, system-ui, sans-serif); font-variant-numeric: tabular-nums; }
+.table { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--chat-text); font: 400 calc(14px * var(--chat-text-scale, 1))/1.35 var(--chat-font-ui, system-ui, sans-serif); font-variant-numeric: tabular-nums; }
 .table th, .table td { padding: 9px 12px; border-bottom: 1px solid var(--chat-line); text-align: left; vertical-align: top; overflow-wrap: break-word; }
 /* #432: Terminal's fixed-width letters make every column a little wider than the other looks do, so on
    a computer its cells give up 1px of side padding each (12px to 11px): with the short "Min" and
@@ -18,7 +18,7 @@
   :is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .table th,
   :is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .table td { padding-left: 11px; padding-right: 11px; }
 }
-.table thead th { color: var(--chat-muted); font-size: 12px; font-weight: 600; white-space: normal; }
+.table thead th { color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; white-space: normal; }
 /* #445: frozen headings. Each heading cell sticks to the top of the frame with the solid panel colour
    (every theme's --chat-panel is solid), above the rows (and the pinned symbols) that scroll under it.
    The Symbol heading is pinned both ways, so it sits above everything. Only thead cells stick: the
@@ -38,7 +38,7 @@
 .table .down { color: var(--chat-error); font-weight: 600; }
 .lookingUp { color: var(--chat-muted); font-style: italic; }
 /* #480: "TZ daily limit reached" in the (nowrap) Borrow at TZ column: two short lines, not one wide one. */
-.borrowLimit { display: inline-block; max-width: 7.5em; font-size: 12px; line-height: 1.3; white-space: normal; text-align: right; }
+.borrowLimit { display: inline-block; max-width: 7.5em; font-size: calc(12px * var(--chat-text-scale, 1)); line-height: 1.3; white-space: normal; text-align: right; }
 /* #376 phone details (see ChatGainersTable.tsx): only rendered at phone width. */
 .phoneOnly { display: none; }
 .computerOnly { display: inline; }
@@ -51,52 +51,52 @@
 .table tbody tr.newsRow:hover { background: none; }
 .rowPanel { display: flex; flex-direction: column; gap: 8px; }
 .rowLevels { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px 12px; border-left: 2px solid var(--chat-palm); border-radius: 0 6px 6px 0; background: var(--chat-palm-soft); cursor: auto; }
-.rowLevelsHead { margin: 0; color: var(--chat-muted); font-size: 11.5px; font-weight: 600; }
-.rowLevelsNote { margin: 0; min-height: 104px; color: var(--chat-muted); font-size: 13px; }
+.rowLevelsHead { margin: 0; color: var(--chat-muted); font-size: calc(11.5px * var(--chat-text-scale, 1)); font-weight: 600; }
+.rowLevelsNote { margin: 0; min-height: 104px; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); }
 .rowLevelsList { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; gap: 3px 14px; max-width: 460px; margin: 0; padding: 0; list-style: none; align-items: baseline; font-variant-numeric: tabular-nums; }
 .rowLevelsRow { display: contents; }
-.rowLevelsRole { color: var(--chat-muted); font-size: 11.5px; font-weight: 600; line-height: 18px; white-space: nowrap; }
-.rowLevelsLabel { min-width: 0; color: var(--chat-text); font-size: 13px; line-height: 18px; overflow-wrap: break-word; }
-.rowLevelsEmpty { grid-column: 2 / -1; color: var(--chat-muted); font-size: 13px; line-height: 18px; }
-.rowLevelsPrice { color: var(--chat-text); font-size: 13px; font-weight: 600; line-height: 18px; text-align: right; white-space: nowrap; }
-.rowLevelsPct { font-size: 12px; font-weight: 600; line-height: 18px; text-align: right; white-space: nowrap; }
+.rowLevelsRole { color: var(--chat-muted); font-size: calc(11.5px * var(--chat-text-scale, 1)); font-weight: 600; line-height: calc(18px * var(--chat-text-scale, 1)); white-space: nowrap; }
+.rowLevelsLabel { min-width: 0; color: var(--chat-text); font-size: calc(13px * var(--chat-text-scale, 1)); line-height: calc(18px * var(--chat-text-scale, 1)); overflow-wrap: break-word; }
+.rowLevelsEmpty { grid-column: 2 / -1; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); line-height: calc(18px * var(--chat-text-scale, 1)); }
+.rowLevelsPrice { color: var(--chat-text); font-size: calc(13px * var(--chat-text-scale, 1)); font-weight: 600; line-height: calc(18px * var(--chat-text-scale, 1)); text-align: right; white-space: nowrap; }
+.rowLevelsPct { font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; line-height: calc(18px * var(--chat-text-scale, 1)); text-align: right; white-space: nowrap; }
 .rowLevelsPctUp { color: var(--chat-success); }
 .rowLevelsPctDown { color: var(--chat-error); }
-.rowLevelsDivider { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 2px 0; color: var(--chat-muted); font-size: 11.5px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.rowLevelsDivider { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 2px 0; color: var(--chat-muted); font-size: calc(11.5px * var(--chat-text-scale, 1)); font-weight: 600; line-height: calc(16px * var(--chat-text-scale, 1)); white-space: nowrap; }
 .rowLevelsDivider::before, .rowLevelsDivider::after { content: ""; flex: 1 1 0; height: 1px; background: var(--chat-line); }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .rowLevelsPhone { margin-top: 10px; padding: 7px 9px; }
 .rowLevelsPhone .rowLevelsNote { min-height: 100px; }
 .rowLevelsPhone .rowLevelsList { max-width: 100%; gap: 3px 8px; }
-.rowLevelsPhone .rowLevelsRole { font-size: 11px; line-height: 17px; }
-.rowLevelsPhone .rowLevelsLabel, .rowLevelsPhone .rowLevelsEmpty, .rowLevelsPhone .rowLevelsPrice { font-size: 12px; line-height: 17px; }
-.rowLevelsPhone .rowLevelsPct { font-size: 11.5px; line-height: 17px; }
+.rowLevelsPhone .rowLevelsRole { font-size: calc(11px * var(--chat-text-scale, 1)); line-height: calc(17px * var(--chat-text-scale, 1)); }
+.rowLevelsPhone .rowLevelsLabel, .rowLevelsPhone .rowLevelsEmpty, .rowLevelsPhone .rowLevelsPrice { font-size: calc(12px * var(--chat-text-scale, 1)); line-height: calc(17px * var(--chat-text-scale, 1)); }
+.rowLevelsPhone .rowLevelsPct { font-size: calc(11.5px * var(--chat-text-scale, 1)); line-height: calc(17px * var(--chat-text-scale, 1)); }
 .rowNews { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px 12px; border-left: 2px solid var(--chat-palm); border-radius: 0 6px 6px 0; background: var(--chat-palm-soft); cursor: auto; }
-.rowNewsHead { margin: 0; color: var(--chat-muted); font-size: 11.5px; font-weight: 600; }
+.rowNewsHead { margin: 0; color: var(--chat-muted); font-size: calc(11.5px * var(--chat-text-scale, 1)); font-weight: 600; }
 .rowNewsList { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; padding: 0; list-style: none; align-items: baseline; }
 .rowNewsList li { display: contents; }
-.rowNewsTime, .rowNewsWire { color: var(--chat-muted); font-size: 12px; white-space: nowrap; }
+.rowNewsTime, .rowNewsWire { color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); white-space: nowrap; }
 .rowNewsLink { min-width: 0; color: var(--chat-palm); font-weight: 600; overflow-wrap: anywhere; white-space: normal; text-decoration: underline; text-underline-offset: 2px; }
 .rowNewsLink:hover { text-decoration-thickness: 2px; }
 .rowNewsLink:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; border-radius: 3px; }
-.rowNewsNote { margin: 0; color: var(--chat-muted); font-size: 13px; }
-.rowNewsError { margin: 0; color: var(--chat-error); font-size: 12.5px; }
+.rowNewsNote { margin: 0; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); }
+.rowNewsError { margin: 0; color: var(--chat-error); font-size: calc(12.5px * var(--chat-text-scale, 1)); }
 /* On a phone: inside the details, below the facts; time and wire on one line, the headline under them. */
 .rowNewsPhone { margin-top: 10px; padding: 7px 9px; }
 .rowNewsPhone .rowNewsList { grid-template-columns: max-content minmax(0, 1fr); gap: 1px 10px; }
 .rowNewsPhone .rowNewsList li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; padding: 4px 0; }
 .rowNewsPhone .rowNewsList li + li { border-top: 1px solid var(--chat-line); }
 .rowNewsPhone .rowNewsWire { white-space: normal; overflow-wrap: anywhere; }
-.rowNewsPhone .rowNewsLink { grid-column: 1 / -1; font-size: 13px; }
+.rowNewsPhone .rowNewsLink { grid-column: 1 / -1; font-size: calc(13px * var(--chat-text-scale, 1)); }
 .rowToggle { display: inline-flex; align-items: center; gap: 3px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .rowToggle:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; border-radius: 3px; }
-.chevron { display: inline-block; width: 10px; color: var(--chat-muted); font-size: 10px; }
+.chevron { display: inline-block; width: 10px; color: var(--chat-muted); font-size: calc(10px * var(--chat-text-scale, 1)); }
 .table tbody tr[data-open] th, .table tbody tr[data-open] td { border-bottom: 0; }
 .table .detailsRow td { padding-top: 0; background: var(--chat-panel); }
 /* #398: one line per detail, its name beside its value; the names line up in one column. */
 .details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; align-items: baseline; }
 .details div { display: contents; }
-.details dt { color: var(--chat-muted); font-size: 11.5px; }
+.details dt { color: var(--chat-muted); font-size: calc(11.5px * var(--chat-text-scale, 1)); }
 .details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* #372 column headers: the name on a computer, an icon on a phone (see ChatGainersTableHead.tsx). */
@@ -109,16 +109,16 @@
 .sortButton:hover, .table thead th[data-sorted] { color: var(--chat-text); }
 .sortButton:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; border-radius: 3px; }
 /* #412: "AH" beside a symbol whose latest alert was after hours: a small outlined tag in theme colours. */
-.ahTag { display: inline-block; margin-left: 4px; padding: 0 3px; border: 1px solid var(--chat-line); border-radius: 4px; color: var(--chat-muted); font-size: 9.5px; font-weight: 700; line-height: 1.45; letter-spacing: .02em; text-decoration: none; vertical-align: 1px; cursor: help; }
-.sortArrow { flex: none; font-size: 8px; line-height: 1; }
+.ahTag { display: inline-block; margin-left: 4px; padding: 0 3px; border: 1px solid var(--chat-line); border-radius: 4px; color: var(--chat-muted); font-size: calc(9.5px * var(--chat-text-scale, 1)); font-weight: 700; line-height: 1.45; letter-spacing: .02em; text-decoration: none; vertical-align: 1px; cursor: help; }
+.sortArrow { flex: none; font-size: calc(8px * var(--chat-text-scale, 1)); line-height: 1; }
 
 @media (max-width: 720px) {
-  .table { font-size: 12.5px; }
+  .table { font-size: calc(12.5px * var(--chat-text-scale, 1)); }
   .table th, .table td { padding: 7px 5px; }
   .table th:first-child { padding-left: 8px; }
   .table th:last-child, .table td:last-child { padding-right: 8px; }
   .table .detailsRow td { padding: 0 8px 9px 23px; }
-  .table thead th { font-size: 11px; vertical-align: middle; }
+  .table thead th { font-size: calc(11px * var(--chat-text-scale, 1)); vertical-align: middle; }
   .table thead th .headName { display: none; }
   .table thead th .headIcon { display: inline-block; }
   /* #451: under the chevron's 10px and 3px gap, so the block lines up with the symbol's letters. */
@@ -126,7 +126,7 @@
   .phoneOnly { display: inline; }
   .computerOnly { display: none; }
   /* Phones only: which icon is which. */
-  .iconKey { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 0; color: var(--chat-muted); font-size: 11.5px; line-height: 1.4; }
+  .iconKey { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 0; color: var(--chat-muted); font-size: calc(11.5px * var(--chat-text-scale, 1)); line-height: 1.4; }
   .iconKey span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
   .iconKey .headIcon { display: inline-block; width: 13px; height: 13px; }
 }
@@ -136,7 +136,7 @@
 .cfpButton { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: help; }
 .cfpButton abbr { text-decoration: underline dotted; text-underline-offset: 2px; cursor: inherit; }
 .cfpButton:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; border-radius: 3px; }
-.cfpWords { display: block; margin-top: 2px; color: var(--chat-muted); font-size: 12px; white-space: normal; }
+.cfpWords { display: block; margin-top: 2px; color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); white-space: normal; }
 
 /* #475: Cash left on two lines: the amount, and under it the months left (or CFP), a little smaller and
    in the look's muted colour. Neither line ever wraps, so the column only needs the longer line (or its
@@ -151,12 +151,12 @@
    letters for China, Hong Kong and Macau (the same in every look); a quiet grey block in the look's own
    colours for any other country. It sits on its own short line, so a row with one grows by 14px. */
 .countryMark { position: relative; display: block; width: max-content; margin-top: 1px; line-height: 0; }
-.countryCode { display: inline-block; margin: 0; padding: 0 3px; border: 0; border-radius: 3px; background: color-mix(in srgb, var(--chat-muted) 22%, var(--chat-panel)); color: var(--chat-muted); font: 700 9.5px/13px var(--chat-font-ui, system-ui, sans-serif); letter-spacing: .04em; cursor: help; }
+.countryCode { display: inline-block; margin: 0; padding: 0 3px; border: 0; border-radius: 3px; background: color-mix(in srgb, var(--chat-muted) 22%, var(--chat-panel)); color: var(--chat-muted); font: 700 calc(9.5px * var(--chat-text-scale, 1))/13px var(--chat-font-ui, system-ui, sans-serif); letter-spacing: .04em; cursor: help; }
 .countryRed { background: #c8102e; color: #fff; }
 .countryCode:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; }
-.countryWait { display: block; margin-top: 1px; color: var(--chat-muted); font-size: 9.5px; font-weight: 400; line-height: 13px; opacity: .6; }
+.countryWait { display: block; margin-top: 1px; color: var(--chat-muted); font-size: calc(9.5px * var(--chat-text-scale, 1)); font-weight: 400; line-height: calc(13px * var(--chat-text-scale, 1)); opacity: .6; }
 /* Tapped or clicked: the whole name in a small tip under the block, above the rows below it. */
-.countryTip { position: absolute; top: calc(100% + 3px); left: 0; z-index: 5; padding: 3px 7px; border: 1px solid var(--chat-line); border-radius: 5px; background: var(--chat-panel-raised, var(--chat-panel)); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); color: var(--chat-text); font-size: 12px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.countryTip { position: absolute; top: calc(100% + 3px); left: 0; z-index: 5; padding: 3px 7px; border: 1px solid var(--chat-line); border-radius: 5px; background: var(--chat-panel-raised, var(--chat-panel)); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); color: var(--chat-text); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; line-height: 1.35; white-space: nowrap; }
 /* The open tip's symbol cell sits above the pinned symbols of the rows under it. */
 .table tbody .symbol:has([data-country-tip]), .table tbody .symbol:has([data-nexus-tip]) { z-index: 2; }
 
@@ -166,7 +166,7 @@
 .countryMark:has(.nexusMark) { display: flex; align-items: center; gap: 3px; }
 .countryOne { display: inline-block; }
 .nexusMark { display: inline-block; }
-.nexusButton { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 0 3px 0 2px; border: 1px solid color-mix(in srgb, #d98a00 55%, var(--chat-panel)); border-radius: 3px; background: color-mix(in srgb, #d98a00 13%, var(--chat-panel)); color: color-mix(in srgb, #d98a00 58%, var(--chat-text)); font: 700 9.5px/11px var(--chat-font-ui, system-ui, sans-serif); letter-spacing: .04em; cursor: help; }
+.nexusButton { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 0 3px 0 2px; border: 1px solid color-mix(in srgb, #d98a00 55%, var(--chat-panel)); border-radius: 3px; background: color-mix(in srgb, #d98a00 13%, var(--chat-panel)); color: color-mix(in srgb, #d98a00 58%, var(--chat-text)); font: 700 calc(9.5px * var(--chat-text-scale, 1))/11px var(--chat-font-ui, system-ui, sans-serif); letter-spacing: .04em; cursor: help; }
 /* #464: on Paper Terminal's salmon the mixed amber is too pale for 9.5px letters (4.2:1); a deeper
    amber there reads at 6.4:1 on its own tint (5.3:1 on a hovered row). */
 [data-theme="paper-terminal"] .nexusButton { border-color: #c99a5c; background: #fbe6c8; color: #6e4700; }
@@ -174,7 +174,7 @@
 [data-theme="paper-mono"] .nexusButton { border-color: #c9a368; background: #f6e6c6; color: #6e4700; }
 .nexusButton:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; }
 .nexusGlobe { flex: none; width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; }
-.nexusTip { position: absolute; top: calc(100% + 3px); left: 0; z-index: 5; width: max-content; max-width: min(320px, calc(100vw - 48px)); padding: 5px 8px; border: 1px solid var(--chat-line); border-radius: 5px; background: var(--chat-panel-raised, var(--chat-panel)); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); color: var(--chat-text); font-size: 12px; font-weight: 500; line-height: 1.4; white-space: normal; cursor: auto; }
+.nexusTip { position: absolute; top: calc(100% + 3px); left: 0; z-index: 5; width: max-content; max-width: min(320px, calc(100vw - 48px)); padding: 5px 8px; border: 1px solid var(--chat-line); border-radius: 5px; background: var(--chat-panel-raised, var(--chat-panel)); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); color: var(--chat-text); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 500; line-height: 1.4; white-space: normal; cursor: auto; }
 .nexusLink { color: var(--chat-palm); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 .nexusLink:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; border-radius: 3px; }
 /* Juniper: the table is a soft white card with roomier rows and thin lines between them. A hovered
@@ -200,7 +200,7 @@
    bar at its start and its symbol in indigo. */
 [data-theme="linden"] .frame { border-color: transparent; border-radius: 8px; box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05); }
 [data-theme="linden"] .table th, [data-theme="linden"] .table td { border-bottom-color: color-mix(in srgb, var(--chat-line) 64%, var(--chat-panel)); }
-[data-theme="linden"] .table thead th { border-bottom-color: var(--chat-line); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+[data-theme="linden"] .table thead th { border-bottom-color: var(--chat-line); font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 [data-theme="linden"] .sortButton:hover, [data-theme="linden"] .table thead th[data-sorted] { color: var(--chat-palm); }
 [data-theme="linden"] .table .symbol { box-shadow: none; }
 [data-theme="linden"] .table tbody tr[data-open] { background: color-mix(in srgb, var(--chat-palm-fill) 6%, var(--chat-panel)); }

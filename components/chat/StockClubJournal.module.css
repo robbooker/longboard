@@ -23,7 +23,7 @@
   margin-right: auto;
 }
 .crumbs {
-  font: 13px/1.4 Helvetica, Arial, sans-serif;
+  font: calc(13px * var(--chat-text-scale, 1))/1.4 Helvetica, Arial, sans-serif;
   color: var(--sa-muted);
   margin: 0 0 6px;
 }
@@ -32,7 +32,7 @@
 }
 .header h1 {
   font-family: var(--gd-head), Georgia, serif;
-  font-size: 30px;
+  font-size: calc(30px * var(--chat-text-scale, 1));
   font-weight: 600;
   margin: 0 0 6px;
 }
@@ -66,7 +66,7 @@
 }
 .day h2 {
   font-family: var(--gd-head), Georgia, serif;
-  font-size: 21px;
+  font-size: calc(21px * var(--chat-text-scale, 1));
   font-weight: 600;
   margin: 0 0 6px;
 }
@@ -82,22 +82,22 @@
   margin: 0;
 }
 .ticker {
-  font: 700 17px/26px Helvetica, Arial, sans-serif;
+  font: 700 calc(17px * var(--chat-text-scale, 1))/26px Helvetica, Arial, sans-serif;
   letter-spacing: 0.5px;
   min-width: 76px;
 }
 .time {
-  font: 15px/26px Helvetica, Arial, sans-serif;
+  font: calc(15px * var(--chat-text-scale, 1))/26px Helvetica, Arial, sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .hand {
-  font: 13px/26px Helvetica, Arial, sans-serif;
+  font: calc(13px * var(--chat-text-scale, 1))/26px Helvetica, Arial, sans-serif;
   color: var(--sa-burgundy);
   white-space: nowrap;
 }
 .alertNote {
-  font: 14px/1.5 Helvetica, Arial, sans-serif;
+  font: calc(14px * var(--chat-text-scale, 1))/1.5 Helvetica, Arial, sans-serif;
   color: var(--sa-muted);
   margin: 4px 0 0;
 }

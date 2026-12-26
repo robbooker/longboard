@@ -48,7 +48,7 @@
   border-radius: 6px;
   background: #fff;
   color: #b42318;
-  font: 800 11px/1 var(--chat-font-ui, system-ui, sans-serif);
+  font: 800 calc(11px * var(--chat-text-scale, 1))/1 var(--chat-font-ui, system-ui, sans-serif);
   letter-spacing: 0.06em;
 }
 .badge i {
@@ -67,7 +67,7 @@
 .text {
   display: block;
   overflow: hidden;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -88,7 +88,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 20px;
+  font-size: calc(20px * var(--chat-text-scale, 1));
   line-height: 1;
   cursor: pointer;
 }

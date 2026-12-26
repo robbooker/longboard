@@ -8,7 +8,7 @@
   gap: 8px;
   min-width: 0;
   color: var(--chat-text);
-  font: 500 13px/1.2 var(--chat-font-ui);
+  font: 500 calc(13px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui);
 }
 .button {
   display: inline-flex;

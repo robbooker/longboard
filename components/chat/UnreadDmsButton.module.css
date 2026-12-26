@@ -17,7 +17,7 @@
   border-radius: 12px;
   background: var(--unread-dms-bg);
   color: var(--unread-dms-text);
-  font: 700 13px/1 var(--chat-font-ui, system-ui, sans-serif);
+  font: 700 calc(13px * var(--chat-text-scale, 1))/1 var(--chat-font-ui, system-ui, sans-serif);
   white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 0 0 0 var(--unread-dms-ring);
@@ -67,7 +67,7 @@
   border-radius: 9px;
   background: #fff;
   color: #b42318;
-  font: 800 11px/17px var(--chat-font-ui, system-ui, sans-serif);
+  font: 800 calc(11px * var(--chat-text-scale, 1))/17px var(--chat-font-ui, system-ui, sans-serif);
   text-align: center;
 }
 

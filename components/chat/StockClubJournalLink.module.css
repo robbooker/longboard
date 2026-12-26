@@ -12,7 +12,7 @@
   border-radius: 10px;
   background: var(--chat-panel);
   color: var(--chat-muted);
-  font: 500 13px var(--chat-font-ui);
+  font: 500 calc(13px * var(--chat-text-scale, 1)) var(--chat-font-ui);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -36,7 +36,7 @@
   min-height: 44px;
   padding: 0 4px;
   color: var(--chat-palm);
-  font: 600 13px/1 var(--chat-font-ui);
+  font: 600 calc(13px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
