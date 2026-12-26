@@ -4,7 +4,7 @@
 // turning automatic picks back on. Shown under the room in place of the read-only note.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { changeLabel } from "@/lib/chatGainersFacts";
-import { CLUB_ALERT_OWN_EVENT } from "@/lib/chatToasts";
+import { CLUB_ALERT_OWN_EVENT } from "@/lib/chatToastsSwitches";
 import { isPriorityCountry } from "@/lib/stockClub";
 import styles from "./StockClubAdmin.module.css";
 

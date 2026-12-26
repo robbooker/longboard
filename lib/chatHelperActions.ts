@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { CHAT_PALETTES, CHAT_THEME_VALUES, type ChatLook, type ChatTheme } from "@/lib/chatTheme";
-import { TOAST_KINDS, type ToastKind } from "@/lib/chatToasts";
+import { TOAST_KINDS, type ToastKind } from "@/lib/chatToastsSwitches";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 
 export const CHAT_HELPER_VIEWS = [

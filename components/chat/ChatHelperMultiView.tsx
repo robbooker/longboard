@@ -14,7 +14,7 @@ import { chooseDualView, DUAL_VIEW_MEDIA } from "@/lib/chatDualView";
 import { multiViewHelperContext, type MultiViewHelperHost } from "@/lib/chatHelperMultiView";
 import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
 import { openChatPopout } from "@/lib/chatPopout";
-import { saveToastPreference } from "@/lib/chatToasts";
+import { saveToastPreference } from "@/lib/chatToastsSwitches";
 import type { ChatLook } from "@/lib/chatTheme";
 
 export default function ChatHelperMultiView({

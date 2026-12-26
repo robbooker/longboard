@@ -29,7 +29,7 @@ import { ChatPollCard } from "./ChatPoll";
 import { StockClubCard } from "./StockClubCard";
 import GainersAlertNews from "./GainersAlertNews";
 import { CLUB_BOT } from "@/lib/stockClub";
-import { isPollBody } from "@/lib/chatPolls";
+import { isPollBody } from "@/lib/chatPollsText";
 import {
   extractShortSellingReportTickers,
   parseShortSellingReport,

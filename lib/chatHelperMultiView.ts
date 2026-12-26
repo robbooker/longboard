@@ -13,7 +13,7 @@ import {
 } from "./chatHelperActions";
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 import type { ChatLook } from "./chatTheme";
-import type { ToastKind } from "./chatToasts";
+import type { ToastKind } from "./chatToastsSwitches";
 
 /** One card or pane, as the helper sees it. */
 export type HelperPane = {

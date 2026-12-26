@@ -133,6 +133,8 @@ export const TESTS = [
   { name: 'chat-avatars' },
   { name: 'chat-boardroom-access' },
   { name: 'chat-bootstrap', retired: 'A benchmark comparing two production builds (before/after), not a pass/fail check of one build.' },
+  // Clarity ("Make clearer" in the Liz and Rob DM): the + menu rows, the review panel, both sends, My original.
+  { name: 'chat-clarity', area: 'clarity', fixture: 'none' },
   { name: 'chat-clipboard', fixture: 'none' },
   // #457: chat admins post in Booker Stock Club; members stay read-only.
   { name: 'chat-club-admin-posts', area: 'club', timeout: 300 },
@@ -176,7 +178,7 @@ export const TESTS = [
   // #529 Booker Tube: chat-video-picks-preload.mjs answers YouTube's feeds; the daily job runs with the synthetic cron secret.
   { name: 'chat-video-picks', area: 'tv', env: ['cron'], timeout: 480 },
   // #441: the address bar follows the page on screen (?page=<name>), with Back between pages and rooms.
-  { name: 'chat-page-urls', timeout: 360 },
+  { name: 'chat-page-urls', area: 'news', timeout: 360 },
   { name: 'chat-page-link-saves' },
   { name: 'chat-page-link-poster' },
   { name: 'chat-page-link-saves-unapplied', sharedEnv: { CHAT_FIXTURE_DEFER_MIGRATIONS: '20261030230000_chat_page_link_saves_reactions.sql,20261031090000_chat_private_link_poster.sql,20261214120000_chat_clap_congrats_reactions.sql' } },
@@ -294,15 +296,15 @@ export const TESTS = [
   { name: 'chat-name-apostrophes' },
   { name: 'chat-nav-width' },
   { name: 'chat-nested-reply-counts' },
-  { name: 'chat-notification-formatting', fixture: 'none' },
-  { name: 'chat-notification-formatting-live', fixture: 'chat-notification-formatting-fixture.mjs', db: 54553, portEnv: true },
-  { name: 'chat-notification-list' },
-  { name: 'chat-notification-list-hook', fixture: 'none' },
-  { name: 'chat-notification-filters', fixture: 'none' },
-  { name: 'chat-notification-order', fixture: 'none' },
-  { name: 'chat-notification-unread-first', fixture: 'none' },
-  { name: 'chat-notification-order-live', fixture: 'chat-social-label-fixture.mjs', preload: 'chat-social-label-preload.mjs' },
-  { name: 'chat-notification-order-live', variant: 'bell-counters', fixture: 'chat-social-label-fixture.mjs', preload: 'chat-social-label-preload.mjs', env: ['bellCounters'], sharedEnv: { CHAT_BELL_COUNTERS_EXPECTED: '1' } },
+  { name: 'chat-notification-formatting', area: 'bell', fixture: 'none' },
+  { name: 'chat-notification-formatting-live', area: 'bell', fixture: 'chat-notification-formatting-fixture.mjs', db: 54553, portEnv: true },
+  { name: 'chat-notification-list', area: 'bell' },
+  { name: 'chat-notification-list-hook', area: 'bell', fixture: 'none' },
+  { name: 'chat-notification-filters', area: 'bell', fixture: 'none' },
+  { name: 'chat-notification-order', area: 'bell', fixture: 'none' },
+  { name: 'chat-notification-unread-first', area: 'bell', fixture: 'none' },
+  { name: 'chat-notification-order-live', area: 'bell', fixture: 'chat-social-label-fixture.mjs', preload: 'chat-social-label-preload.mjs' },
+  { name: 'chat-notification-order-live', area: 'bell', variant: 'bell-counters', fixture: 'chat-social-label-fixture.mjs', preload: 'chat-social-label-preload.mjs', env: ['bellCounters'], sharedEnv: { CHAT_BELL_COUNTERS_EXPECTED: '1' } },
   { name: 'chat-offline-outbox' },
   // A message that could not be sent is never lost: signed out, refused, paused, lost answers (two sign-ins and several reloads).
   { name: 'chat-outbox-keep', timeout: 600 },
@@ -322,7 +324,7 @@ export const TESTS = [
   { name: 'chat-column-resize' },
   { name: 'chat-photo-next', env: ['attachments'], timeout: 300 },
   { name: 'chat-pins' },
-  { name: 'chat-polls', env: ['ably'] },
+  { name: 'chat-polls', area: 'polls', env: ['ably'] },
   { name: 'chat-posting-links', fixture: 'none' },
   { name: 'chat-profile-owner', fixture: 'none' },
   { name: 'chat-push-settings', area: 'push', fixture: 'none' },
@@ -346,6 +348,8 @@ export const TESTS = [
   { name: 'chat-ss-theme', timeout: 360 },
   { name: 'chat-quad-pin-collapse' },
   { name: 'chat-quick-switch' },
+  // #415 Trader Radio: the Gainers control, the listening states, a squawk playing, the Quad marker (made-up routes and clip).
+  { name: 'chat-radio', area: 'radio', fixture: 'none' },
   { name: 'chat-reaction-footer', retired: 'Checks the palm/lemon reaction footer (#259), which the message reaction picker replaced; the picker is covered by chat-message-reactions, chat-announcement-likes and chat-mobile-reaction-details.' },
   { name: 'chat-reaction-timeout', fixture: 'none' },
   { name: 'chat-reactions-review', fixture: 'none' },
@@ -354,8 +358,8 @@ export const TESTS = [
   { name: 'chat-recordings-player', fixture: 'chat-recordings-fixture.mjs', portEnv: true },
   { name: 'chat-refresh', fixture: 'none' },
   { name: 'chat-reply-counts-hook', fixture: 'none' },
-  { name: 'chat-reply-notifications' },
-  { name: 'chat-toasts' },
+  { name: 'chat-reply-notifications', area: 'bell' },
+  { name: 'chat-toasts', area: 'bell' },
   // #668: the red Go Live alert at the top of the chat (access, stacking, each X, click, end, Quad view). Broadcasts are
   // opened with the database's own functions; no LiveKit.
   { name: 'chat-go-live-alerts', timeout: 300 },
@@ -376,9 +380,9 @@ export const TESTS = [
   { name: 'chat-room-members-sort', fixture: 'none' },
   { name: 'chat-room-message-pins' },
   { name: 'chat-room-message-pins-hook', fixture: 'none' },
-  { name: 'chat-room-notify' },
+  { name: 'chat-room-notify', area: 'bell' },
   // Before the room-levels migration the setting stays hidden and nothing errors.
-  { name: 'chat-room-notify', variant: 'premigration', sharedEnv: { ROOM_NOTIFY_PREMIGRATION: '1' } },
+  { name: 'chat-room-notify', area: 'bell', variant: 'premigration', sharedEnv: { ROOM_NOTIFY_PREMIGRATION: '1' } },
   { name: 'chat-room-scroll', fixture: 'none' },
   // #500: choosing a room lands on its main conversation, not a reply thread.
   { name: 'chat-room-switch-main', timeout: 360 },
@@ -451,7 +455,7 @@ export const TESTS = [
   { name: 'chat-room-switch-fast', variant: 'phone-device', args: ['--width=390', '--part=device'], fixture: 'none', weight: 95 },
   // Waits out up to five documented background refresh cycles (30-65 s each); takes 150-260 s on CI.
   { name: 'chat-user-name-updates', timeout: 420 },
-  { name: 'chat-visible-notifications' },
+  { name: 'chat-visible-notifications', area: 'bell' },
   { name: 'chat-visible-observer', fixture: 'none' },
   { name: 'chat-voice', env: ['voice'] },
   { name: 'chat-whats-new', area: 'whatsnew', env: ['whatsNew'] },

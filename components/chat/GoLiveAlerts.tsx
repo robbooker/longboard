@@ -24,7 +24,7 @@ import {
 } from "@/lib/chatGoLiveAlerts";
 import { isStageNoticeStoredAuthor } from "@/lib/chatStageNotice";
 import { stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
-import { resolveToastPreferences } from "@/lib/chatToasts";
+import { resolveToastPreferences } from "@/lib/chatToastsSwitches";
 import { useSharedChatActivity } from "./ChatActivityContext";
 import styles from "./GoLiveAlerts.module.css";
 

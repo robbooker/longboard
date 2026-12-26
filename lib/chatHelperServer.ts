@@ -3,7 +3,7 @@ import { allowedChatRooms, canUseChatAi } from "@/lib/chatAccess";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { isChatAdmin } from "@/lib/chatRole";
-import { TOAST_KINDS, type ToastKind } from "@/lib/chatToasts";
+import { TOAST_KINDS, type ToastKind } from "@/lib/chatToastsSwitches";
 import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import {
   helperAllowedFor,

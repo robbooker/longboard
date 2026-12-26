@@ -108,10 +108,7 @@ import { appendToDraft, isOverMessageLimit } from "@/lib/chatMessageLimit";
 import UnreadStart from "./UnreadStart";
 import { watchPinnedMessageIntent } from "@/lib/chatPinnedMessageJump";
 import DirectMessageCopy from "./DirectMessageCopy";
-import { ClarityOriginalNote, ClarityReview } from "./ClarityReview";
-import { ClarityDictate, type ClarityDictateHandle } from "./ClarityDictate";
-import { useClarity } from "./hooks/useClarity";
-import clarityStyles from "./ClarityReview.module.css";
+import { ClarityComposerTools, ClarityOriginalNote, useClarity, type ClarityDictateHandle } from "./ClarityComposer";
 import { useDmSound } from "./hooks/useDmSound";
 import { isDmChoice } from "@/lib/dmSound";
 import { useAttachments } from "./hooks/useAttachments";
@@ -2812,46 +2809,21 @@ export default function DirectInbox({
               <label className={composerStyles.srOnly} htmlFor={inputId}>
                 {recipient ? "Your message request" : "Private message"}
               </label>
-              {clarity.enabled && active && (
-                // Started from the + menu; only in-progress controls show here.
-                <div className={clarityStyles.tools}>
-                  <ClarityDictate
-                    ref={dictation}
-                    onBusyChange={setDictating}
-                    conversationId={active.id}
-                    disabled={busy}
-                    onText={(text) => {
-                      draftVersion.current++;
-                      setDraft(draftRef.current.trim() ? `${draftRef.current.trimEnd()} ${text}` : text);
-                      requestAnimationFrame(() => composer.current?.focus());
-                    }}
-                    onError={setError}
-                  />
-                  {clarity.busy && !clarity.review && (
-                    <span className={clarityStyles.status} role="status">
-                      Reviewing…
-                    </span>
-                  )}
-                  {clarity.busy && (
-                    <button type="button" className={clarityStyles.link} onClick={clarity.cancel}>
-                      Cancel review
-                    </button>
-                  )}
-                </div>
-              )}
-              {clarity.error && <p className={clarityStyles.error}>{clarity.error}</p>}
-              {clarity.review && (
-                <ClarityReview
-                  review={clarity.review}
-                  busy={clarity.busy}
-                  sending={busy}
-                  onChange={clarity.setSuggestion}
-                  onRegenerate={() => void clarity.regenerate()}
-                  onUseOriginal={() => queueSend(clarity.review!.draft.trim(), clarity.payload(false))}
-                  onSend={() => queueSend(clarity.review!.suggestion.trim(), clarity.payload(true))}
-                  onCancel={clarity.cancel}
-                />
-              )}
+              {/* Clarity's own row, error line and review panel (the Clarity area draws them). */}
+              <ClarityComposerTools
+                clarity={clarity}
+                conversationId={active ? active.id : null}
+                sending={busy}
+                dictation={dictation}
+                onDictatingChange={setDictating}
+                onDictated={(text) => {
+                  draftVersion.current++;
+                  setDraft(draftRef.current.trim() ? `${draftRef.current.trimEnd()} ${text}` : text);
+                  requestAnimationFrame(() => composer.current?.focus());
+                }}
+                onError={setError}
+                onSend={queueSend}
+              />
               {!recipient && <AttachmentPicker uploads={uploads} disabled={busy} />}
               {recipient && (
                 <p className={styles.hint}>Files can be shared after your request is accepted.</p>

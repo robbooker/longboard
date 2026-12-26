@@ -27,7 +27,7 @@ import {
   type ChatHelperFailureInfo,
   type ChatHelperRequestMessage,
 } from "@/lib/chatHelperRetry";
-import type { ToastKind } from "@/lib/chatToasts";
+import type { ToastKind } from "@/lib/chatToastsSwitches";
 import { useOptionalSharedChatActivity } from "./ChatActivityContext";
 import styles from "./ChatHelper.module.css";
 

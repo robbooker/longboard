@@ -1,16 +1,14 @@
 // #328 Polls: shared rules for the poll route and the poll card. A poll is a chat message whose body
 // is POLL_PREFIX + question, with a poll record (supabase/migrations/20261030120000_chat_polls.sql).
 
-export const POLL_PREFIX = "📊 Poll: ";
+// The words a poll post starts with, and how the chat recognises one, live in lib/chatPollsText.ts
+// (a public file of the Polls area); they are passed on here so the poll code reads them where it always did.
+export { POLL_PREFIX, isPollBody, pollQuestionFromBody } from "./chatPollsText";
+
 export const POLL_QUESTION_MAX = 300;
 export const POLL_OPTION_MAX = 100;
 export const POLL_MIN_OPTIONS = 2;
 export const POLL_MAX_OPTIONS = 10;
-
-/** A message that may be a poll (the poll card checks the record; other messages show as text). */
-export const isPollBody = (body: string | null | undefined) => !!body && body.startsWith(POLL_PREFIX);
-export const pollQuestionFromBody = (body: string) =>
-  isPollBody(body) ? body.slice(POLL_PREFIX.length) : body;
 
 export type PollDraft = { question: string; options: string[]; anonymous: boolean; multi: boolean };
 

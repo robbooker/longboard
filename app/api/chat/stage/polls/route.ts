@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
-import { shapeHostPoll, type RawPoll } from "@/lib/chatPolls";
+import { shapeHostPoll, type RawPoll } from "@/lib/chatPollsHost";
 import { isChatAdmin } from "@/lib/chatRole";
 import { isStageRoom } from "@/lib/chatStageLive";
 import { parseStageRoom } from "@/lib/chatStageVideo";
