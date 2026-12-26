@@ -275,7 +275,7 @@ function check(where: string, result: { text: Record<string, number>; shapes: Re
 describe("stage mode follows the member's theme (#510)", () => {
   it("covers every theme and colour combination the chat offers", () => {
     expect(LOOKS.map((look) => look.id)).toEqual([...CHAT_THEME_VALUES, ...CHAT_PALETTES.map((palette) => palette.id)]);
-    expect(LOOKS).toHaveLength(18);
+    expect(LOOKS).toHaveLength(21);
   });
 
   it("maps the stage's colours onto the chat's theme tokens, never onto a colour of its own", () => {

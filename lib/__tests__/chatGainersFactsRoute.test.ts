@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { ChatAuthResult } from "@/lib/chatAuth";
+import { GAINERS_TABLE_SHARE_MS, resetGainersTableShare } from "@/lib/chatGainersTableShared";
 
 const NOW = Date.parse("2026-11-06T15:00:00Z");
 const row = (ticker: string, extra: Record<string, unknown> = {}) => ({
@@ -443,6 +444,8 @@ describe("/api/chat/gainers/facts", () => {
 describe("/api/chat/gainers/table", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The table is shared for a few seconds (and the clock here stands still): each case starts without one.
+    resetGainersTableShare();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
   });
@@ -571,6 +574,118 @@ describe("/api/chat/gainers/table", () => {
     const body = await response.json();
     expect(body.rows.every((r: { ib: unknown }) => r.ib === null)).toBe(true);
     expect(body.rows[2].borrow).not.toBeNull();
+  });
+  describe("the built table is shared for a few seconds, after the access check", () => {
+    const tableReads = () => rpc.mock.calls.filter(([name]) => name === "chat_gainers_table").length;
+    const dbCalls = () => rpc.mock.calls.length;
+    const all = rows;
+    afterEach(() => {
+      rows = all;
+    });
+    it("a second read inside 5 seconds makes no database or price call and gets the same answer", async () => {
+      auth = member({ longboard: true });
+      const first = await (await read()).json();
+      expect(dbCalls()).toBe(3);
+      // A different member, a different way in: the answer has nothing of the member in it.
+      auth = { ...member({ shortscoutMember: true }), user: { id: "someone-else", email: "else@example.test", role: "user" } } as ChatAuthResult;
+      vi.setSystemTime(NOW + GAINERS_TABLE_SHARE_MS - 1);
+      const second = await read();
+      expect(second.status).toBe(200);
+      expect(second.headers.get("cache-control")).toBe("private, no-store");
+      expect(await second.json()).toEqual(first);
+      expect(dbCalls()).toBe(3);
+      expect(gainersSnapshots).toHaveBeenCalledTimes(1);
+      expect(gainersShares).toHaveBeenCalledTimes(1);
+      expect(gainersNexus).toHaveBeenCalledTimes(1);
+    });
+    it("reads again once the shared table is 5 seconds old", async () => {
+      auth = member({ longboard: true });
+      expect((await (await read()).json()).rows).toHaveLength(6);
+      rows = all.slice(0, 2);
+      vi.setSystemTime(NOW + GAINERS_TABLE_SHARE_MS - 1);
+      expect((await (await read()).json()).rows).toHaveLength(6);
+      vi.setSystemTime(NOW + GAINERS_TABLE_SHARE_MS);
+      expect((await (await read()).json()).rows).toHaveLength(2);
+      expect(tableReads()).toBe(2);
+    });
+    it("members reading together share one build", async () => {
+      auth = member({ longboard: true });
+      const responses = await Promise.all(Array.from({ length: 12 }, () => read()));
+      expect(responses.every((response) => response.status === 200)).toBe(true);
+      const bodies = await Promise.all(responses.map((response) => response.json()));
+      expect(bodies.every((body) => JSON.stringify(body) === JSON.stringify(bodies[0]))).toBe(true);
+      expect(dbCalls()).toBe(3);
+      expect(gainersSnapshots).toHaveBeenCalledTimes(1);
+    });
+    it("checks the member on every request, and a refused one gets no shared data", async () => {
+      const { GET } = await import("@/app/api/chat/gainers/table/route");
+      const chatAuth = await import("@/lib/chatAuth");
+      const check = vi.spyOn(chatAuth, "requireChatUser");
+      try {
+        auth = member({ longboard: true });
+        expect((await GET(new NextRequest("http://x/api/chat/gainers/table"))).status).toBe(200);
+        expect((await GET(new NextRequest("http://x/api/chat/gainers/table"))).status).toBe(200);
+        expect(check).toHaveBeenCalledTimes(2);
+        const calls = dbCalls();
+        // Signed out, then signed in without the gainers room: refused while the table is shared.
+        auth = { ok: false, status: 401, error: "unauthenticated" };
+        const signedOut = await GET(new NextRequest("http://x/api/chat/gainers/table"));
+        expect(signedOut.status).toBe(401);
+        expect(await signedOut.json()).toEqual({ error: "unauthenticated" });
+        auth = member({ botRooms: ["lb-review"] });
+        const noRoom = await GET(new NextRequest("http://x/api/chat/gainers/table"));
+        expect(noRoom.status).toBe(403);
+        expect(await noRoom.json()).toEqual({ error: "room_access_required" });
+        expect(check).toHaveBeenCalledTimes(4);
+        expect(dbCalls()).toBe(calls);
+      } finally {
+        check.mockRestore();
+      }
+    });
+    it("a refused request arriving while a member's build is running does not get its answer", async () => {
+      let release: () => void = () => undefined;
+      gainersSnapshots.mockImplementationOnce((tickers: string[]) => new Promise((resolve) => { release = () => resolve(new Map(tickers.map((t) => [t, { quote: null, prevClose: 0 }]))); }));
+      auth = member({ longboard: true });
+      const building = read();
+      await vi.waitFor(() => expect(gainersSnapshots).toHaveBeenCalledTimes(1));
+      auth = member({ botRooms: ["lb-review"] });
+      const refused = await read();
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual({ error: "room_access_required" });
+      release();
+      expect((await building).status).toBe(200);
+    });
+    it("does not keep a failure: 503 once, then the next read tries the database again", async () => {
+      auth = member({ longboard: true });
+      rpc.mockImplementationOnce(async () => ({ data: null, error: { message: "down" } }));
+      const failed = await read();
+      expect(failed.status).toBe(503);
+      expect(await failed.json()).toEqual({ error: "table_unavailable" });
+      rpc.mockImplementationOnce(async () => {
+        throw new Error("network");
+      });
+      expect((await read()).status).toBe(503);
+      const response = await read();
+      expect(response.status).toBe(200);
+      expect((await response.json()).rows).toHaveLength(6);
+    });
+    it("does not keep a table that came back without prices: the next read asks for them again", async () => {
+      auth = member({ longboard: true });
+      gainersSnapshots.mockRejectedValueOnce(new Error("polygon down"));
+      expect((await (await read()).json()).rows[2].quote).toBeNull();
+      expect((await (await read()).json()).rows[2].quote).not.toBeNull();
+      expect(tableReads()).toBe(2);
+      await read();
+      expect(tableReads()).toBe(2);
+    });
+    it("a new Eastern day gets its own table", async () => {
+      auth = member({ longboard: true });
+      vi.setSystemTime(Date.parse("2026-11-07T04:59:58Z"));
+      expect((await (await read()).json()).day).toBe("2026-11-06");
+      vi.setSystemTime(Date.parse("2026-11-07T05:00:01Z"));
+      expect((await (await read()).json()).day).toBe("2026-11-07");
+      expect(rpc).toHaveBeenCalledWith("chat_gainers_table", { p_day: "2026-11-07" });
+    });
   });
   describe("#433: a stock below yesterday's close when it alerted is left off", () => {
     const all = rows;

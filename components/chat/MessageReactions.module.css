@@ -70,3 +70,14 @@
   @media (prefers-reduced-motion:no-preference){.details[open]{animation:detailsSheetIn 220ms cubic-bezier(.2,.8,.2,1)}}
 }
 @keyframes detailsSheetIn{from{transform:translateY(100%)}}
+/* Juniper: reaction chips are white pills; yours takes the black outline. */
+[data-theme="juniper"] .footer button{border-radius:999px;background:var(--chat-panel)}
+[data-theme="juniper"] .footer button[aria-pressed=true]{background:var(--chat-panel-raised);border-color:var(--chat-text);box-shadow:inset 0 0 0 1px var(--chat-text)}
+[data-theme="juniper"] .details{border-radius:20px;background:var(--chat-panel);box-shadow:0 6px 20px rgba(0,0,0,.12)}
+/* Linden: reaction chips are small white chips with 6px corners; yours is tinted indigo. */
+[data-theme="linden"] .footer button{border-radius:6px;background:var(--chat-panel)}
+[data-theme="linden"] .footer button[aria-pressed=true]{background:color-mix(in srgb,var(--chat-palm-fill) 8%,var(--chat-panel));border-color:var(--chat-palm-fill);color:var(--chat-palm)}
+[data-theme="linden"] .picker{border-radius:8px}
+[data-theme="linden"] .picker .options button{border-radius:6px}
+[data-theme="linden"] .details{border-radius:8px;background:var(--chat-panel);box-shadow:0 0 0 1px rgba(52,62,92,.05),0 7px 14px rgba(52,62,92,.12),0 3px 6px rgba(0,0,0,.08)}
+[data-theme="linden"] .details>button{border-radius:6px}

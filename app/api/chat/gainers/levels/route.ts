@@ -4,7 +4,8 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { easternDay } from "@/lib/chatGainersFacts";
 import { ChatTimingRateLimit } from "@/lib/chatTimings";
-import { isTickerOnGainersTable, parseGainersLevelsTicker } from "@/lib/gainersLevels";
+import { GainersTableUnavailable, onSharedGainersTable } from "@/lib/chatGainersTableShared";
+import { parseGainersLevelsTicker } from "@/lib/gainersLevels";
 import { loadGainersLevels } from "@/lib/gainersLevelsServer";
 
 export const runtime = "nodejs";
@@ -45,10 +46,10 @@ export async function GET(request: NextRequest) {
   if (!db) return json({ ok: false }, 503);
 
   try {
-    const { data, error } = await db.rpc("chat_gainers_table", { p_day: easternDay() });
-    if (error) return json({ ok: false }, 503);
-    if (!isTickerOnGainersTable(data, ticker)) return json({ ok: false }, 404);
+    // The rows the table itself just read answer "yes"; a "no" always comes from a new read.
+    if (!(await onSharedGainersTable(db, easternDay(), ticker))) return json({ ok: false }, 404);
   } catch (error) {
+    if (error instanceof GainersTableUnavailable) return json({ ok: false }, 503);
     console.error(
       "[gainers/levels] gainers table membership check failed for",
       ticker,

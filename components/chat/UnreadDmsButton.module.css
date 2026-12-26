@@ -76,3 +76,11 @@
 @media (max-width: 599px) {
   .button[data-shape="header"] { display: none; }
 }
+/* Juniper: the Unread DMs button is a pill in the look's own coral red (white words on it 4.8:1). */
+[data-theme="juniper"] .button { --unread-dms-bg: #d8301f; --unread-dms-ring: rgba(216, 48, 31, 0.45); border-radius: 999px; }
+[data-theme="juniper"] .button[data-shape="phone"] { border-radius: 50%; }
+[data-theme="juniper"] .count { color: #b3261a; }
+/* Linden: a 6px button in the look's crimson (white words on it 4.9:1). */
+[data-theme="linden"] .button { --unread-dms-bg: #d92348; --unread-dms-ring: rgba(217, 35, 72, 0.45); border-radius: 6px; }
+[data-theme="linden"] .button[data-shape="phone"] { border-radius: 6px; }
+[data-theme="linden"] .count { color: #c0123c; }

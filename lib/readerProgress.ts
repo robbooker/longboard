@@ -104,12 +104,12 @@ export function parsePrefs(raw: string | null | undefined): ReaderPrefs {
 }
 
 /**
- * "Match chat": Light for the light chat theme, Sepia for Paper Terminal (#464) and Paper Mono (the warm paper ones),
+ * "Match chat": Light for the light chat theme, Clean, Juniper and Linden, Sepia for Paper Terminal (#464) and Paper Mono (the warm paper ones),
  * Terminal for Terminal, Dark for the dark ones.
  */
 export function themeFromChat(chatTheme: unknown, prefersLight = false): ReaderTheme {
   const theme = parseChatTheme(chatTheme);
-  if (theme === "light") return "light";
+  if (theme === "light" || theme === "clean" || theme === "juniper" || theme === "linden") return "light";
   if (theme === "paper-terminal" || theme === "paper-mono") return "sepia";
   if (theme === "terminal") return "terminal";
   if (theme) return "dark";

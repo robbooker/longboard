@@ -8,7 +8,7 @@ import {
 } from "@/lib/indicators";
 import { computeSessionBoundaries } from "@/lib/time/sessionBoundaries";
 import { mostRecentTradingDay } from "@/lib/time/mostRecentTradingDay";
-import { fetchGhostPivot } from "@/lib/charts/ghostPivot";
+import { fetchGhostPivotShared } from "@/lib/charts/ghostPivot";
 import { getCachedMonthlyPivotEnrichment } from "@/lib/scanners/monthlyPivotCache";
 
 export const runtime = "nodejs";
@@ -97,7 +97,7 @@ export async function GET(request: Request) {
         lookbackDays: lookbackDaysForResolution(resolution),
         fetchLive: () => fetchChartBars(ticker, etDate, resolution),
       }),
-      fetchGhostPivot(ticker, etDate),
+      fetchGhostPivotShared(ticker, etDate),
     ]);
     const indicator = rossCameronMomentum(chartData.bars, {
       rvolLookback: rvolLookbackForResolution(resolution),
