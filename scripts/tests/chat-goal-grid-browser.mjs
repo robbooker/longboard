@@ -14,6 +14,7 @@
 //   server sent the model holds the grid's text and nothing about the member, with the key in a header.
 // - Zoom into one block and back; Start over asks twice and "Keep my grid" keeps it.
 // - Print: the whole grid on one page.
+// - A save the server refuses is not tried again: the page says "Not saved" and stops.
 // On a phone (390x844, touch): Grid and Tips are two tabs, the grid opens on one block, a tip added
 // from the Tips tab is in the grid, and nothing scrolls sideways.
 //
@@ -186,7 +187,7 @@ try {
   const calls = await sent();
   assert.equal(calls.length, 4, 'four calls to the model: areas, actions, the question, the review');
   for (const call of calls) {
-    assert.equal(call.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', 'the address has no key in it');
+    assert.equal(call.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', 'the address has no key in it');
     assert.deepEqual(call.headers.sort(), ['Content-Type', 'x-goog-api-key'], 'the key rides in a header');
     assert.deepEqual(Object.keys(call.body).sort(), ['contents', 'generationConfig', 'systemInstruction'], 'instructions, one message and the settings');
     assert.doesNotMatch(JSON.stringify(call), /bob|Bob|example\.test|00000000-0000-4000-8000/, 'nothing about the member');
@@ -229,6 +230,22 @@ try {
     await page.setViewport({ width: 1280, height: 800 });
   }
   await page.emulateMediaType('screen');
+
+  // A save the server refuses (a 4xx) is not tried again and again: one try, then "Not saved".
+  let refusedSaves = 0;
+  await page.setRequestInterception(true);
+  page.on('request', (request) => {
+    if (request.method() !== 'PUT' || !request.url().endsWith('/api/chat/goal-grid')) return request.continue();
+    refusedSaves++;
+    return request.respond({ status: 400, contentType: 'application/json', body: '{"error":"invalid_grid"}' });
+  });
+  await write(page, '8-8', 'Never saved');
+  await page.waitForFunction(() => document.querySelector('[data-goal-save]')?.dataset.goalSave === 'stopped');
+  assert.match(await page.$eval('[data-goal-save]', (el) => el.textContent), /^Not saved\./, 'a refused save reads Not saved');
+  await write(page, '8-7', 'Nor this');
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal(refusedSaves, 1, 'a refused save is not tried again');
+  assert.equal(await value(page, '8-8'), 'Never saved', 'what was typed stays on screen');
   await page.close();
 
   // ---------- a phone ----------

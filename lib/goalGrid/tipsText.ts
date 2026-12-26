@@ -11,6 +11,7 @@ export const GOAL_GRID_TIPS_MESSAGES = {
   tips_off: GOAL_GRID_TIPS_OFF,
   tips_limit_hour: "You have used your tips for this hour. Try again in a little while.",
   tips_limit_day: "You have used your tips for today. They come back tomorrow.",
+  tips_busy: "Tips are busy today, try again tomorrow.",
   tips_slow: "The tips took too long to arrive. Try again in a moment.",
   tips_failed: "Tips could not be fetched just now. Your grid is fine. Try again in a moment.",
   goal_needed: "Write your main goal in the centre first.",

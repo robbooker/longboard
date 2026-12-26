@@ -11,6 +11,7 @@ import {
   goalGridCellAt,
   goalGridCellText,
   goalGridFilledCount,
+  isWellFormedGoalGridText,
   moveInGoalGrid,
   nextEmptyGoalGridAction,
   nextEmptyGoalGridArea,
@@ -75,6 +76,25 @@ describe("the 9x9", () => {
     expect(cleanGoalGridText("one\r\n two\tthree")).toBe("one two three");
     expect(cleanGoalGridText("x".repeat(200))).toHaveLength(GOAL_GRID_CELL_MAX);
     expect(goalGridCellText(setGoalGridCellText(emptyGoalGrid(), at(4, 4), "a\nb"), at(4, 4))).toBe("a b");
+  });
+
+  it("cuts on whole characters: an emoji at the 80th place is never cut in half, and a stray half is dropped", () => {
+    const smile = "\ud83d\ude00";
+    // 79 letters and an emoji is 81 units: the emoji does not fit, so it goes whole.
+    const cut = cleanGoalGridText("x".repeat(79) + smile);
+    expect(cut).toBe("x".repeat(79));
+    expect(isWellFormedGoalGridText(cut)).toBe(true);
+    expect(cleanGoalGridText("x".repeat(78) + smile + "y")).toBe("x".repeat(78) + smile);
+    expect(cleanGoalGridText(smile.repeat(60))).toBe(smile.repeat(40));
+    // Half an emoji on its own (a bad paste, or a browser that cut at 80) is dropped.
+    expect(cleanGoalGridText("a\ud83db")).toBe("ab");
+    expect(cleanGoalGridText("a\ude00b")).toBe("ab");
+    expect(isWellFormedGoalGridText("a\ud83d")).toBe(false);
+    expect(isWellFormedGoalGridText("\ude00\ud83d")).toBe(false);
+    expect(isWellFormedGoalGridText(`ok ${smile}`)).toBe(true);
+    // What a cell ends up holding always passes the server's check and stores as JSON text.
+    const grid = setGoalGridCellText(emptyGoalGrid(), at(4, 4), "x".repeat(79) + smile + "\ud83d");
+    expect(parseGoalGrid(copy(grid))).toEqual(grid);
   });
 
   it("counts cells filled of 81: an area's name fills its two cells", () => {
@@ -180,6 +200,11 @@ describe("checking a grid from outside", () => {
     expect(withGoal("x".repeat(GOAL_GRID_CELL_MAX + 1))).toBeNull();
     expect(withGoal("two\nlines")).toBeNull();
     expect(withGoal("a\u0000b")).toBeNull();
+    // Half an emoji: the database would refuse it, so the check does first.
+    expect(withGoal("half \ud83d")).toBeNull();
+    expect(withGoal("\ude00 half")).toBeNull();
+    expect(withGoal("x".repeat(79) + "\ud83d")).toBeNull();
+    expect(withGoal("whole \ud83d\ude00")).not.toBeNull();
   });
 
   it("never keeps an empty action as done", () => {

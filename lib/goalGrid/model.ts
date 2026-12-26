@@ -48,7 +48,28 @@ export const goalGridActionPosition = (action: number) => position(action);
 export function cleanGoalGridText(value: string): string {
   // eslint-disable-next-line no-control-regex
   const oneLine = value.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ");
-  return oneLine.length > GOAL_GRID_CELL_MAX ? oneLine.slice(0, GOAL_GRID_CELL_MAX) : oneLine;
+  // Whole characters only. An emoji is two units: one cut in half at the 80th, or half of one pasted
+  // in, is text the database refuses to store. A stray half is dropped, and the cut stops before a pair.
+  let text = "";
+  for (const character of oneLine) {
+    if (!isWellFormedGoalGridText(character)) continue;
+    if (text.length + character.length > GOAL_GRID_CELL_MAX) break;
+    text += character;
+  }
+  return text;
+}
+
+/** No half of a surrogate pair on its own (what String.prototype.isWellFormed checks, for browsers without it). */
+export function isWellFormedGoalGridText(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      index++;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) return false;
+  }
+  return true;
 }
 
 export const goalGridFilled = (text: string) => text.trim().length > 0;
@@ -139,12 +160,12 @@ export const goalGridBytes = (grid: GoalGrid) => new TextEncoder().encode(JSON.s
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const hasOnly = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && keys.every((key) => key in value);
-const isCellText = (value: unknown): value is string => typeof value === "string" && value.length <= GOAL_GRID_CELL_MAX && cleanGoalGridText(value) === value;
+const isCellText = (value: unknown): value is string => typeof value === "string" && value.length <= GOAL_GRID_CELL_MAX && isWellFormedGoalGridText(value) && cleanGoalGridText(value) === value;
 
 /**
  * A grid from outside (a request, a saved row), or null when it is not exactly a grid: the version,
  * the goal, eight areas of eight actions, no other fields, every text one line of at most 80
- * characters, and the whole thing within the size cap. Nothing is repaired except one thing a
+ * characters made of whole characters, and the whole thing within the size cap. Nothing is repaired except one thing a
  * client cannot be trusted with: an empty action is never done.
  */
 export function parseGoalGrid(value: unknown): GoalGrid | null {

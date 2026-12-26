@@ -4,13 +4,15 @@
 export const GOAL_GRID_TIPS_ON = true;
 
 /** The Gemini model that writes the tips. */
-export const GOAL_GRID_TIPS_MODEL = "gemini-2.5-flash";
+export const GOAL_GRID_TIPS_MODEL = "gemini-3.5-flash-lite";
 /** How long the model may take before the member is told to try again. */
 export const GOAL_GRID_TIPS_TIMEOUT_MS = 20_000;
 
 /** Tips requests one member may make. */
 export const GOAL_GRID_TIPS_PER_HOUR = 20;
 export const GOAL_GRID_TIPS_PER_DAY = 60;
+/** Tips requests all members together may make in a day: the ceiling on what Tips can cost. */
+export const GOAL_GRID_TIPS_TOTAL_PER_DAY = 3_000;
 
 /** The most characters of a tips request's body, and of the member's own question. */
 export const GOAL_GRID_TIPS_BODY_MAX = 32_000;

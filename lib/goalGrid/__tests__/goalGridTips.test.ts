@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyGoalGrid, setGoalGridCellText, type GoalGrid } from "@/lib/goalGrid/model";
 import { GOAL_GRID_TIPS_INSTRUCTIONS, goalGridTipsInput, parseGoalGridTips, parseGoalGridTipsRequest } from "@/lib/goalGrid/tips";
 import { GOAL_GRID_TIPS_MESSAGES, GOAL_GRID_TIPS_NOTICE } from "@/lib/goalGrid/tipsText";
-import { GOAL_GRID_AREA_TIP_MAX, GOAL_GRID_QUESTION_MAX, GOAL_GRID_TIPS_ON, GOAL_GRID_TIPS_MODEL, GOAL_GRID_TIPS_PER_DAY, GOAL_GRID_TIPS_PER_HOUR, GOAL_GRID_TIPS_TIMEOUT_MS } from "@/lib/goalGrid/tipsConfig";
+import { GOAL_GRID_AREA_TIP_MAX, GOAL_GRID_QUESTION_MAX, GOAL_GRID_TIPS_ON, GOAL_GRID_TIPS_MODEL, GOAL_GRID_TIPS_PER_DAY, GOAL_GRID_TIPS_PER_HOUR, GOAL_GRID_TIPS_TIMEOUT_MS, GOAL_GRID_TIPS_TOTAL_PER_DAY } from "@/lib/goalGrid/tipsConfig";
 
 function sample(): GoalGrid {
   let grid = setGoalGridCellText(emptyGoalGrid(), { kind: "goal" }, "Run a 10k");
@@ -14,9 +14,9 @@ function sample(): GoalGrid {
 describe("the settings", () => {
   it("are the agreed ones", () => {
     expect(GOAL_GRID_TIPS_ON).toBe(true);
-    expect(GOAL_GRID_TIPS_MODEL).toBe("gemini-2.5-flash");
+    expect(GOAL_GRID_TIPS_MODEL).toBe("gemini-3.5-flash-lite");
     expect(GOAL_GRID_TIPS_TIMEOUT_MS).toBe(20_000);
-    expect([GOAL_GRID_TIPS_PER_HOUR, GOAL_GRID_TIPS_PER_DAY]).toEqual([20, 60]);
+    expect([GOAL_GRID_TIPS_PER_HOUR, GOAL_GRID_TIPS_PER_DAY, GOAL_GRID_TIPS_TOTAL_PER_DAY]).toEqual([20, 60, 3000]);
     expect(GOAL_GRID_TIPS_NOTICE).toBe("Tips come from an AI model. Your grid text is sent to it to get the tips.");
   });
 

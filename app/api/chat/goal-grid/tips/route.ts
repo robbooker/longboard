@@ -22,8 +22,8 @@ function record(outcome: string, kind: GoalGridTipKind | null, started: number, 
  * "areas" (areas for the goal), "actions" (actions for one area), "review" (the whole grid) or
  * "ask" (the member's own question). The answer is {suggestions: [{text}], note}.
  *
- * Signed-in members only, from this site only, a limited number an hour and a day per member
- * (counted in the database). The model is sent the grid's text and the question and nothing else;
+ * Signed-in members only, from this site only, a limited number an hour and a day per member and
+ * a daily ceiling for all members together (counted in the database). The model is sent the grid's text and the question and nothing else;
  * its reply is checked before anything is returned, and every failure reads as a plain sentence
  * in `message`. With no key set, or the switch off, it answers "tips_off" and makes no call.
  */
@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
   if (allowance !== "ok") {
     record(allowance === "unavailable" ? "limit_unavailable" : `limit_${allowance}`, request.kind, started);
     if (allowance === "unavailable") return refuse("tips_failed", 503);
+    if (allowance === "total") return refuse("tips_busy", 503);
     return refuse(allowance === "hour" ? "tips_limit_hour" : "tips_limit_day", 429);
   }
   const answer = await askGoalGridTips(request);

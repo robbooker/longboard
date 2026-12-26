@@ -3,11 +3,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GOAL_GRID_MAX_BYTES, emptyGoalGrid, parseGoalGrid, setGoalGridCellText, type GoalGrid } from "@/lib/goalGrid/model";
 
-// 20270210120000_chat_goal_grids.sql on an in-memory database: the two tables, who may touch them,
+// 20270210120100_chat_goal_grids.sql on an in-memory database: the two tables, who may touch them,
 // the checks on a saved grid, the tips counter and the rollback. No network, made-up accounts.
 
-const MIGRATION = "supabase/migrations/20270210120000_chat_goal_grids.sql";
-const ROLLBACK = "supabase/rollbacks/20270210120000_chat_goal_grids.down.sql";
+const MIGRATION = "supabase/migrations/20270210120100_chat_goal_grids.sql";
+const ROLLBACK = "supabase/rollbacks/20270210120100_chat_goal_grids.down.sql";
 const TABLES = ["chat_goal_grid_tip_usage", "chat_goal_grids"];
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -23,7 +23,7 @@ async function as<T>(role: "anon" | "authenticated" | "service_role", sql: strin
   }
 }
 const save = (account: string, grid: unknown) => as("service_role", "insert into public.chat_goal_grids(account_id,grid) values($1,$2::jsonb) on conflict(account_id) do update set grid=excluded.grid, updated_at=now()", [account, JSON.stringify(grid)]);
-const consume = async (account: string, perHour = 20, perDay = 60) => (await as<{ r: string }>("service_role", "select public.chat_goal_grid_tips_consume($1,$2,$3) r", [account, perHour, perDay]))[0].r;
+const consume = async (account: string, perHour = 20, perDay = 60, total = 3000) => (await as<{ r: string }>("service_role", "select public.chat_goal_grid_tips_consume($1,$2,$3,$4) r", [account, perHour, perDay, total]))[0].r;
 const tableExists = async (name: string) => (await db.query<{ t: string | null }>("select to_regclass($1)::text t", [`public.${name}`])).rows[0].t !== null;
 
 beforeAll(async () => {
@@ -41,7 +41,7 @@ afterAll(async () => {
   await db?.close();
 });
 
-describe("20270210120000_chat_goal_grids.sql", () => {
+describe("20270210120100_chat_goal_grids.sql", () => {
   it("makes the two tables with RLS on and no policies", async () => {
     const rows = (await db.query<{ relname: string; relrowsecurity: boolean }>("select relname, relrowsecurity from pg_class where relnamespace='public'::regnamespace and relname = any($1) order by relname", [TABLES])).rows;
     expect(rows).toEqual([{ relname: "chat_goal_grid_tip_usage", relrowsecurity: true }, { relname: "chat_goal_grids", relrowsecurity: true }]);
@@ -56,7 +56,7 @@ describe("20270210120000_chat_goal_grids.sql", () => {
       }
       await expect(as(role, "insert into public.chat_goal_grids(account_id,grid) values($1,$2::jsonb)", [A, JSON.stringify(emptyGoalGrid())])).rejects.toThrow(/permission denied/);
       await expect(as(role, "update public.chat_goal_grids set grid=grid")).rejects.toThrow(/permission denied/);
-      await expect(as(role, "select public.chat_goal_grid_tips_consume($1,20,60)", [A])).rejects.toThrow(/permission denied/);
+      await expect(as(role, "select public.chat_goal_grid_tips_consume($1,20,60,3000)", [A])).rejects.toThrow(/permission denied/);
     }
     const grants = (await db.query<{ grantee: string }>("select distinct grantee from information_schema.role_table_grants where table_schema='public' and table_name = any($1) and grantee in ('anon','authenticated','PUBLIC')", [TABLES])).rows;
     expect(grants).toEqual([]);
@@ -114,7 +114,26 @@ describe("20270210120000_chat_goal_grids.sql", () => {
 
   it("refuses limits that make no sense", async () => {
     await expect(consume(A, 0, 60)).rejects.toThrow(/invalid_chat_goal_grid_tips_consume_args/);
-    await expect(as("service_role", "select public.chat_goal_grid_tips_consume(null,20,60)")).rejects.toThrow(/invalid_chat_goal_grid_tips_consume_args/);
+    await expect(consume(A, 20, 60, 0)).rejects.toThrow(/invalid_chat_goal_grid_tips_consume_args/);
+    await expect(as("service_role", "select public.chat_goal_grid_tips_consume(null,20,60,3000)")).rejects.toThrow(/invalid_chat_goal_grid_tips_consume_args/);
+  });
+
+  it("stops everyone at the daily ceiling for all members together, counts nothing past it, and opens again a day later", async () => {
+    await db.exec("delete from public.chat_goal_grid_tip_usage");
+    expect(await consume(A, 20, 60, 3)).toBe("ok");
+    expect(await consume(B, 20, 60, 3)).toBe("ok");
+    expect(await consume(A, 20, 60, 3)).toBe("ok");
+    // Three used by two members: the fourth is refused for both, though neither is near their own limit.
+    expect(await consume(B, 20, 60, 3)).toBe("total");
+    expect(await consume(A, 20, 60, 3)).toBe("total");
+    expect((await db.query<{ n: number }>("select count(*)::int n from public.chat_goal_grid_tip_usage")).rows[0].n).toBe(3);
+    // A member's own limit is named first when both are reached.
+    expect(await consume(A, 2, 60, 3)).toBe("hour");
+    // Requests older than an hour still count toward the day's ceiling; older than a day they do not.
+    await db.exec("update public.chat_goal_grid_tip_usage set used_at = now() - interval '5 hours'");
+    expect(await consume(B, 20, 60, 3)).toBe("total");
+    await db.exec("update public.chat_goal_grid_tip_usage set used_at = now() - interval '26 hours'");
+    expect(await consume(B, 20, 60, 3)).toBe("ok");
   });
 
   it("removes a member's grid and tip count with their account", async () => {

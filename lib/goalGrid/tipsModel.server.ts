@@ -10,7 +10,8 @@ import { GOAL_GRID_TIPS_MODEL, GOAL_GRID_TIPS_ON, GOAL_GRID_TIPS_TIMEOUT_MS } fr
 
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
-export type GoalGridTipsOutcome = "ok" | "off" | "timeout" | "upstream_error" | "blocked" | "bad_output";
+/** "upstream_status": the model answered with an error status (a retired model is a 404), logged with that status. "upstream_error": no answer at all. */
+export type GoalGridTipsOutcome = "ok" | "off" | "timeout" | "upstream_status" | "upstream_error" | "blocked" | "bad_output";
 export type GoalGridTipsAnswer = { outcome: "ok"; tips: GoalGridTips } | { outcome: Exclude<GoalGridTipsOutcome, "ok">; status?: number };
 
 /** Whether Tips can run at all: the switch is on and a key is set. Says nothing about the key itself. */
@@ -28,9 +29,6 @@ export function goalGridTipsBody(request: GoalGridTipsRequest) {
       responseSchema: GOAL_GRID_TIPS_SCHEMA,
       temperature: 0.7,
       maxOutputTokens: 1200,
-      // gemini-2.5-flash thinks before it answers unless told not to; short tips do not need it, and
-      // thinking would eat the 20 seconds and the output allowance. (A "pro" model refuses 0: drop this line for one.)
-      thinkingConfig: { thinkingBudget: 0 },
     },
   };
 }
@@ -46,6 +44,8 @@ export async function askGoalGridTips(request: GoalGridTipsRequest, env: Readonl
     response = await fetch(`${GEMINI_BASE}/${GOAL_GRID_TIPS_MODEL}:generateContent`, {
       method: "POST",
       cache: "no-store",
+      // The key goes to Google's address and nowhere it might point to.
+      redirect: "error",
       signal: AbortSignal.timeout(GOAL_GRID_TIPS_TIMEOUT_MS),
       headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
       body: JSON.stringify(goalGridTipsBody(request)),
@@ -54,7 +54,8 @@ export async function askGoalGridTips(request: GoalGridTipsRequest, env: Readonl
     const name = error instanceof Error ? error.name : "";
     return { outcome: name === "TimeoutError" || name === "AbortError" ? "timeout" : "upstream_error" };
   }
-  if (!response.ok) return { outcome: "upstream_error", status: response.status };
+  // Any status but a 2xx is a failure. Only the number is kept: the body can quote the request.
+  if (!response.ok) return { outcome: "upstream_status", status: response.status };
   let reply: GeminiReply;
   try {
     reply = (await response.json()) as GeminiReply;

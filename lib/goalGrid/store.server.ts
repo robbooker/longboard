@@ -2,7 +2,7 @@
 // id always comes from the verified sign-in, never from the request.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { emptyGoalGrid, parseGoalGrid, type GoalGrid } from "@/lib/goalGrid/model";
-import { GOAL_GRID_TIPS_PER_DAY, GOAL_GRID_TIPS_PER_HOUR } from "@/lib/goalGrid/tipsConfig";
+import { GOAL_GRID_TIPS_PER_DAY, GOAL_GRID_TIPS_PER_HOUR, GOAL_GRID_TIPS_TOTAL_PER_DAY } from "@/lib/goalGrid/tipsConfig";
 
 type Db = Pick<SupabaseClient, "from" | "rpc">;
 
@@ -34,18 +34,18 @@ export async function saveGoalGrid(db: Db, accountId: string, grid: GoalGrid): P
   }
 }
 
-export type GoalGridTipsAllowance = "ok" | "hour" | "day" | "unavailable";
+export type GoalGridTipsAllowance = "ok" | "hour" | "day" | "total" | "unavailable";
 
 /**
- * Counts one Tips request against the member's hourly and daily limits, in the database so every
- * server instance shares the count. When the count cannot be kept the answer is "unavailable" and
+ * Counts one Tips request against the member's hourly and daily limits and the daily ceiling for
+ * all members together, in the database so every server instance shares the count. When the count cannot be kept the answer is "unavailable" and
  * no model call is made: a limit that cannot be checked is not a reason to spend without one.
  */
 export async function consumeGoalGridTip(db: Db, accountId: string): Promise<GoalGridTipsAllowance> {
   try {
-    const { data, error } = await db.rpc("chat_goal_grid_tips_consume", { p_account: accountId, p_per_hour: GOAL_GRID_TIPS_PER_HOUR, p_per_day: GOAL_GRID_TIPS_PER_DAY });
+    const { data, error } = await db.rpc("chat_goal_grid_tips_consume", { p_account: accountId, p_per_hour: GOAL_GRID_TIPS_PER_HOUR, p_per_day: GOAL_GRID_TIPS_PER_DAY, p_total_per_day: GOAL_GRID_TIPS_TOTAL_PER_DAY });
     if (error) return "unavailable";
-    return data === "ok" || data === "hour" || data === "day" ? data : "unavailable";
+    return data === "ok" || data === "hour" || data === "day" || data === "total" ? data : "unavailable";
   } catch {
     return "unavailable";
   }

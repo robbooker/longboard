@@ -126,7 +126,7 @@ describe("tips", () => {
     const response = await tips({ kind: "areas", grid: sample() });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ kind: "areas", area: null, suggestions: [{ text: "Food" }, { text: "Training plan" }], note: "Two to start with." });
-    expect(m.rpc).toHaveBeenCalledWith("chat_goal_grid_tips_consume", { p_account: ACCOUNT, p_per_hour: 20, p_per_day: 60 });
+    expect(m.rpc).toHaveBeenCalledWith("chat_goal_grid_tips_consume", { p_account: ACCOUNT, p_per_hour: 20, p_per_day: 60, p_total_per_day: 3000 });
   });
 
   it("sends Gemini the instructions, the grid's text and the question, and nothing about the member: the exact request", async () => {
@@ -134,8 +134,10 @@ describe("tips", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     // The key rides in a header. It is not in the address.
-    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
     expect(init.method).toBe("POST");
+    expect(init.redirect).toBe("error");
+    expect(init.cache).toBe("no-store");
     expect(init.headers).toEqual({ "x-goog-api-key": KEY, "Content-Type": "application/json" });
     expect(init.signal).toBeInstanceOf(AbortSignal);
     const body = JSON.parse(init.body as string);
@@ -152,9 +154,9 @@ describe("tips", () => {
         responseSchema: { type: "OBJECT", properties: { suggestions: { type: "ARRAY", items: { type: "OBJECT", properties: { text: { type: "STRING" } }, required: ["text"] } }, note: { type: "STRING" } }, required: ["suggestions"] },
         temperature: 0.7,
         maxOutputTokens: 1200,
-        thinkingConfig: { thinkingBudget: 0 },
       },
     });
+    expect(Object.keys(body.generationConfig)).toEqual(["responseMimeType", "responseSchema", "temperature", "maxOutputTokens"]);
     const sent = `${url}\n${init.body as string}`;
     for (const personal of [ACCOUNT, EMAIL, "Pat", "example.test", KEY]) expect(sent).not.toContain(personal);
   });
@@ -208,6 +210,11 @@ describe("tips", () => {
     const day = await tips({ kind: "areas", grid: sample() });
     expect(day.status).toBe(429);
     expect((await day.json()).error).toBe("tips_limit_day");
+    // The ceiling for all members together: not this member's doing, so it reads differently.
+    m.rpc.mockResolvedValue({ data: "total", error: null });
+    const total = await tips({ kind: "areas", grid: sample() });
+    expect(total.status).toBe(503);
+    expect(await total.json()).toEqual({ error: "tips_busy", message: "Tips are busy today, try again tomorrow." });
     for (const broken of [{ data: null, error: { message: "function missing" } }, { data: "surprise", error: null }]) {
       m.rpc.mockResolvedValue(broken);
       expect((await tips({ kind: "areas", grid: sample() })).status).toBe(503);
@@ -238,6 +245,10 @@ describe("tips", () => {
     const failures: Array<() => Promise<Response>> = [
       async () => new Response(JSON.stringify({ error: { message: `API key ${KEY} not valid for Run a 10k` } }), { status: 400 }),
       async () => new Response("upstream exploded", { status: 500 }),
+      // A retired model, and a setting the model does not take.
+      async () => new Response(JSON.stringify({ error: { code: 404, message: "This model is no longer available to new users.", status: "NOT_FOUND" } }), { status: 404 }),
+      async () => new Response(JSON.stringify({ error: { code: 400, message: "Request contains an invalid argument.", status: "INVALID_ARGUMENT" } }), { status: 400 }),
+      async () => new Response(null, { status: 302, headers: { location: "https://elsewhere.example/" } }),
       async () => {
         throw new Error(`connect failed with ${KEY}`);
       },
@@ -262,17 +273,24 @@ describe("tips", () => {
 
   it("logs one line per call with the outcome and the time taken, and never the grid, the question, the member or the key", async () => {
     await tips({ kind: "ask", grid: sample(), question: "Where do I start?" });
-    fetchMock.mockResolvedValue(new Response(`bad key ${KEY}`, { status: 403 }));
+    fetchMock.mockResolvedValue(new Response(`model gone, key ${KEY}, grid Run a 10k`, { status: 404 }));
     await tips({ kind: "areas", grid: sample() });
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    await tips({ kind: "areas", grid: sample() });
+    m.rpc.mockResolvedValue({ data: "total", error: null });
+    await tips({ kind: "review", grid: sample() });
     m.rpc.mockResolvedValue({ data: "hour", error: null });
     await tips({ kind: "review", grid: sample() });
     vi.stubEnv("GEMINI_API_KEY", "");
     await tips({ kind: "areas", grid: sample() });
     const lines = info.mock.calls as unknown[][];
-    expect(lines.map((line) => line[0])).toEqual(["[goal-grid-tips]", "[goal-grid-tips]", "[goal-grid-tips]", "[goal-grid-tips]"]);
+    expect(lines.map((line) => line[0])).toEqual(Array(6).fill("[goal-grid-tips]"));
     expect(lines.map((line) => line[1])).toEqual([
       { outcome: "ok", kind: "ask", ms: expect.any(Number) },
-      { outcome: "upstream_error", kind: "areas", ms: expect.any(Number), status: 403 },
+      // A status that is not a 2xx has its own outcome and its number, so a retired model shows in the logs.
+      { outcome: "upstream_status", kind: "areas", ms: expect.any(Number), status: 404 },
+      { outcome: "upstream_error", kind: "areas", ms: expect.any(Number) },
+      { outcome: "limit_total", kind: "review", ms: expect.any(Number) },
       { outcome: "limit_hour", kind: "review", ms: expect.any(Number) },
       { outcome: "off", kind: null, ms: expect.any(Number) },
     ]);

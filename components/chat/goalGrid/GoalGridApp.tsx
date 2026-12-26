@@ -32,7 +32,7 @@ const SAVE_TEXT: Record<GoalGridSaveState, string> = {
   saved: "Saved",
   saving: "Saving...",
   retrying: "Not saved, retrying",
-  stopped: "Not saved. Refresh the page to try again.",
+  stopped: "Not saved. Copy anything you need, then refresh the page.",
   off: "Your saved grid could not be loaded, so nothing typed here is saved. Refresh the page to try again.",
 };
 

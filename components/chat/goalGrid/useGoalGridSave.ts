@@ -47,8 +47,10 @@ export function useGoalGridSave(initial: GoalGrid, canSave: boolean) {
     let outcome: "ok" | "retry" | "stop" = "retry";
     try {
       const response = await fetch("/api/chat/goal-grid", { method: "PUT", headers: { "Content-Type": "application/json" }, body: `{"grid":${body}}`, keepalive });
-      // A grid the server will not take, it will not take next time either. Anything else (offline, signed out, a busy server) can pass.
-      outcome = response.ok ? "ok" : [400, 403, 404, 413].includes(response.status) ? "stop" : "retry";
+      // A save the server refuses (any 4xx) it will refuse next time too: stop and say so. Only a
+      // failure that can pass (offline, a busy server, "slow down") is tried again.
+      const refused = response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429;
+      outcome = response.ok ? "ok" : refused ? "stop" : "retry";
     } catch {
       outcome = "retry";
     }
