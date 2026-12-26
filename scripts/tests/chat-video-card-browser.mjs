@@ -270,7 +270,9 @@ try{
  // A saved choice for a room she can't read is cleared, not shown.
  await p.evaluate(()=>localStorage.setItem('rb-chat-quad-v1:test-account',JSON.stringify(['room:main','video:main','video:social','room:gainers'])));
  await p.reload();await p.waitForSelector('select');await p.waitForSelector(`${pane(1)} ${off}`,{visible:true,...T});
- assert.deepEqual(await p.$$eval('section[aria-label^="Pane "] select',s=>s.map(e=>e.value)),['room:main','video:main','','room:gainers']);
+ // (Card stacks: an empty pane also shows the "What do you want here?" box, with a choice list of its own.)
+ assert.deepEqual(await p.$$eval('section[aria-label^="Pane "] header select',s=>s.map(e=>e.value)),['room:main','video:main','','room:gainers']);
+ assert.deepEqual(await p.$$eval('section[aria-label^="Pane "]',s=>s.map(e=>!!e.querySelector('[data-new-card]'))),[false,false,true,false]);
  assert.equal(await p.$('[data-card-live-video="social"]'),null);assert(!statusReads.includes('social'),'nothing is asked about a room she cannot read');
  console.log('PASS Quad: remembered across a reload; dropped or ended = not live again and the connection closed; an unreadable room is never shown');
 

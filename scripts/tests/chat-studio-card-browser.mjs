@@ -218,7 +218,7 @@ try{
  // The card picker offers the Live video card whether or not anything is live (this is how the video gets into a card).
  await p.click(`${card(4)} button[aria-label="Choose card 4"]`);await p.waitForSelector(`${card(4)} [data-card-picker]`);
  await p.click(`${card(4)} [data-card-picker] input[value="video"]`);
- assert.deepEqual(await p.$$eval(`${card(4)} [data-card-picker] select option`,o=>o.map(e=>[e.value,e.textContent.trim().replace(/\s+/g,' '),e.disabled])),[['main','LB live video (on another card)',true],['shortscout','SS live video (on another card)',true],['gainers','Gainers live video',false]],'the picker offers each readable room\'s live video once');
+ assert.deepEqual(await p.$$eval(`${card(4)} [data-card-picker] select option`,o=>o.map(e=>[e.value,e.textContent.trim().replace(/\s+/g,' '),e.disabled])),[['main','LB live video',false],['shortscout','SS live video',false],['gainers','Gainers live video',false]],'the picker offers each readable room\'s live video (card stacks: one already on a card may be on another too)');
  await p.keyboard.press('Escape');await p.waitForSelector(`${card(4)} [data-card-picker]`,{hidden:true});
  await notLive(card(2),'main','LB');await notLive(card(3),'shortscout','SS');
  assert.equal(await p.$(`${card(1)} [data-stage-watch-live]`),null,'no LIVE button on the chat card while nothing is live');
