@@ -340,6 +340,14 @@ describe("the page's expectation and the token route agree", () => {
     expect(m.tokenRequest.mock.calls[0][0].ttl).toBe(15 * 60_000);
   });
 
+  it("a personal API token keeps its hour-long token", async () => {
+    m.auth.mockResolvedValue({ ...auth(), apiToken: true });
+    m.tokenRequest.mockClear();
+    const { GET } = await import("@/app/api/chat/realtime-token/route");
+    await GET(new NextRequest("https://chat.test/api/chat/realtime-token"));
+    expect(m.tokenRequest.mock.calls[0][0].ttl).toBe(60 * 60_000);
+  });
+
   it("without a member (or typing off) the token has no typing rights and an account clientId", () => {
     expect(chatRealtimeRights(auth(), null).clientId).toBe("chat:acct-1");
     expect(Object.keys(chatRealtimeRights(auth(), null).capability).some((c) => c.endsWith(".typing"))).toBe(false);

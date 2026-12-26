@@ -9,7 +9,7 @@ import { chatTypingEnabled } from "@/lib/chatTyping";
 import { chatTypingGrants } from "@/lib/chatTypingGrants";
 import { CHAT_UUID, findChatMember } from "@/lib/chatMembers";
 import { chatDmLiveEnabled } from "@/lib/chatRealtimeDm";
-import { CHAT_REALTIME_TOKEN_TTL_MS } from "@/lib/chatRealtimeToken";
+import { CHAT_REALTIME_API_TOKEN_TTL_MS, CHAT_REALTIME_TOKEN_TTL_MS } from "@/lib/chatRealtimeToken";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
   const tokenRequest = await createHttpClient({ key }).auth.createTokenRequest({
     clientId,
     capability,
-    ttl: CHAT_REALTIME_TOKEN_TTL_MS,
+    ttl: auth.apiToken ? CHAT_REALTIME_API_TOKEN_TTL_MS : CHAT_REALTIME_TOKEN_TTL_MS,
   });
   return json(tokenRequest);
 }

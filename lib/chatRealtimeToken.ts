@@ -34,6 +34,11 @@ export const CHAT_REALTIME_TOKEN_KEY = "longboard-chat-realtime-token-v1";
  * that live updates can go on reaching a window after its access was taken away.
  */
 export const CHAT_REALTIME_TOKEN_TTL_MS = 15 * 60_000;
+/**
+ * A personal API token (a member's own program) keeps the hour it always had: such a program may
+ * renew on its own timer, and its access is ended by revoking the API token itself.
+ */
+export const CHAT_REALTIME_API_TOKEN_TTL_MS = 60 * 60_000;
 /** A stored token is used only while at least this much of its life is left. */
 export const CHAT_REALTIME_TOKEN_MIN_LIFE_MS = 5 * 60_000;
 /** Twice the life the server asks for; a stored token that claims a longer life is not trusted. */

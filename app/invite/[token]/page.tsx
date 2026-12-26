@@ -14,7 +14,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { next } = await searchParams;
   const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
-  return { title: brand === "robbooker" ? bookerTitle("Create password") : "Create password — Longboard" };
+  return { title: brand === "robbooker" ? bookerTitle("Create password") : "Create password — Longboard", referrer: "no-referrer" };
 }
 
 export default async function InvitePage({
