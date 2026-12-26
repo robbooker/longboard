@@ -34,7 +34,7 @@ export async function getCurrentUser(_req?: NextRequest): Promise<AuthResult> {
  * spaces aside). For the few routes that look something up by email and must not rest on the
  * profile row alone. Reads the sign-in again, so keep it off busy routes.
  */
-export async function profileEmailIsSignInEmail(user: AuthedUser): Promise<boolean> {
+export async function profileEmailIsSignInEmail(user: Pick<AuthedUser, "id" | "email">): Promise<boolean> {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   const own = data.user?.id === user.id ? data.user.email?.trim().toLowerCase() : null;

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import ChatUpgrade from "@/components/members/ChatUpgrade";
+import { profileEmailIsSignInEmail } from "@/lib/auth";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
@@ -26,6 +27,7 @@ export default async function ChatUpgradePage({ searchParams }: { searchParams: 
   const source = parseUpgradeSource(params.src);
   const auth = await requireChatUser();
   // Only a club member without the Inner Circle gets a buy link, so only they need their record.
-  const view = await upgradeViewForChatUser(auth.ok ? auth : null, createChatAdminClient, source);
+  // A Rob Booker account is matched to its record by email only when that email is the one it signs in with.
+  const view = await upgradeViewForChatUser(auth.ok ? auth : null, createChatAdminClient, source, profileEmailIsSignInEmail);
   return <ChatUpgrade initialTheme={chatLookFromCookies(await cookies())} accountId={auth.ok ? auth.user.id : ""} view={view} items={innerCircleItems()} />;
 }
