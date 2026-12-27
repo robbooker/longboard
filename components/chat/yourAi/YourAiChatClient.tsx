@@ -1,0 +1,1158 @@
+"use client";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import type { ChatLook } from "@/lib/chatTheme";
+import { handleChatKeyDown } from "@/lib/chatKeyboard";
+import {
+  UNREAD_STORAGE_PREFIX,
+  chatPollDelayMs,
+  chatWaitingMode,
+  draftAfterSend,
+  draftStorageKey,
+  isOpenMessageExpired,
+  mergeChatMessages,
+  nextListCursor,
+  nextSendClientId,
+  parseAiMessageText,
+  parseStoredDraft,
+  shouldScheduleKnock,
+  storedDraftArrived,
+  storedDraftValue,
+  type ChatWaitingMode,
+  type StoredDraft,
+  type YourAiChatList,
+  type YourAiChatMessage,
+  type YourAiDelivery,
+  type YourAiStatus,
+  type YourAiWake,
+} from "@/lib/bringAi/yourAiState";
+import { useChatTheme } from "../room/useChatTheme";
+import publicStyles from "../PublicChat.module.css";
+import { BUSY_MSG, SEND_TIMEOUT_MS, postYourAi } from "./request";
+import styles from "./YourAiChat.module.css";
+
+const RETRY_COOLDOWN_MS = 5_000;
+const CHAT_FORBIDDEN = "Your AI is unavailable right now.";
+
+type Props = {
+  initialTheme: ChatLook | null;
+  accountId: string;
+  fontVariableClass: string;
+};
+
+function storeUnread(accountId: string, unread: number) {
+  try {
+    window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(Math.max(0, unread)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readStoredDraft(accountId: string): StoredDraft | null {
+  try {
+    return parseStoredDraft(window.sessionStorage.getItem(draftStorageKey(accountId)));
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDraft(accountId: string, value: string) {
+  try {
+    const key = draftStorageKey(accountId);
+    if (value) window.sessionStorage.setItem(key, value);
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatClock(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export default function YourAiChatClient({ initialTheme, accountId, fontVariableClass }: Props) {
+  const { theme, palette } = useChatTheme(initialTheme, accountId);
+  const [loaded, setLoaded] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [fatal, setFatal] = useState<{ kind: "signed_out" | "forbidden" | "unavailable" | "error"; message: string } | null>(null);
+  const [status, setStatus] = useState<YourAiStatus | null>(null);
+  const [messages, setMessages] = useState<YourAiChatMessage[]>([]);
+  const [historyIncomplete, setHistoryIncomplete] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [wake, setWake] = useState<YourAiWake | null>(null);
+  const [open, setOpen] = useState(true);
+  const [closedOverride, setClosedOverride] = useState("");
+  const [waiting, setWaiting] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const [lastDelivery, setLastDelivery] = useState<YourAiDelivery | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [retryCool, setRetryCool] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+
+  const mountedRef = useRef(true);
+  const draftHydratedRef = useRef(false);
+  const draftRef = useRef("");
+  const pendingSendRef = useRef<{ text: string; id: string; after: number } | null>(null);
+  const restoredDraftRef = useRef<StoredDraft | null>(null);
+  const messagesRef = useRef<YourAiChatMessage[]>([]);
+  const listCursorRef = useRef(0);
+  // Counts sends, retries and clears: a list asked for before one of them no longer says who is waiting.
+  const actionRef = useRef(0);
+  const lastReadSeqRef = useRef(0);
+  const lastAnnouncedSeqRef = useRef<number | null>(null);
+  const lastAnnouncedModeRef = useRef<ChatWaitingMode>("none");
+  const botNameRef = useRef("Your AI");
+  const openRef = useRef(true);
+  const knockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const retryCoolTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLFormElement>(null);
+  const listEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const prevClearRef = useRef(false);
+  const confirmHeadingId = useId();
+
+  botNameRef.current = status?.name?.trim() || "Your AI";
+  draftRef.current = draft;
+
+  // An unsent message survives signing in again: kept per account in this tab only.
+  useEffect(() => {
+    const saved = readStoredDraft(accountId);
+    draftHydratedRef.current = true;
+    if (saved) {
+      // Left while sending: the same text keeps its clientId, so it can never arrive twice.
+      if (saved.id && saved.after !== undefined) {
+        pendingSendRef.current = { text: saved.text.trim(), id: saved.id, after: saved.after };
+      }
+      restoredDraftRef.current = saved;
+      setDraft(saved.text);
+      requestAnimationFrame(() => resizeTextarea(textareaRef.current));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId]);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    writeStoredDraft(accountId, storedDraftValue(draft, pendingSendRef.current));
+  }, [accountId, draft]);
+
+  const scrollToBottom = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (!mountedRef.current) return;
+      const box = scrollContainerRef.current;
+      if (box) {
+        box.scrollTop = box.scrollHeight;
+      } else {
+        listEndRef.current?.scrollIntoView({ block: "end" });
+      }
+    });
+  }, []);
+
+  const cancelKnock = useCallback(() => {
+    if (knockTimerRef.current !== undefined) {
+      clearTimeout(knockTimerRef.current);
+      knockTimerRef.current = undefined;
+    }
+  }, []);
+
+  const refreshStatusOnce = useCallback(() => {
+    void postYourAi<YourAiStatus>("/api/ai/settings", { status: true }).then((res) => {
+      if (!mountedRef.current) return;
+      if (res.kind === "ok") setStatus(res.data);
+    });
+  }, []);
+
+  const markReadIfNeeded = useCallback(
+    (list: YourAiChatMessage[], unread: number) => {
+      const maxSeq = list.reduce((max, m) => (m.seq > max ? m.seq : max), 0);
+      if (maxSeq <= 0) {
+        storeUnread(accountId, 0);
+        return;
+      }
+      if (unread > 0 || maxSeq > lastReadSeqRef.current) {
+        lastReadSeqRef.current = maxSeq;
+        storeUnread(accountId, 0);
+        void postYourAi<{ unread: number }>("/api/ai/chat", { read: maxSeq }, undefined, CHAT_FORBIDDEN).then((r) => {
+          if (mountedRef.current && r.kind === "ok") storeUnread(accountId, r.data.unread);
+        });
+      }
+    },
+    [accountId],
+  );
+
+  const scheduleKnock = useCallback(
+    (knockIn: unknown) => {
+      if (!mountedRef.current || !shouldScheduleKnock(knockIn)) return;
+      cancelKnock();
+      knockTimerRef.current = setTimeout(() => {
+        knockTimerRef.current = undefined;
+        if (!mountedRef.current) return;
+        void postYourAi<{ delivery: YourAiDelivery; knockIn?: number }>(
+          "/api/ai/chat",
+          { retry: true },
+          undefined,
+          CHAT_FORBIDDEN,
+        ).then((res) => {
+          if (!mountedRef.current || res.kind !== "ok") return;
+          setLastDelivery(res.data.delivery);
+          if (res.data.delivery === "none") {
+            cancelKnock();
+          } else if (shouldScheduleKnock(res.data.knockIn)) {
+            scheduleKnock(res.data.knockIn);
+          }
+        });
+      }, knockIn);
+    },
+    [cancelKnock],
+  );
+
+  const applyList = useCallback(
+    (data: YourAiChatList, initial: boolean) => {
+      if (!mountedRef.current) return;
+      const wasOpen = openRef.current;
+      openRef.current = data.open;
+      setWake(data.wake);
+      setOpen(data.open);
+      setWaiting(data.waiting);
+      setTimedOut(data.timedOut);
+      if (data.open) setClosedOverride("");
+      else if (wasOpen) refreshStatusOnce();
+      // Compute outside setMessages so React Strict Mode double-invocations never double-post or double-announce.
+      const merged = initial
+        ? mergeChatMessages([], data.messages)
+        : mergeChatMessages(messagesRef.current, data.messages);
+      messagesRef.current = merged;
+      listCursorRef.current = nextListCursor(listCursorRef.current, data.messages);
+
+      if (!data.open || !data.waiting) {
+        cancelKnock();
+        if (!data.waiting) setLastDelivery(null);
+      } else if (shouldScheduleKnock(data.knockIn)) {
+        scheduleKnock(data.knockIn);
+      }
+
+      const maxSeq = merged.reduce((m, item) => (item.seq > m ? item.seq : m), 0);
+      // Every later list starts at the cursor: a page that is not full means nothing is missing any more.
+      if (!initial && data.messages.length < 50) setHistoryIncomplete(false);
+      const restored = restoredDraftRef.current;
+      if (restored && storedDraftArrived(restored, merged)) {
+        restoredDraftRef.current = null;
+        pendingSendRef.current = null;
+        setDraft((cur) => draftAfterSend(cur, restored.text));
+      }
+      if (initial) {
+        lastAnnouncedSeqRef.current = maxSeq;
+      } else {
+        const newestAi = [...merged]
+          .reverse()
+          .find((m) => m.author === "ai" && m.seq > (lastAnnouncedSeqRef.current ?? 0));
+        if (newestAi) {
+          lastAnnouncedSeqRef.current = newestAi.seq;
+          setAnnouncement(`New reply from ${botNameRef.current}: ${newestAi.text.slice(0, 160)}`);
+        }
+      }
+      markReadIfNeeded(merged, data.unread);
+      setMessages(merged);
+    },
+    [cancelKnock, markReadIfNeeded, refreshStatusOnce, scheduleKnock],
+  );
+
+  // Initial load: settings status (for bot name/owner/paused/lapsed) + full chat list (paging through all pages)
+  useEffect(() => {
+    mountedRef.current = true;
+    const controller = new AbortController();
+    setLoaded(false);
+    setFatal(null);
+    setHistoryIncomplete(false);
+    (async () => {
+      const [statusRes, firstList] = await Promise.all([
+        postYourAi<YourAiStatus>("/api/ai/settings", { status: true }, controller.signal),
+        postYourAi<YourAiChatList>("/api/ai/chat", { list: { after: 0 } }, controller.signal, CHAT_FORBIDDEN),
+      ]);
+      if (controller.signal.aborted || !mountedRef.current) return;
+      if (statusRes.kind === "ok") setStatus(statusRes.data);
+
+      if (firstList.kind === "unauthorized") {
+        setFatal({ kind: "signed_out", message: firstList.message });
+        setLoaded(true);
+        return;
+      }
+      if (firstList.kind === "forbidden") {
+        setFatal({ kind: "forbidden", message: firstList.message });
+        setLoaded(true);
+        return;
+      }
+      if (firstList.kind === "not_found") {
+        setFatal({ kind: "unavailable", message: "This page is not available right now." });
+        setLoaded(true);
+        return;
+      }
+      if (firstList.kind === "error") {
+        setFatal({ kind: "error", message: firstList.message || BUSY_MSG });
+        setLoaded(true);
+        return;
+      }
+
+      let combined = firstList.data;
+      let page = firstList.data;
+      let incomplete = false;
+      while (page.messages.length === 50 && !controller.signal.aborted) {
+        const lastSeq = page.messages[page.messages.length - 1].seq;
+        let nextRes = await postYourAi<YourAiChatList>(
+          "/api/ai/chat",
+          { list: { after: lastSeq } },
+          controller.signal,
+          CHAT_FORBIDDEN,
+        );
+        if (nextRes.kind !== "ok" && !controller.signal.aborted) {
+          // Try once more if a later page fails.
+          nextRes = await postYourAi<YourAiChatList>(
+            "/api/ai/chat",
+            { list: { after: lastSeq } },
+            controller.signal,
+            CHAT_FORBIDDEN,
+          );
+        }
+        if (controller.signal.aborted || !mountedRef.current) return;
+        if (nextRes.kind === "unauthorized") {
+          setFatal({ kind: "signed_out", message: nextRes.message });
+          setLoaded(true);
+          return;
+        }
+        if (nextRes.kind !== "ok") {
+          incomplete = true;
+          break;
+        }
+        if (nextRes.data.messages.length === 0) break;
+        page = nextRes.data;
+        combined = {
+          ...page,
+          messages: mergeChatMessages(combined.messages, page.messages),
+        };
+      }
+      if (controller.signal.aborted || !mountedRef.current) return;
+      setHistoryIncomplete(incomplete);
+      applyList(combined, true);
+      setLoaded(true);
+    })();
+    return () => {
+      mountedRef.current = false;
+      controller.abort();
+      cancelKnock();
+      clearTimeout(retryCoolTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadAttempt]);
+
+  // With part of the history missing the newest message may be missing too: then nothing is called expired.
+  const expired = !historyIncomplete && isOpenMessageExpired(messages, waiting);
+  const shouldPoll = open && waiting && !expired;
+
+  // Poll while visible, open, waiting, and not expired (4s normally, 30s after timeout).
+  // Also ask once when the page becomes visible, even when not waiting (second device, late second answer)
+  // or closed (resumed somewhere else).
+  useEffect(() => {
+    if (!loaded || fatal) return;
+    let cancelled = false;
+    let nextTimer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | null = null;
+    let inFlight = false;
+
+    const clearTimers = () => {
+      if (nextTimer !== undefined) {
+        clearTimeout(nextTimer);
+        nextTimer = undefined;
+      }
+    };
+
+    const scheduleNext = () => {
+      if (cancelled || !shouldPoll || document.visibilityState !== "visible") return;
+      if (nextTimer !== undefined) return;
+      nextTimer = setTimeout(() => {
+        nextTimer = undefined;
+        void runOnce();
+      }, chatPollDelayMs(timedOut));
+    };
+
+    const runOnce = async () => {
+      if (cancelled || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      const action = actionRef.current;
+      const reqController = new AbortController();
+      controller = reqController;
+      try {
+        const res = await postYourAi<YourAiChatList>(
+          "/api/ai/chat",
+          { list: { after: listCursorRef.current } },
+          reqController.signal,
+          CHAT_FORBIDDEN,
+        );
+        if (cancelled || !mountedRef.current) return;
+        if (res.kind === "ok" && action !== actionRef.current) {
+          // Asked before the last send or clear: ask again instead of believing it.
+        } else if (res.kind === "ok") {
+          applyList(res.data, false);
+          if (!res.data.open || !res.data.waiting) return;
+        } else if (res.kind === "unauthorized") {
+          setFatal({ kind: "signed_out", message: res.message });
+          return;
+        } else if (res.kind === "forbidden") {
+          // Stop polling, keep history, ask status once, and replace composer with the sentence.
+          cancelKnock();
+          setWaiting(false);
+          setOpen(false);
+          openRef.current = false;
+          setClosedOverride(res.message);
+          refreshStatusOnce();
+          return;
+        } else if (res.kind === "not_found") {
+          setFatal({ kind: "unavailable", message: "This page is not available right now." });
+          return;
+        }
+      } finally {
+        if (controller === reqController) controller = null;
+        inFlight = false;
+      }
+      scheduleNext();
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void runOnce();
+      } else {
+        clearTimers();
+        controller?.abort();
+      }
+    };
+
+    if (shouldPoll && document.visibilityState === "visible") scheduleNext();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      clearTimers();
+      controller?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [loaded, fatal, shouldPoll, timedOut, applyList, cancelKnock, refreshStatusOnce]);
+
+  // Keep newest message/card in view on load, new content, text scale changes, or composer growth
+  useEffect(() => {
+    scrollToBottom();
+  }, [loaded, messages.length, waiting, timedOut, open, confirmClear, scrollToBottom]);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => scrollToBottom());
+    if (scrollContainerRef.current) ro.observe(scrollContainerRef.current);
+    if (footerRef.current) ro.observe(footerRef.current);
+    return () => ro.disconnect();
+  }, [loaded, open, scrollToBottom]);
+
+  // Escape closes clear confirmation and returns focus
+  useEffect(() => {
+    if (confirmClear) {
+      prevClearRef.current = true;
+      confirmCancelRef.current?.focus({ preventScroll: true });
+      const onKey = (e: globalThis.KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setConfirmClear(false);
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }
+    if (prevClearRef.current) {
+      prevClearRef.current = false;
+      menuTriggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [confirmClear]);
+
+  // Close menu on Escape
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        menuTriggerRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
+  // Auto-grow textarea and keep bottom in view when it grows
+  const resizeTextarea = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    const before = el.style.height;
+    el.style.height = "auto";
+    const next = Math.min(140, Math.max(44, el.scrollHeight)) + "px";
+    el.style.height = next;
+    if (before !== next) scrollToBottom();
+  };
+
+  async function handleLoadRemaining() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    const action = actionRef.current;
+    let cursor = listCursorRef.current;
+    let incomplete = false;
+    while (mountedRef.current) {
+      let nextRes = await postYourAi<YourAiChatList>(
+        "/api/ai/chat",
+        { list: { after: cursor } },
+        undefined,
+        CHAT_FORBIDDEN,
+      );
+      if (nextRes.kind !== "ok" && mountedRef.current) {
+        nextRes = await postYourAi<YourAiChatList>(
+          "/api/ai/chat",
+          { list: { after: cursor } },
+          undefined,
+          CHAT_FORBIDDEN,
+        );
+      }
+      if (!mountedRef.current) return;
+      if (action !== actionRef.current) {
+        // Sent or cleared meanwhile: the list is asked for again by that action or by the next tap.
+        setLoadingMore(false);
+        return;
+      }
+      if (nextRes.kind === "unauthorized") {
+        setLoadingMore(false);
+        setFatal({ kind: "signed_out", message: nextRes.message });
+        return;
+      }
+      if (nextRes.kind !== "ok") {
+        incomplete = true;
+        break;
+      }
+      applyList(nextRes.data, false);
+      if (nextRes.data.messages.length < 50) break;
+      cursor = nextRes.data.messages[nextRes.data.messages.length - 1].seq;
+    }
+    if (mountedRef.current) {
+      setHistoryIncomplete(incomplete);
+      setLoadingMore(false);
+    }
+  }
+
+  async function sendText(raw: string, fromSuggestion = false) {
+    const trimmed = raw.trim();
+    if (!trimmed || sending || !open) return;
+    // The Send button is disabled while sending, so the box takes the focus for every kind of send.
+    textareaRef.current?.focus();
+    const previous = pendingSendRef.current;
+    const pair = nextSendClientId(previous, trimmed, () => crypto.randomUUID());
+    const after = previous && previous.id === pair.id ? previous.after : nextListCursor(listCursorRef.current, messagesRef.current);
+    pendingSendRef.current = { ...pair, after };
+    restoredDraftRef.current = null;
+    writeStoredDraft(accountId, storedDraftValue(draftRef.current, pendingSendRef.current));
+    setSending(true);
+    setSendError("");
+    const res = await postYourAi<{
+      message?: YourAiChatMessage;
+      delivery?: YourAiDelivery;
+      knockIn?: number;
+    }>("/api/ai/chat", { send: { text: trimmed, clientId: pair.id } }, undefined, CHAT_FORBIDDEN, SEND_TIMEOUT_MS);
+    actionRef.current += 1;
+    if (!mountedRef.current) return;
+    setSending(false);
+    if (res.kind === "ok") {
+      pendingSendRef.current = null;
+      setDraft((cur) => {
+        const next = draftAfterSend(cur, trimmed);
+        if (!next) {
+          writeStoredDraft(accountId, "");
+          if (textareaRef.current) textareaRef.current.style.height = "44px";
+        }
+        return next;
+      });
+      if (res.data.message) {
+        // Never move listCursorRef here: only list responses advance it so an answer arriving between sends is never skipped.
+        const merged = mergeChatMessages(messagesRef.current, [res.data.message]);
+        messagesRef.current = merged;
+        setMessages(merged);
+      }
+      if (res.data.delivery) setLastDelivery(res.data.delivery);
+      setTimedOut(false);
+      if (res.data.delivery === "duplicate") {
+        // The message had arrived before: ask for the list at once, the answer may be there already.
+        const action = actionRef.current;
+        void postYourAi<YourAiChatList>(
+          "/api/ai/chat",
+          { list: { after: listCursorRef.current } },
+          undefined,
+          CHAT_FORBIDDEN,
+        ).then((r) => {
+          if (mountedRef.current && action === actionRef.current && r.kind === "ok") applyList(r.data, false);
+        });
+      } else {
+        setWaiting(true);
+      }
+      if (shouldScheduleKnock(res.data.knockIn)) {
+        scheduleKnock(res.data.knockIn);
+      }
+    } else if (res.kind === "unauthorized") {
+      setFatal({ kind: "signed_out", message: res.message });
+    } else if (res.kind === "not_found") {
+      setFatal({ kind: "unavailable", message: "This page is not available right now." });
+    } else {
+      // Keep draft and pendingSendRef intact so member can retry without losing text or double-sending.
+      // It may have arrived all the same: then the next list empties the box.
+      restoredDraftRef.current = { text: trimmed, id: pair.id, after };
+      // A tapped suggestion never overwrites text the member already typed.
+      if (fromSuggestion && draftRef.current.trim() === "") {
+        setDraft(trimmed);
+        requestAnimationFrame(() => resizeTextarea(textareaRef.current));
+      }
+      setSendError(res.message || "Could not send that message. Try again.");
+    }
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    void sendText(draft, false);
+  }
+
+  async function handleRetry() {
+    if (retrying || retryCool) return;
+    setRetrying(true);
+    setSendError("");
+    const res = await postYourAi<{ delivery: YourAiDelivery; knockIn?: number }>(
+      "/api/ai/chat",
+      { retry: true },
+      undefined,
+      CHAT_FORBIDDEN,
+    );
+    actionRef.current += 1;
+    if (!mountedRef.current) return;
+    setRetrying(false);
+    setRetryCool(true);
+    clearTimeout(retryCoolTimerRef.current);
+    retryCoolTimerRef.current = setTimeout(() => setRetryCool(false), RETRY_COOLDOWN_MS);
+    if (res.kind === "ok") {
+      setLastDelivery(res.data.delivery);
+      if (res.data.delivery === "none") {
+        cancelKnock();
+        const refreshed = await postYourAi<YourAiChatList>(
+          "/api/ai/chat",
+          { list: { after: listCursorRef.current } },
+          undefined,
+          CHAT_FORBIDDEN,
+        );
+        if (mountedRef.current && refreshed.kind === "ok") applyList(refreshed.data, false);
+      } else {
+        setTimedOut(false);
+        setWaiting(true);
+        if (shouldScheduleKnock(res.data.knockIn)) {
+          scheduleKnock(res.data.knockIn);
+        }
+      }
+    } else if (res.kind === "unauthorized") {
+      setFatal({ kind: "signed_out", message: res.message });
+    } else if (res.kind === "not_found") {
+      setFatal({ kind: "unavailable", message: "This page is not available right now." });
+    } else {
+      setSendError(res.message || BUSY_MSG);
+    }
+  }
+
+  async function handleClear() {
+    if (clearing) return;
+    setClearing(true);
+    setSendError("");
+    const res = await postYourAi<{ unread: number; wake: YourAiWake | null }>(
+      "/api/ai/chat",
+      { clear: true },
+      undefined,
+      CHAT_FORBIDDEN,
+    );
+    actionRef.current += 1;
+    if (!mountedRef.current) return;
+    setClearing(false);
+    if (res.kind === "ok") {
+      cancelKnock();
+      setConfirmClear(false);
+      messagesRef.current = [];
+      setMessages([]);
+      setHistoryIncomplete(false);
+      setDraft("");
+      writeStoredDraft(accountId, "");
+      if (textareaRef.current) textareaRef.current.style.height = "44px";
+      setWaiting(false);
+      setTimedOut(false);
+      setLastDelivery(null);
+      setWake(res.data.wake);
+      storeUnread(accountId, res.data.unread);
+    } else if (res.kind === "unauthorized") {
+      setConfirmClear(false);
+      setFatal({ kind: "signed_out", message: res.message });
+    } else if (res.kind === "not_found") {
+      setConfirmClear(false);
+      setFatal({ kind: "unavailable", message: "This page is not available right now." });
+    } else {
+      setSendError(res.message || BUSY_MSG);
+    }
+  }
+
+  const botName = status?.name?.trim() || "Your AI";
+  const botInitial = botName.charAt(0).toUpperCase() || "A";
+  const ownerName = status?.owner?.trim() || "You";
+  const ownerInitial = ownerName.charAt(0).toUpperCase() || "Y";
+  const waitMode = chatWaitingMode({
+    open,
+    waiting,
+    timedOut,
+    expired,
+    hasWake: Boolean(wake),
+    wakeOk: wake?.ok ?? null,
+    lastDelivery,
+  });
+
+  // One polite announcement each when the waiting state changes, not on every check.
+  useEffect(() => {
+    if (!loaded || fatal) return;
+    if (waitMode === lastAnnouncedModeRef.current) return;
+    lastAnnouncedModeRef.current = waitMode;
+    if (waitMode === "reading") {
+      setAnnouncement(`${botName} is reading.`);
+    } else if (waitMode === "no_wake") {
+      setAnnouncement(`${botName} will see this the next time it checks the Booker App.`);
+    } else if (waitMode === "wake_failed") {
+      setAnnouncement(`Could not wake ${botName}.`);
+    } else if (waitMode === "timeout") {
+      setAnnouncement(`${botName} did not answer after ten minutes.`);
+    }
+  }, [loaded, fatal, waitMode, botName]);
+  const closedNote =
+    closedOverride ||
+    (status?.lapsed
+      ? "Your access is not active right now, so your AI can't read anything."
+      : status?.adminPaused
+        ? "An admin paused your AI. History stays readable here."
+        : status?.paused
+          ? `${botName} is paused. Resume it in Your AI settings to send new messages.`
+          : "Connect your AI in Your AI settings to send new messages.");
+
+  return (
+    <main
+      className={`${publicStyles.page} ${styles.page} ${fontVariableClass}`}
+      data-theme={theme}
+      data-palette={palette}
+      data-your-ai-chat={loaded ? (fatal ? fatal.kind : "ready") : "loading"}
+    >
+      <div className={styles.srOnly} aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
+      <div className={styles.shell}>
+        <header className={styles.header}>
+          <div className={styles.headerLeft}>
+            <a href="/chat/your-ai" className={`${styles.iconBtn} ${styles.iconBtnGhost}`} aria-label="Back to Your AI">
+              &larr;
+            </a>
+            <div className={`${styles.avatar} ${styles.avatarBot}`} aria-hidden="true">
+              {botInitial}
+            </div>
+            <div className={styles.titleGroup}>
+              <div className={styles.titleRow}>
+                <h1 className={styles.heading}>{botName}</h1>
+                <span className={styles.aiMark}>AI</span>
+              </div>
+              <p className={styles.sub} data-chat-sub>
+                {waitMode === "reading" ? (
+                  <>
+                    <span className={styles.dot} aria-hidden="true" />
+                    <span>Reading</span>
+                  </>
+                ) : (
+                  <span>Private to you</span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          {loaded && !fatal && (
+            <div className={styles.menuWrap}>
+              <button
+                ref={menuTriggerRef}
+                type="button"
+                className={styles.iconBtn}
+                aria-label="Chat menu"
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                &hellip;
+              </button>
+              {menuOpen && (
+                <div className={styles.menuPanel} role="menu">
+                  <a href="/chat/your-ai" className={styles.menuItem} role="menuitem">
+                    Your AI settings
+                  </a>
+                  <button
+                    type="button"
+                    className={`${styles.menuItem} ${styles.menuItemDanger}`}
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmClear(true);
+                    }}
+                  >
+                    Clear conversation
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </header>
+
+        <div ref={scrollContainerRef} className={styles.messages}>
+          {!loaded && (
+            <div className={styles.card}>
+              <p className={styles.muted}>Loading conversation...</p>
+            </div>
+          )}
+
+          {loaded && fatal && (
+            <div className={styles.card}>
+              <h2>
+                {fatal.kind === "signed_out"
+                  ? "Sign in to chat"
+                  : fatal.kind === "unavailable"
+                    ? "Not found"
+                    : "Your AI chat"}
+              </h2>
+              <p className={styles.text} role="alert">
+                {fatal.message}
+              </p>
+              {fatal.kind === "signed_out" && draft.trim().length > 0 && (
+                <>
+                  <p className={styles.muted}>Your unsent message is saved here so you can copy it or send it after signing in:</p>
+                  <textarea
+                    readOnly
+                    className={styles.savedDraft}
+                    value={draft}
+                    aria-label="Your unsent message"
+                    data-saved-draft
+                  />
+                </>
+              )}
+              {fatal.kind === "signed_out" ? (
+                <a href="/chat/login" className={`${styles.btn} ${styles.btnPrimary}`}>
+                  Sign in to chat
+                </a>
+              ) : fatal.kind === "error" ? (
+                <div className={styles.btnRow}>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={() => setLoadAttempt((n) => n + 1)}
+                  >
+                    Try again
+                  </button>
+                  <a href="/chat/your-ai" className={styles.btn}>
+                    Back to Your AI
+                  </a>
+                </div>
+              ) : (
+                <a href="/chat/your-ai" className={styles.btn}>
+                  Back to Your AI
+                </a>
+              )}
+            </div>
+          )}
+
+          {/* First visit: 3 suggestions */}
+          {loaded && !fatal && messages.length === 0 && !confirmClear && (
+            <>
+              <div className={styles.card}>
+                <h2>Welcome to your chat with {botName}</h2>
+                <p className={styles.text}>
+                  {botName} reads only the rooms you allow. Never private messages between members. Answers usually take a couple of minutes, and you can leave while you wait.
+                </p>
+              </div>
+              {open && (
+                <>
+                  <p className={styles.smallLabel}>Try asking</p>
+                  <div className={styles.suggestions} data-chat-suggestions>
+                    <button
+                      type="button"
+                      className={styles.suggestionBtn}
+                      disabled={sending}
+                      onClick={() => void sendText("Catch me up", true)}
+                    >
+                      <span>Catch me up</span>
+                      <span className={styles.suggestionArrow} aria-hidden="true">
+                        &rarr;
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.suggestionBtn}
+                      disabled={sending}
+                      onClick={() => {
+                        if (draftRef.current.trim() === "") {
+                          setDraft("What did the rooms say about ");
+                        }
+                        requestAnimationFrame(() => {
+                          textareaRef.current?.focus();
+                          resizeTextarea(textareaRef.current);
+                        });
+                      }}
+                    >
+                      <span>What did the rooms say about ...</span>
+                      <span className={styles.suggestionArrow} aria-hidden="true">
+                        &rarr;
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.suggestionBtn}
+                      disabled={sending}
+                      onClick={() => void sendText("Which stocks made the Gainers list today", true)}
+                    >
+                      <span>Which stocks made the Gainers list today</span>
+                      <span className={styles.suggestionArrow} aria-hidden="true">
+                        &rarr;
+                      </span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {/* Message history */}
+          {loaded &&
+            !fatal &&
+            messages.map((msg) => {
+              const isAi = msg.author === "ai";
+              const parts = isAi ? parseAiMessageText(msg.text) : [{ kind: "text" as const, text: msg.text }];
+              return (
+                <article key={msg.id} className={styles.msg} data-chat-msg={msg.author}>
+                  <div
+                    className={`${styles.avatar} ${isAi ? styles.avatarBot : styles.avatarOwner}`}
+                    aria-hidden="true"
+                  >
+                    {isAi ? botInitial : ownerInitial}
+                  </div>
+                  <div className={styles.msgHead}>
+                    <span className={styles.msgName}>{isAi ? botName : ownerName}</span>
+                    {isAi && <span className={styles.aiMark}>AI</span>}
+                    <time className={styles.msgTime} dateTime={msg.createdAt}>
+                      {formatClock(msg.createdAt)}
+                    </time>
+                  </div>
+                  <p className={styles.msgBody}>
+                    {parts.map((part, idx) =>
+                      part.kind === "link" ? (
+                        <a key={idx} href={part.href} className={styles.msgLink}>
+                          {part.label}
+                        </a>
+                      ) : (
+                        <span key={idx}>{part.text}</span>
+                      ),
+                    )}
+                  </p>
+                </article>
+              );
+            })}
+
+          {/* Waiting / No wake-up / Wake failed / Timeout states */}
+          {loaded && !fatal && waitMode === "reading" && (
+            <div className={styles.statusCard} data-chat-waiting>
+              <div className={styles.waitingTitle}>
+                <span className={styles.dots} aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span>
+                  {botName} is reading. Usually answers in a couple of minutes. You can leave, the answer will be here.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {loaded && !fatal && waitMode === "wake_failed" && (
+            <div className={styles.statusCard} data-chat-waiting data-wake-failed>
+              <p className={styles.text}>
+                Could not wake {botName}. It will see this the next time it checks the Booker App.
+              </p>
+              <div className={styles.btnRow}>
+                <button
+                  type="button"
+                  className={styles.btn}
+                  disabled={retrying || retryCool}
+                  onClick={handleRetry}
+                >
+                  {retrying ? "Trying..." : "Try again"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {loaded && !fatal && waitMode === "no_wake" && (
+            <div className={styles.statusCard} data-chat-waiting>
+              <p className={styles.text}>
+                {botName} will see this the next time it checks the Booker App.
+              </p>
+              <a href="/chat/your-ai?wake=1" className={styles.quietLink}>
+                Let the app wake {botName}
+              </a>
+            </div>
+          )}
+
+          {loaded && !fatal && historyIncomplete && (
+            <div className={styles.statusCard} data-history-incomplete>
+              <p className={styles.text} role="alert">
+                Some newer messages could not be loaded.
+              </p>
+              <div className={styles.btnRow}>
+                <button
+                  type="button"
+                  className={styles.btn}
+                  disabled={loadingMore}
+                  onClick={handleLoadRemaining}
+                >
+                  {loadingMore ? "Loading..." : "Try again"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {loaded && !fatal && waitMode === "expired" && (
+            <div className={styles.statusCard} data-chat-expired>
+              <p className={styles.text}>
+                {botName} did not answer. Send a new message to ask again.
+              </p>
+            </div>
+          )}
+
+          {loaded && !fatal && waitMode === "timeout" && (
+            <div className={styles.statusCard} data-chat-timeout>
+              <p className={styles.text}>
+                <strong>{botName} did not answer after ten minutes.</strong>
+              </p>
+              <p className={styles.muted}>
+                Your AI app may be busy or paused. You can try again here or check Your AI settings.
+              </p>
+              <div className={styles.btnRow}>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  disabled={retrying || retryCool}
+                  onClick={handleRetry}
+                >
+                  {retrying ? "Trying..." : "Try again"}
+                </button>
+                <a href="/chat/your-ai" className={styles.btn}>
+                  Check Your AI
+                </a>
+              </div>
+            </div>
+          )}
+
+          {/* Last in the list, so the scroll to the newest item also brings this question into view */}
+          {loaded && !fatal && confirmClear && (
+            <div
+              className={styles.confirmCard}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={confirmHeadingId}
+              data-clear-confirm
+            >
+              <h2 id={confirmHeadingId}>Clear this conversation?</h2>
+              <p className={styles.text}>
+                Every message in this private chat with {botName} will be removed. Your room messages are not affected.
+              </p>
+              {sendError && !open && (
+                <p className={styles.errorLine} role="alert">
+                  {sendError}
+                </p>
+              )}
+              <div className={styles.btnRow}>
+                <button
+                  ref={confirmCancelRef}
+                  type="button"
+                  className={styles.btn}
+                  disabled={clearing}
+                  onClick={() => setConfirmClear(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnDangerFill}`}
+                  disabled={clearing}
+                  onClick={handleClear}
+                >
+                  {clearing ? "Clearing..." : "Clear"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div ref={listEndRef} />
+        </div>
+
+        {/* Composer or read-only bar */}
+        {loaded && !fatal && (
+          open ? (
+            <form ref={footerRef} className={styles.footer} onSubmit={handleSubmit}>
+              {sendError && (
+                <p className={styles.errorLine} role="alert">
+                  {sendError}
+                </p>
+              )}
+              <div className={styles.composerRow}>
+                <textarea
+                  ref={textareaRef}
+                  className={styles.textarea}
+                  rows={1}
+                  value={draft}
+                  placeholder={`Message ${botName}...`}
+                  aria-label={`Message ${botName}`}
+                  maxLength={4000}
+                  readOnly={sending}
+                  onChange={(e) => {
+                    if (sending) return;
+                    setDraft(e.target.value);
+                    if (sendError) setSendError("");
+                    resizeTextarea(e.target);
+                  }}
+                  onKeyDown={(e) => {
+                    if (sending) return;
+                    handleChatKeyDown(e);
+                  }}
+                />
+                <button
+                  type="submit"
+                  className={styles.sendBtn}
+                  disabled={sending || !draft.trim()}
+                >
+                  {sending ? "Sending..." : "Send"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className={styles.closedBar} data-chat-closed>
+              {closedNote}
+            </div>
+          )
+        )}
+      </div>
+    </main>
+  );
+}

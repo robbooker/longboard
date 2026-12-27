@@ -124,17 +124,27 @@ describe("Review C point 4: isLimitedSignIn", () => {
   });
 });
 
-// Point 10: unnamed app formatting
-describe("Review C point 10: formatConnectedApp", () => {
-  it("formats unnamed ai_... (host) as 'an app at <host>' and hides raw ai_ ids", () => {
+// Point 10 & Second review point 5: unnamed app formatting + cleanAppName
+describe("Review C point 10 & Second review point 5: formatConnectedApp and cleanAppName", () => {
+  it("formats unnamed ai_... (host) as 'an app at <host>', blocks nested parens spoofing, and cleans control/bidi chars", () => {
     const fn = (stateMod as Record<string, unknown>).formatConnectedApp as
       | ((raw: string | null | undefined) => string | null)
       | undefined;
+    const clean = (stateMod as Record<string, unknown>).cleanAppName as
+      | ((raw: string | null | undefined) => string)
+      | undefined;
     expect(typeof fn).toBe("function");
+    expect(typeof clean).toBe("function");
     expect(fn!("Grok Bot")).toBe("Grok Bot");
     expect(fn!("ai_FvXp1234567890 (example.test)")).toBe("an app at example.test");
     expect(fn!("ai_FvXp1234567890")).toBeNull();
     expect(fn!(null)).toBeNull();
+    expect(fn!("ai_x (claude.ai) (evil.test)")).not.toBe("an app at claude.ai");
+    expect(fn!("ai_x (claude.ai (evil.test)")).not.toBe("an app at claude.ai");
+    expect(fn!("https://grok.com/client.json")).toBe("grok.com");
+    expect(clean!("  Evil\u202e\x07  Reader\n\tApp  ")).toBe("Evil Reader App");
+    const longEmoji = "😀".repeat(70);
+    expect(Array.from(clean!(longEmoji))).toHaveLength(60);
   });
 });
 
@@ -164,97 +174,50 @@ describe("displayRooms and formatLastSeen", () => {
   });
 });
 
-describe("createRoomSwitchQueue (Review C points 1 and 2)", () => {
-  it("Point 1: merges pending room changes onto fresh status before saving so another device's change is not overwritten", async () => {
-    const sent: string[][] = [];
-    const fetchStatus = vi.fn(async () => ({ ok: true as const, disabledRooms: ["social"] }));
-    const send = vi.fn(async (disabled: string[]) => {
-      sent.push([...disabled]);
-      return { ok: true as const, disabledRooms: [...disabled] };
+describe("createRoomSwitchQueue (Part B4 & Second review points 1, 2, 3)", () => {
+  it("Second review point 1: set(slug, on) sends exact wanted room changes, stays busy during recovery, and never flips opposite", async () => {
+    let resolveTruth!: (v: { ok: true; disabledRooms: string[] }) => void;
+    const fetchStatus = vi.fn(
+      () =>
+        new Promise<{ ok: true; disabledRooms: string[] }>((resolve) => {
+          resolveTruth = resolve;
+        }),
+    );
+    const sent: Array<Record<string, boolean>> = [];
+    let failFirst = true;
+    const send = vi.fn(async (rooms: Record<string, boolean>) => {
+      sent.push({ ...rooms });
+      if (failFirst) {
+        failFirst = false;
+        return { ok: false as const, error: "Save failed." };
+      }
+      return { ok: true as const, disabledRooms: Object.entries(rooms).filter(([, on]) => !on).map(([k]) => k) };
     });
     const updates: RoomSwitchUpdate[] = [];
-    // This tab still thinks disabledRooms is [], while another tab already disabled "social".
     const queue = (createRoomSwitchQueue as unknown as (
       initial: string[],
       ops: { fetchStatus: typeof fetchStatus; send: typeof send },
       onUpdate: (u: RoomSwitchUpdate) => void,
-    ) => ReturnType<typeof createRoomSwitchQueue>)([], { fetchStatus, send }, (u) => updates.push(u));
-
-    queue.toggle("gainers");
-    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
-    expect(fetchStatus).toHaveBeenCalledTimes(1);
-    expect(sent).toEqual([["social", "gainers"]]);
-    expect(queue.current()).toEqual(["social", "gainers"]);
-  });
-
-  it("Point 2: after a failed save, fetches fresh status and shows truth; if that fails too, disables switches with 'Could not check. Try again.'", async () => {
-    let statusCalls = 0;
-    const fetchStatus = vi.fn(async () => {
-      statusCalls += 1;
-      if (statusCalls === 1) return { ok: true as const, disabledRooms: [] };
-      if (statusCalls === 2) return { ok: true as const, disabledRooms: ["main"] };
-      return { ok: false as const, error: "offline" };
-    });
-    const send = vi.fn(async () => ({ ok: false as const, error: "Could not save right now." }));
-    const updates: Array<RoomSwitchUpdate & { uncertain?: boolean }> = [];
-    const queue = (createRoomSwitchQueue as unknown as (
-      initial: string[],
-      ops: { fetchStatus: typeof fetchStatus; send: typeof send },
-      onUpdate: (u: RoomSwitchUpdate & { uncertain?: boolean }) => void,
-    ) => ReturnType<typeof createRoomSwitchQueue>)([], { fetchStatus, send }, (u) => updates.push(u));
-
-    // First failure: re-fetches truth (["main"]) and shows error, not uncertain.
-    queue.toggle("social");
-    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
-    expect(queue.current()).toEqual(["main"]);
-    expect(updates.at(-1)).toEqual({
-      disabledRooms: ["main"],
-      error: "Could not save right now.",
-      saving: false,
-      uncertain: false,
-    });
-
-    // Second failure where fetchStatus also fails: uncertain = true, "Could not check. Try again."
-    queue.toggle("gainers");
-    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
-    expect(updates.at(-1)?.uncertain).toBe(true);
-    expect(updates.at(-1)?.error).toBe("Could not check. Try again.");
-  });
-
-  it("tells about a failed change even when the next tap is saved right after it", async () => {
-    const updates: Array<{ disabledRooms: string[]; error: string | null }> = [];
-    let server: string[] = [];
-    let first = true;
-    const queue = createRoomSwitchQueue(
+    ) => { set?: (slug: string, on: boolean) => void; isBusy: () => boolean; current: () => string[] })(
       [],
-      {
-        fetchStatus: async () => ({ ok: true, disabledRooms: server }),
-        send: async (rooms) => {
-          if (first) {
-            first = false;
-            return { ok: false, error: "Could not save room setting. Try again." };
-          }
-          server = rooms;
-          return { ok: true, disabledRooms: rooms };
-        },
-      },
+      { fetchStatus, send },
       (u) => updates.push(u),
     );
-    queue.toggle("social");
-    queue.toggle("gainers");
+
+    expect(typeof queue.set).toBe("function");
+    queue.set!("social", false);
+    await vi.waitFor(() => expect(fetchStatus).toHaveBeenCalledTimes(1));
+    expect(queue.isBusy()).toBe(true);
+    queue.set!("social", false);
+    resolveTruth({ ok: true, disabledRooms: [] });
     await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
-    expect(updates.at(-1)).toMatchObject({
-      disabledRooms: ["gainers"],
-      error: "Could not save room setting. Try again.",
-    });
-    queue.toggle("social");
-    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
-    expect(updates.at(-1)).toMatchObject({ disabledRooms: ["gainers", "social"], error: null });
+    expect(sent).toEqual([{ social: false }, { social: false }]);
+    expect(queue.current()).toEqual(["social"]);
   });
 
-  it("Point 2: flushOnUnload sends once with keepalive when changes are pending or in flight", async () => {
+  it("Second review point 2: flushOnUnload sends only this page's room change, never an old full list", async () => {
     let resolveSend!: (v: { ok: true; disabledRooms: string[] }) => void;
-    const fetchStatus = vi.fn(async () => ({ ok: true as const, disabledRooms: [] }));
+    const fetchStatus = vi.fn(async () => ({ ok: true as const, disabledRooms: ["social"] }));
     const send = vi.fn(
       () =>
         new Promise<{ ok: true; disabledRooms: string[] }>((resolve) => {
@@ -266,17 +229,409 @@ describe("createRoomSwitchQueue (Review C points 1 and 2)", () => {
       initial: string[],
       ops: { fetchStatus: typeof fetchStatus; send: typeof send },
       onUpdate: (u: RoomSwitchUpdate) => void,
-    ) => ReturnType<typeof createRoomSwitchQueue> & { flushOnUnload?: (fn: (rooms: string[]) => void) => void })(
+    ) => { set?: (slug: string, on: boolean) => void; flushOnUnload: (fn: (rooms: Record<string, boolean>) => void) => void })(
       [],
       { fetchStatus, send },
       () => {},
     );
 
-    queue.toggle("social");
+    expect(typeof queue.set).toBe("function");
+    queue.set!("gainers", false);
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    expect(typeof queue.flushOnUnload).toBe("function");
-    queue.flushOnUnload!(keepalive);
-    expect(keepalive).toHaveBeenCalledWith(["social"]);
-    resolveSend({ ok: true, disabledRooms: ["social"] });
+    queue.flushOnUnload(keepalive);
+    expect(keepalive).toHaveBeenCalledWith({ gainers: false });
+    resolveSend({ ok: true, disabledRooms: ["social", "gainers"] });
+  });
+
+  it("Second review point 3: a recovered failure does not leave an old error after a later good save", async () => {
+    let failFirst = true;
+    const fetchStatus = vi.fn(async () => ({ ok: true as const, disabledRooms: [] }));
+    const send = vi.fn(async (rooms: Record<string, boolean>) => {
+      if (failFirst) {
+        failFirst = false;
+        return { ok: false as const, error: "Temporary error." };
+      }
+      return { ok: true as const, disabledRooms: Object.entries(rooms).filter(([, on]) => !on).map(([k]) => k) };
+    });
+    const updates: RoomSwitchUpdate[] = [];
+    const queue = (createRoomSwitchQueue as unknown as (
+      initial: string[],
+      ops: { fetchStatus: typeof fetchStatus; send: typeof send },
+      onUpdate: (u: RoomSwitchUpdate) => void,
+    ) => { set?: (slug: string, on: boolean) => void; isBusy: () => boolean })(
+      [],
+      { fetchStatus, send },
+      (u) => updates.push(u),
+    );
+
+    expect(typeof queue.set).toBe("function");
+    queue.set!("social", false);
+    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
+    expect(updates.at(-1)?.error).toBe("Temporary error.");
+
+    queue.set!("gainers", false);
+    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
+    expect(updates.at(-1)?.error).toBeNull();
+  });
+
+  it("tells about a failed change even when the next tap is saved right after it", async () => {
+    const updates: Array<{ disabledRooms: string[]; error: string | null }> = [];
+    let server: string[] = [];
+    let first = true;
+    const queue = (createRoomSwitchQueue as unknown as (
+      initial: string[],
+      ops: {
+        fetchStatus: () => Promise<{ ok: true; disabledRooms: string[] }>;
+        send: (rooms: Record<string, boolean>) => Promise<{ ok: true; disabledRooms: string[] } | { ok: false; error: string }>;
+      },
+      onUpdate: (u: RoomSwitchUpdate) => void,
+    ) => { set?: (slug: string, on: boolean) => void; isBusy: () => boolean })(
+      [],
+      {
+        fetchStatus: async () => ({ ok: true, disabledRooms: server }),
+        send: async (rooms) => {
+          if (first) {
+            first = false;
+            return { ok: false, error: "Could not save room setting. Try again." };
+          }
+          const next = new Set(server);
+          for (const [slug, on] of Object.entries(rooms)) {
+            if (on) next.delete(slug);
+            else next.add(slug);
+          }
+          server = [...next];
+          return { ok: true, disabledRooms: server };
+        },
+      },
+      (u) => updates.push(u),
+    );
+    expect(typeof queue.set).toBe("function");
+    queue.set!("social", false);
+    queue.set!("gainers", false);
+    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
+    expect(updates.at(-1)).toMatchObject({
+      disabledRooms: ["gainers"],
+      error: "Could not save room setting. Try again.",
+    });
+    queue.set!("social", false);
+    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
+    expect(updates.at(-1)).toMatchObject({ disabledRooms: ["gainers", "social"], error: null });
+  });
+
+  it("Point 2: if truth fetch also fails after a failed save, marks uncertain with 'Could not check. Try again.'", async () => {
+    const fetchStatus = vi.fn(async () => ({ ok: false as const, error: "offline" }));
+    const send = vi.fn(async () => ({ ok: false as const, error: "Could not save right now." }));
+    const updates: RoomSwitchUpdate[] = [];
+    const queue = (createRoomSwitchQueue as unknown as (
+      initial: string[],
+      ops: { fetchStatus: typeof fetchStatus; send: typeof send },
+      onUpdate: (u: RoomSwitchUpdate) => void,
+    ) => { set?: (slug: string, on: boolean) => void; isBusy: () => boolean })(
+      [],
+      { fetchStatus, send },
+      (u) => updates.push(u),
+    );
+
+    expect(typeof queue.set).toBe("function");
+    queue.set!("social", false);
+    await vi.waitFor(() => expect(queue.isBusy()).toBe(false));
+    expect(updates.at(-1)?.uncertain).toBe(true);
+    expect(updates.at(-1)?.error).toBe("Could not check. Try again.");
+  });
+});
+
+describe("Private chat helpers: parseAiMessageText, mergeChatMessages, shouldScheduleKnock", () => {
+  it("turns only exact Booker App room message links into in-app links and keeps scripts, images, javascript:, and look-alike hosts as plain text", () => {
+    const parse = (stateMod as Record<string, unknown>).parseAiMessageText as
+      | ((text: string) => Array<{ kind: "text"; text: string } | { kind: "link"; href: string; label: string }>)
+      | undefined;
+    expect(typeof parse).toBe("function");
+    const id = "11111111-2222-4333-8444-555555555555";
+    const good = `https://chat.robbooker.com/chat?room=social#chat-message-${id}`;
+    const parts = parse!(`Bob noted 138 (${good}) and <script>alert(1)</script>`);
+    expect(parts.filter((p) => p.kind === "link")).toEqual([
+      { kind: "link", href: `/chat?room=social#chat-message-${id}`, label: "Open in Social" },
+    ]);
+    expect(parts.map((p) => (p.kind === "text" ? p.text : p.label)).join("")).toContain("<script>alert(1)</script>");
+
+    // Hostile / external / look-alike / javascript: all stay plain text (zero links!)
+    const hostile = [
+      "<script>alert(1)</script>",
+      "![img](https://evil.test/track.png)",
+      "javascript:alert(1)",
+      `https://chat.robbooker.com.evil.test/chat?room=social#chat-message-${id}`,
+      `https://evil.test/chat?room=social#chat-message-${id}`,
+      `http://chat.robbooker.com/chat?room=social#chat-message-${id}`,
+      `https://chat.robbooker.com/chat?room=not-a-room#chat-message-${id}`,
+      "https://chat.robbooker.com/chat?room=social#chat-message-not-a-uuid",
+    ].join("\n");
+    const hostileParts = parse!(hostile);
+    expect(hostileParts.filter((p) => p.kind === "link")).toEqual([]);
+    expect(hostileParts.map((p) => (p.kind === "text" ? p.text : "")).join("")).toBe(hostile);
+  });
+
+  it("merges and deduplicates chat messages in ascending seq order", () => {
+    const merge = (stateMod as Record<string, unknown>).mergeChatMessages as
+      | ((a: Array<{ id: string; seq: number }>, b: Array<{ id: string; seq: number }>) => Array<{ id: string; seq: number }>)
+      | undefined;
+    expect(typeof merge).toBe("function");
+    const merged = merge!(
+      [{ id: "a", seq: 2 }, { id: "b", seq: 1 }],
+      [{ id: "a", seq: 2 }, { id: "c", seq: 3 }],
+    );
+    expect(merged.map((m) => m.seq)).toEqual([1, 2, 3]);
+  });
+
+  it("schedules knock for knockIn including 0, and ignores null/undefined/negative", () => {
+    const should = (stateMod as Record<string, unknown>).shouldScheduleKnock as
+      | ((knockIn: unknown) => boolean)
+      | undefined;
+    expect(typeof should).toBe("function");
+    expect(should!(0)).toBe(true);
+    expect(should!(1800)).toBe(true);
+    expect(should!(undefined)).toBe(false);
+    expect(should!(null)).toBe(false);
+    expect(should!(-1)).toBe(false);
+  });
+});
+
+describe("Review D: chat cursor, clientId pairing, waiting mode, poll delay, and shared request", () => {
+  it("Point 1: list cursor advances only from list messages, never from local sends", () => {
+    const fn = (stateMod as Record<string, unknown>).nextListCursor as
+      | ((current: number, listMessages: Array<{ seq: number }>) => number)
+      | undefined;
+    expect(typeof fn).toBe("function");
+    expect(fn!(0, [{ seq: 1 }])).toBe(1);
+    expect(fn!(1, [{ seq: 2 }, { seq: 3 }])).toBe(3);
+    expect(fn!(3, [])).toBe(3);
+  });
+
+  it("Point 2: nextSendClientId reuses id for identical text and mints a new id for different text", () => {
+    const fn = (stateMod as Record<string, unknown>).nextSendClientId as
+      | ((pending: { text: string; id: string } | null, text: string, makeId: () => string) => { text: string; id: string })
+      | undefined;
+    expect(typeof fn).toBe("function");
+    let n = 0;
+    const makeId = () => `id-${++n}`;
+    const first = fn!(null, "Catch me up", makeId);
+    expect(first).toEqual({ text: "Catch me up", id: "id-1" });
+    // Same text reuses id
+    expect(fn!(first, "Catch me up", makeId)).toEqual({ text: "Catch me up", id: "id-1" });
+    // Different text gets a new id
+    expect(fn!(first, "Which stocks made the Gainers list today", makeId)).toEqual({
+      text: "Which stocks made the Gainers list today",
+      id: "id-2",
+    });
+  });
+
+  it("Point 4: chatWaitingMode distinguishes reading, no_wake, wake_failed, timeout, and none", () => {
+    const fn = (stateMod as Record<string, unknown>).chatWaitingMode as
+      | ((input: { waiting: boolean; timedOut: boolean; hasWake: boolean; lastDelivery: string | null }) => string)
+      | undefined;
+    expect(typeof fn).toBe("function");
+    expect(fn!({ waiting: false, timedOut: false, hasWake: true, lastDelivery: null })).toBe("none");
+    expect(fn!({ waiting: true, timedOut: true, hasWake: true, lastDelivery: "accepted" })).toBe("timeout");
+    expect(fn!({ waiting: true, timedOut: false, hasWake: false, lastDelivery: "waiting" })).toBe("no_wake");
+    expect(fn!({ waiting: true, timedOut: false, hasWake: true, lastDelivery: "failed" })).toBe("wake_failed");
+    expect(fn!({ waiting: true, timedOut: false, hasWake: true, lastDelivery: "accepted" })).toBe("reading");
+  });
+
+  it("Point 6: chatPollDelayMs uses 4s normally and 30s after timeout", () => {
+    const fn = (stateMod as Record<string, unknown>).chatPollDelayMs as
+      | ((timedOut: boolean) => number)
+      | undefined;
+    expect(typeof fn).toBe("function");
+    expect(fn!(false)).toBe(4_000);
+    expect(fn!(true)).toBe(30_000);
+  });
+
+  it("Points 9, 10, 11: shared request module, handleChatKeyDown, no self-made UUID fallback, no IIFE in Profile settings", async () => {
+    const chatSrc = await readFile("components/chat/yourAi/YourAiChatClient.tsx", "utf8");
+    const settingsSrc = await readFile("components/chat/yourAi/YourAiClient.tsx", "utf8");
+    const profileSrc = await readFile("components/chat/ChatProfileSettings.tsx", "utf8");
+    expect(chatSrc).toContain("handleChatKeyDown");
+    expect(chatSrc).not.toContain("Math.random()");
+    expect(chatSrc).toContain("./request");
+    expect(settingsSrc).toContain("./request");
+    expect(profileSrc).not.toContain("{showYourAi && (() =>");
+  });
+});
+
+describe("Review E: nine independent review fixes", () => {
+  it("Point 1: chatWaitingMode treats wake.ok === false as wake_failed until a newer delivery is accepted", () => {
+    const fn = (stateMod as Record<string, unknown>).chatWaitingMode as (input: {
+      waiting: boolean;
+      timedOut: boolean;
+      hasWake: boolean;
+      wakeOk?: boolean | null;
+      lastDelivery: string | null;
+      open?: boolean;
+      expired?: boolean;
+    }) => string;
+    expect(fn({ waiting: true, timedOut: false, hasWake: true, wakeOk: false, lastDelivery: null })).toBe("wake_failed");
+    expect(fn({ waiting: true, timedOut: false, hasWake: true, wakeOk: false, lastDelivery: "waiting" })).toBe("wake_failed");
+    expect(fn({ waiting: true, timedOut: false, hasWake: true, wakeOk: false, lastDelivery: "accepted" })).toBe("reading");
+    expect(fn({ waiting: true, timedOut: false, hasWake: true, wakeOk: true, lastDelivery: "failed" })).toBe("wake_failed");
+  });
+
+  it("Point 2: open:false hides waiting mode; no answer for 24h is expired until a new message is sent", () => {
+    const modeFn = (stateMod as Record<string, unknown>).chatWaitingMode as (input: {
+      waiting: boolean;
+      timedOut: boolean;
+      hasWake: boolean;
+      wakeOk?: boolean | null;
+      lastDelivery: string | null;
+      open?: boolean;
+      expired?: boolean;
+    }) => string;
+    expect(modeFn({ open: false, waiting: true, timedOut: true, hasWake: true, lastDelivery: null })).toBe("none");
+    expect(modeFn({ open: true, waiting: true, timedOut: true, expired: true, hasWake: true, lastDelivery: null })).toBe(
+      "expired",
+    );
+
+    const expiredFn = (stateMod as Record<string, unknown>).isOpenMessageExpired as
+      | ((messages: Array<{ author: "owner" | "ai"; createdAt: string }>, waiting: boolean, now?: number) => boolean)
+      | undefined;
+    expect(typeof expiredFn).toBe("function");
+    const now = Date.parse("2026-12-27T18:00:00Z");
+    const old25h = "2026-12-26T16:59:00Z";
+    const fresh1h = "2026-12-27T17:00:00Z";
+    // Unanswered for 25h
+    expect(expiredFn!([{ author: "owner", createdAt: old25h }], true, now)).toBe(true);
+    // A late answer to the message before it does not hide that the newest one is old
+    expect(
+      expiredFn!(
+        [
+          { author: "owner", createdAt: "2026-12-26T16:00:00Z" },
+          { author: "owner", createdAt: old25h },
+          { author: "ai", createdAt: "2026-12-26T17:05:00Z" },
+        ],
+        true,
+        now,
+      ),
+    ).toBe(true);
+    // A new message starts the wait again, exactly as the server decides it
+    expect(
+      expiredFn!(
+        [
+          { author: "owner", createdAt: old25h },
+          { author: "owner", createdAt: fresh1h },
+        ],
+        true,
+        now,
+      ),
+    ).toBe(false);
+    // Answered before the fresh message -> oldest open is only 1h old
+    expect(
+      expiredFn!(
+        [
+          { author: "owner", createdAt: old25h },
+          { author: "ai", createdAt: "2026-12-26T17:05:00Z" },
+          { author: "owner", createdAt: fresh1h },
+        ],
+        true,
+        now,
+      ),
+    ).toBe(false);
+    // Not waiting -> false
+    expect(expiredFn!([{ author: "owner", createdAt: old25h }], false, now)).toBe(false);
+  });
+
+  it("Point 4: draftAfterSend clears only matching text and draftStorageKey scopes per account", () => {
+    const afterSend = (stateMod as Record<string, unknown>).draftAfterSend as
+      | ((currentDraft: string, sentText: string) => string)
+      | undefined;
+    const keyFn = (stateMod as Record<string, unknown>).draftStorageKey as
+      | ((accountId: string) => string)
+      | undefined;
+    expect(typeof afterSend).toBe("function");
+    expect(typeof keyFn).toBe("function");
+    expect(afterSend!("Catch me up", "Catch me up")).toBe("");
+    expect(afterSend!("  Catch me up  ", "Catch me up")).toBe("");
+    expect(afterSend!("My typed question about NVDA", "Catch me up")).toBe("My typed question about NVDA");
+    expect(keyFn!("acct-1")).not.toBe(keyFn!("acct-2"));
+  });
+
+  it("Point 4: a page left while sending keeps the clientId and knows when the message arrived", () => {
+    const pending = { text: "Catch me up", id: "c-1", after: 7 };
+    const { storedDraftValue, parseStoredDraft, storedDraftArrived } = stateMod;
+    expect(storedDraftValue("", pending)).toBe("");
+    expect(parseStoredDraft(storedDraftValue(" Catch me up ", pending))).toEqual({ text: " Catch me up ", id: "c-1", after: 7 });
+    // Edited since: a new text, so never the old id
+    expect(parseStoredDraft(storedDraftValue("Catch me up on AAPL", pending))).toEqual({ text: "Catch me up on AAPL" });
+    for (const bad of [null, "", "plain text", "null", "[]", '{"text":5}', '{"id":"c-1"}']) expect(parseStoredDraft(bad)).toBeNull();
+
+    const saved = { text: "Catch me up", id: "c-1", after: 7 };
+    const mine = (seq: number, text = "Catch me up") => ({ author: "owner" as const, seq, text });
+    expect(storedDraftArrived(saved, [mine(8)])).toBe(true);
+    // The same words sent earlier are another message
+    expect(storedDraftArrived(saved, [mine(7)])).toBe(false);
+    expect(storedDraftArrived(saved, [mine(8, "Something else")])).toBe(false);
+    expect(storedDraftArrived(saved, [{ ...mine(8), author: "ai" as const }])).toBe(false);
+    // Never sent, only typed
+    expect(storedDraftArrived({ text: "Catch me up" }, [mine(8)])).toBe(false);
+  });
+
+  it("Point 5: postYourAi ends after timeoutMs and returns an error instead of hanging", async () => {
+    const { postYourAi } = await import("@/components/chat/yourAi/request");
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn((_url, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    }) as typeof fetch;
+    try {
+      const res = await (postYourAi as (
+        p: "/api/ai/chat",
+        b: Record<string, unknown>,
+        s?: AbortSignal,
+        f?: string,
+        t?: number,
+      ) => Promise<{ kind: string; message?: string }>)("/api/ai/chat", { list: { after: 0 } }, undefined, undefined, 40);
+      expect(res.kind).toBe("error");
+      expect(res.message).toBeTruthy();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("Point 7: failed recovery forgets waiting changes and sends nothing on unload", async () => {
+    let resolveFirst!: (v: { ok: false; error: string }) => void;
+    let resolveTruth!: (v: { ok: false; error: string }) => void;
+    const send = vi.fn(
+      () =>
+        new Promise<{ ok: false; error: string }>((r) => {
+          resolveFirst = r;
+        }),
+    );
+    const fetchStatus = vi.fn(
+      () =>
+        new Promise<{ ok: false; error: string }>((r) => {
+          resolveTruth = r;
+        }),
+    );
+    const updates: Array<{ uncertain?: boolean }> = [];
+    const queue = createRoomSwitchQueue([], { fetchStatus, send }, (u) => updates.push(u));
+
+    // First tap starts saving; second tap arrives while recovery is in flight
+    queue.set("social", false);
+    resolveFirst({ ok: false, error: "Please try again in a moment." });
+    await Promise.resolve();
+    await Promise.resolve();
+    // Tap another room while truth check is in flight
+    queue.set("gainers", false);
+    resolveTruth({ ok: false, error: "network" });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(queue.isUncertain()).toBe(true);
+    expect(queue.isBusy()).toBe(false);
+    // Nothing sent on unload
+    const keepalive = vi.fn();
+    queue.flushOnUnload(keepalive);
+    expect(keepalive).not.toHaveBeenCalled();
+    // Still only 1 send call (the failed first one); queued gainers tap was forgotten
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
