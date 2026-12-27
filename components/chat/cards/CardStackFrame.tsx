@@ -153,6 +153,8 @@ export default function CardStackFrame({
     const box = () => card.current?.querySelector<HTMLElement>("[data-new-card-select], [data-card-picker] input:checked, [data-card-picker] input");
     const dot = () => strip.current?.querySelector<HTMLElement>('[aria-current="true"]');
     if (cardKey) return dot()?.focus({ preventScroll: true });
+    // An empty stack: the list in the pane's top bar is where the next card is chosen.
+    if (!labels.length) return (head.current?.querySelector<HTMLElement>("select") ?? dot())?.focus({ preventScroll: true });
     // The new card page's box may still be on its way (it is fetched when first needed): wait a
     // moment for it, unless the member has put the focus somewhere meanwhile.
     let frame = 0,
@@ -165,6 +167,7 @@ export default function CardStackFrame({
     };
     attempt();
     return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the card showing changes, with the stack as it then is
   }, [cardKey, at]);
 
   // ---- Where the card was left.

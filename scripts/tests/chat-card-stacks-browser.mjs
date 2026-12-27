@@ -284,13 +284,15 @@ try {
   // "Choose a conversation" in the pane's own picker takes the card out too, as it always did.
   await p.select(`${pane(0)} header select`, ''); await waitWhere(0, 1, 5);
   for (let left = 4; left >= 0; left--) { await p.click(`${strip(0)} button[aria-label^="Remove "]`); await waitWhere(0, 1, left); }
-  await p.waitForSelector(`${pane(0)} [data-new-card]`);
-  assert.match(await p.$eval(`${pane(0)} [data-new-card]`, (e) => e.textContent), /What do you want here\?/);
+  // An emptied pane is as an empty pane always was: one list, in its top bar, and a line pointing to it.
+  await p.waitForSelector(`${pane(0)} [data-pane-empty]`);
+  assert.match(await p.$eval(`${pane(0)} [data-pane-empty]`, (e) => e.textContent), /Choose a room or an existing DM above\./);
+  assert.equal(await p.$$eval(`${pane(0)} select`, (e) => e.length), 1, 'one list in an empty pane');
   assert.equal(await p.$(`${strip(0)} button[aria-label^="Remove "]`), null, 'nothing left to remove');
-  // The remove button that was pressed has gone with the last card: the keyboard's place is the box's choice list.
-  await p.waitForFunction((s) => document.activeElement?.matches('[data-new-card-select]') && !!document.activeElement.closest(s), {}, pane(0));
+  // The remove button that was pressed has gone with the last card: the keyboard's place is that list.
+  await p.waitForFunction((s) => document.activeElement?.matches('header select') && !!document.activeElement.closest(s), {}, pane(0));
   assert.equal(await p.$eval(`${pane(0)} header select`, (e) => e.value), '');
-  await addCard(0, 'room:main'); await waitWhere(0, 1, 1); await shows(0, 'LB line 70');
+  await p.select(`${pane(0)} header select`, 'room:main'); await waitWhere(0, 1, 1); await shows(0, 'LB line 70');
   await addCardAfter(0, 'room:shortscout'); await addCardAfter(0, 'room:social');
   async function addCardAfter(i, key) { const [, count] = await where(i); await p.click(`${strip(i)} button[aria-label="New card"]`); await addCard(i, key); await waitWhere(i, count + 1, count + 1); }
 

@@ -559,15 +559,16 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                         },
                       }}
                     />
+                  ) : !stack.cards.length ? (
+                    // An empty pane, as it always was: the list in its top bar is where to choose.
+                    <div className={styles.empty} data-pane-empty>
+                      {choices.some((c) => c.app)
+                        ? "Choose a room, an existing DM or an app above."
+                        : "Choose a room or an existing DM above."}
+                      <small>Only conversations you can access appear here.</small>
+                    </div>
                   ) : (
-                    <NewCardBox
-                      pane={index}
-                      choices={choices}
-                      openDms={dms.open}
-                      empty={!stack.cards.length}
-                      full={stackIsFull(stack)}
-                      onAdd={(next) => add(index, next)}
-                    />
+                    <NewCardBox pane={index} choices={choices} openDms={dms.open} full={stackIsFull(stack)} onAdd={(next) => add(index, next)} />
                   )}
                   </PanelErrorBoundary>
                   )}
