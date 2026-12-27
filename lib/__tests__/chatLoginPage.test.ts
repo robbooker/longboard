@@ -8,6 +8,7 @@ import { CHAT_LOGIN_PAGES, chatLoginPageParam, chatLoginPageQuery, chatPageRetur
 import { CHAT_APPS, isPageApp } from "@/lib/chatApps";
 import { parseJoinNext } from "@/lib/members/doors";
 import { FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEWS_FEED_PAGE } from "@/components/chat/hooks/useChatPages";
+import { GROK_BOT_GUIDE_PAGE } from "@/lib/bringAi/yourAiState";
 
 const mock = vi.hoisted(() => ({ auth: vi.fn(), chatAuth: vi.fn(), insert: vi.fn(), lookup: vi.fn(), rpc: vi.fn(), from: vi.fn(), proof: vi.fn(), shortScoutProfile: vi.fn() }));
 
@@ -94,7 +95,7 @@ beforeEach(() => {
 describe("which page a sign-in may carry", () => {
   it("is the chat's built-in pages and the apps with a link of their own, nothing else", () => {
     expect([...CHAT_LOGIN_PAGES].sort()).toEqual(
-      [FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEWS_FEED_PAGE, "games", ...CHAT_APPS.filter((app) => !isPageApp(app)).map((app) => app.id)].sort(),
+      [FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEWS_FEED_PAGE, GROK_BOT_GUIDE_PAGE, "games", ...CHAT_APPS.filter((app) => !isPageApp(app)).map((app) => app.id)].sort(),
     );
     for (const id of ["free-willy", "project-5k", "big-trades"]) expect(CHAT_LOGIN_PAGES).toContain(id);
     // Plain words only: nothing in the list could change an address's meaning.

@@ -5,6 +5,7 @@ import {
   cleanWakeKey,
   UNREAD_STORAGE_PREFIX,
   WAITING_STORAGE_KEY,
+  GROK_BOT_GUIDE_HREF,
   YOUR_AI_CHAT_HREF,
   createRoomSwitchQueue,
   displayRooms,
@@ -758,6 +759,9 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               >
                 Connect your bot
               </button>
+              <a href={GROK_BOT_GUIDE_HREF} className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`} data-grok-bot-guide-link="">
+                See how to set up Grok Bot
+              </a>
             </>
           )}
 
