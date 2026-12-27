@@ -139,7 +139,7 @@ export const authorize = route(async (req) => {
   const enabledRoomLabels = displayRooms(allRooms.filter((slug) => !disabledSet.has(slug))).map((r) => r.label);
   const roomsLine =
     enabledRoomLabels.length > 0
-      ? `Rooms you can open: ${enabledRoomLabels.join(", ")}.`
+      ? `Rooms you can open: ${enabledRoomLabels.join(", ")}`
       : "No rooms are switched on yet. You can turn rooms on in Your AI settings.";
   const originLine =
     app.kind === "dcr"
