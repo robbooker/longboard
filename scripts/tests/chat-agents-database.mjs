@@ -194,8 +194,19 @@ for(const role of ['anon','authenticated']){
 
 // 12. The rollback runs cleanly on top, and personal tokens still work.
 // Later migrations built on the agents tables are rolled back first, newest first, as at a real rollback.
+const aiSettings="public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb)";
+assert.ok(await r("to_regprocedure($1)::text",[aiSettings]));
+assert.equal(await r("has_function_privilege('authenticated',$1,'execute')",[aiSettings]),false);
+await db.exec(await readFile(`${root}/supabase/rollbacks/20270212120000_chat_personal_ai.down.sql`,'utf8'));
+assert.equal(await r("to_regprocedure($1)::text",[aiSettings]),null);
+
+assert.ok((await db.query('select * from chat_merge_account_columns()')).rows.length>0);
+// Later, independent tables (including Goal Grid) stay in this fixture. Keep their classifier
+// across the 2026 rollback, which predates them. It enumerates only still-live foreign keys.
+const classifier=await r("pg_get_functiondef('public.chat_merge_account_columns()'::regprocedure)");
 await db.exec(await readFile(`${root}/supabase/rollbacks/20261113120000_chat_agent_mentions.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20261112120000_chat_agents.down.sql`,'utf8'));
+await db.exec(classifier);
 assert.equal((await one("select count(*)::int n from information_schema.tables where table_name like 'chat_agent%'")).n,0);
 assert.equal((await one("select count(*)::int n from pg_proc where proname like '%chat_agent%'")).n,0);
 assert.equal((await one("select count(*)::int n from information_schema.columns where table_name='longboard_chat_messages' and column_name='agent_id'")).n,0);
