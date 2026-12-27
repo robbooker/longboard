@@ -29,6 +29,9 @@ const PICTURE_FILE = /\.(png|jpe?g)$/i;
 
 const NOTE_LINE = /^\s*(?:[-*>]\s*)?(?:\*\*|__)?\s*what[’'`]?s\s+new\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i;
 const SKIP_WORDS = /^(?:none|n\/?a|nothing|no|-+|—|behind[- ]the[- ]scenes\.?|internal\.?|skip\.?)$/i;
+// "none (tests only)", "none, internal", "none yet": a reason after "none" is for us, not for the room.
+// "None of your drafts get lost" is a real note.
+const SKIP_NONE = /^(?:none|n\/a)(?:\s*[.,;:([\u2013\u2014-]|\s+yet\b|\s+needed\b)/i;
 
 /** The plain-English note from a PR description, or null when it has none (behind-the-scenes). */
 export function whatsNewNote(body) {
@@ -45,7 +48,7 @@ export function whatsNewNote(body) {
     if (!match[1].trim())
       for (let j = i + 1; j < lines.length && lines[j].trim() && !/^\s*#/.test(lines[j]); j++) parts.push(lines[j]);
     const note = plain(parts.join(" "));
-    if (!note || SKIP_WORDS.test(note)) return null;
+    if (!note || SKIP_WORDS.test(note) || SKIP_NONE.test(note)) return null;
     return note;
   }
   return null;
