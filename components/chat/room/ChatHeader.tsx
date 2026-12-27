@@ -16,6 +16,7 @@ import ChatFavorite from "../ChatFavorite";
 import ChatHeaderMenu from "../ChatHeaderMenu";
 import { setSidebarArranging } from "../SidebarFold";
 import ChatIcon from "../ChatIcon";
+import DirectAiFace from "../DirectAiFace";
 import ChatPins from "../ChatPins";
 import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
 // #573: a plain import like its sibling above. A lazily fetched button took the whole room down
@@ -33,6 +34,7 @@ import StageWatchLive from "../StageWatchLive";
 import SocialCommunityIcon from "../SocialCommunityIcon";
 import UnreadDmsButton from "../UnreadDmsButton";
 import { CHAT_SHOW_DMS_EVENT } from "@/lib/chatUnreadDms";
+import { YOUR_AI_PAGE } from "@/lib/bringAi/yourAiState";
 import styles from "../PublicChat.module.css";
 import type { ActionState, IdentityStatus } from "./types";
 
@@ -263,6 +265,11 @@ function ChatHeader({
     window.dispatchEvent(new Event(CHAT_SHOW_DMS_EVENT));
   };
   const unreadDms = member && <UnreadDmsButton shape={phone ? "phone" : "header"} onShow={showDms} />;
+  // The private chat with the member's own AI is a conversation: its header reads like a DM's, and
+  // its info button goes to that AI's settings.
+  const aiPage = !inlineDm && openPageId === YOUR_AI_PAGE;
+  const infoLabel = aiPage ? "Your AI settings" : inlineDm ? "Conversation info" : "Room info";
+  const openInfoOrSettings = aiPage ? () => window.location.assign("/chat/your-ai") : openInfo;
   const menuSurface = headerMenuSurface({ inlineDm, openPageId, room, roomLabel });
   const menu = (
     <ChatHeaderMenu>
@@ -647,13 +654,13 @@ function ChatHeader({
   if (phone) {
     const page = !inlineDm && pageTitle !== null;
     const title = inlineDm ? (dmView ?? "Direct message") : page ? pageTitle : searchOpen ? "Search" : roomTitle;
-    const subtitle = inlineDm ? "Direct message" : page ? "Page" : searchOpen ? `From ${roomTitle}` : presence;
+    const subtitle = inlineDm ? "Direct message" : aiPage ? "Private to you" : page ? "Page" : searchOpen ? `From ${roomTitle}` : presence;
     return (
       <>
         <header
           className={styles.header}
           data-phone="true"
-          data-dm={inlineDm}
+          data-dm={inlineDm || aiPage}
           data-push-prompt={pushPrompt !== "hidden" || undefined}
           data-help={Boolean(onToggleHelp) || undefined}
         >
@@ -668,8 +675,8 @@ function ChatHeader({
           </button>
           {unreadDms}
           {/* Tapping the title opens the info sheet too; the info button is the labelled control. */}
-          <div className={styles.phoneTitle} onClick={openInfo}>
-            <h1 title={title}>{title}</h1>
+          <div className={styles.phoneTitle} onClick={openInfoOrSettings}>
+            <h1 title={title}>{aiPage && <><DirectAiFace px={20} /> </>}{title}</h1>
             {/* #509: this room's live video is on: the subtitle is the button that opens the viewing room. */}
             {onWatchLive && !inlineDm && !page && !searchOpen ? (
               <button
@@ -715,10 +722,10 @@ function ChatHeader({
             ref={infoTrigger}
             type="button"
             className={styles.phoneIconButton}
-            aria-label={inlineDm ? "Conversation info" : "Room info"}
-            aria-haspopup="dialog"
-            aria-expanded={infoOpen}
-            onClick={openInfo}
+            aria-label={infoLabel}
+            aria-haspopup={aiPage ? undefined : "dialog"}
+            aria-expanded={aiPage ? undefined : infoOpen}
+            onClick={openInfoOrSettings}
           >
             <ChatIcon name="info" size={22} />
           </button>
@@ -805,13 +812,14 @@ function ChatHeader({
     </button>
   );
   return (
-    <header className={styles.header} data-dm={inlineDm}>
+    <header className={styles.header} data-dm={inlineDm || aiPage}>
       <div className={styles.compactBrand}>
         {!inlineDm && pageTitle !== null ? (
           <>
             {backToChats}
             <div className={styles.communityTitle}>
-              <h1 title={pageTitle}>{pageTitle}</h1>
+              <h1 title={pageTitle}>{aiPage && <><DirectAiFace px={26} /> </>}{pageTitle}</h1>
+              {aiPage && <span className={styles.onlineCount}>Private to you</span>}
             </div>
           </>
         ) : inlineDm ? (
@@ -1044,11 +1052,11 @@ function ChatHeader({
             ref={infoTrigger}
             type="button"
             className={`${styles.headerSearch} ${styles.headerInfo}`}
-            aria-label={inlineDm ? "Conversation info" : "Room info"}
-            title={inlineDm ? "Conversation info" : "Room info"}
-            aria-haspopup="dialog"
-            aria-expanded={infoOpen}
-            onClick={openInfo}
+            aria-label={infoLabel}
+            title={infoLabel}
+            aria-haspopup={aiPage ? undefined : "dialog"}
+            aria-expanded={aiPage ? undefined : infoOpen}
+            onClick={openInfoOrSettings}
           >
             <ChatIcon name="info" size={18} />
           </button>

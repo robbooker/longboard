@@ -111,6 +111,9 @@
       ],
       "public": [
         { "file": "components/chat/DirectInbox.tsx", "offers": "The DM inbox and threads, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/DirectAiChat.tsx", "offers": "The private chat with the member's own AI, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/DirectAiRow.tsx", "offers": "The name and unread answers of the member's own AI, for the chat's title.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/DirectAiFace.tsx", "offers": "The picture of a member's own AI." },
         { "file": "components/chat/StartDirectMessage.tsx", "offers": "The start-a-DM box in the sidebar.", "onlyFrom": ["components/chat/room/RoomNav.tsx"] },
         { "file": "components/chat/UnreadDmsButton.tsx", "offers": "The unread DMs button in the top bar and the multi-room views." },
         { "file": "components/chat/cards/DmInboxCard.tsx", "offers": "The DM inbox as a card in the Quad and Six views." },

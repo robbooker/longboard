@@ -1,4 +1,4 @@
-// Private chat with Your AI (/chat/your-ai/chat) and wake-up setup browser test against the shared fixture
+// Private chat with Your AI (/chat?page=your-ai) and wake-up setup browser test against the shared fixture
 // (localhost:3768, database 127.0.0.1:54968). Synthetic accounts only.
 //
 // Modes:
@@ -111,7 +111,8 @@ try {
     let nextDeliveryOverride = null;
     let nextWakeTestDelivery = 'accepted';
     let nextList403 = null;
-    let failListCount = 0;
+    // Until switched off: in development React mounts the conversation twice, and asks twice.
+    let failLists = false;
     let failSecondPageCount = 0;
     let holdNextList = false;
     let heldList = null;
@@ -168,8 +169,7 @@ try {
             req.respond({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: msg }) });
             return;
           }
-          if (failListCount > 0) {
-            failListCount -= 1;
+          if (failLists) {
             req.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Please try again in a moment.' }) });
             return;
           }
@@ -188,7 +188,6 @@ try {
             timedOut: chatTimedOut,
             ...(nextKnockIn !== undefined ? { knockIn: nextKnockIn } : {}),
           };
-          nextKnockIn = undefined;
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
           return;
         }
@@ -237,6 +236,7 @@ try {
         }
         if (body.retry) {
           retryCalls.push(true);
+          nextKnockIn = undefined;
           chatTimedOut = false;
           chatWaiting = true;
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ delivery: 'accepted' }) });
@@ -322,10 +322,13 @@ try {
       await setTheme(p, 'light');
     }
 
-    // 2. First visit on /chat/your-ai/chat (5a)
+    // 2. First visit (5a). The old address lands inside the chat screen, as one of the conversations
     settingsState = { ...settingsState, wake: null };
     await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-chat-suggestions]');
+    assert.equal(await p.evaluate(() => location.pathname + location.search), '/chat?page=your-ai');
+    const top = await p.$eval('header[data-phone="true"]', (el) => ({ name: el.querySelector('h1').innerText.trim(), under: el.querySelector('small')?.innerText.trim(), face: !!el.querySelector('[data-ai-face]') }));
+    assert.deepEqual(top, { name: 'Robin', under: 'Private to you', face: true }, 'the header says who this is');
     const sugText = await p.$eval('[data-chat-suggestions]', (el) => el.innerText);
     assert.ok(sugText.includes('Catch me up'));
     assert.ok(sugText.includes('What did the rooms say about ...'));
@@ -336,7 +339,7 @@ try {
       await setTheme(p, 'dark');
       await p.reload({ waitUntil: 'domcontentloaded' });
       await p.waitForSelector('[data-chat-suggestions]');
-      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.getAttribute('data-theme') === 'dark');
+      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.closest('[data-theme]')?.getAttribute('data-theme') === 'dark');
       await pause(100);
       await p.screenshot({ path: `${shots}/5a-first-visit-dark-phone.png` });
       await setTheme(p, 'light');
@@ -347,27 +350,26 @@ try {
     // 3. Review D Point 2: failed suggestion puts text into composer and different suggestion gets new clientId
     failNextSend = true;
     await clickButton(p, 'Catch me up');
-    await p.waitForFunction(() => document.querySelector('textarea')?.value === 'Catch me up');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-chat] textarea')?.value === 'Catch me up');
     const failedSuggestionCid = sentClientIds.at(-1);
 
-    // 3b. No wake-up address: sending shows calm polling note + quiet link, and header says "Private to you" (Point 4)
+    // 3b. No wake-up address: sending shows calm polling note + quiet link
     await clickButton(p, 'Which stocks made the Gainers list today');
     await p.waitForSelector('[data-chat-waiting]');
     assert.notEqual(sentClientIds.at(-1), failedSuggestionCid, 'different suggestion gets a new clientId');
     assert.equal(
-      await p.$eval('textarea', (el) => el.value),
+      await p.$eval('[data-your-ai-chat] textarea', (el) => el.value),
       'Catch me up',
       'Review E Point 4: sending another suggestion does not touch text already in the box',
     );
     await p.evaluate(() => {
-      const ta = document.querySelector('textarea');
+      const ta = document.querySelector('[data-your-ai-chat] textarea');
       if (ta) {
         const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
         setter.call(ta, '');
         ta.dispatchEvent(new Event('input', { bubbles: true }));
       }
     });
-    assert.equal(await p.$eval('[data-chat-sub]', (el) => el.innerText.trim()), 'Private to you', 'header says Private to you without wake');
     const noWakeText = await p.$eval('[data-chat-waiting]', (el) => el.innerText);
     assert.ok(noWakeText.includes('Robin will see this the next time it checks the Booker App.'));
     assert.ok(noWakeText.includes('Let the app wake Robin'));
@@ -387,7 +389,7 @@ try {
       await setTheme(p, 'dark');
       await p.reload({ waitUntil: 'domcontentloaded' });
       await p.waitForSelector('[data-chat-waiting]');
-      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.getAttribute('data-theme') === 'dark');
+      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.closest('[data-theme]')?.getAttribute('data-theme') === 'dark');
       await pause(100);
       await p.screenshot({ path: `${shots}/5b-waiting-dark-phone.png` });
       await setTheme(p, 'light');
@@ -433,7 +435,7 @@ try {
       await setTheme(p, 'dark');
       await p.reload({ waitUntil: 'domcontentloaded' });
       await p.waitForSelector('[data-chat-msg="ai"]');
-      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.getAttribute('data-theme') === 'dark');
+      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.closest('[data-theme]')?.getAttribute('data-theme') === 'dark');
       await pause(100);
       await p.screenshot({ path: `${shots}/5c-summary-dark-phone.png` });
       await setTheme(p, 'light');
@@ -458,19 +460,18 @@ try {
     // 6. Failed send keeps text in composer and reuses exact same clientId on retry
     // Also Point 4 (wake failed wording) & Point 1 (send does not advance list cursor past an unseen AI answer)
     failNextSend = true;
-    await p.type('textarea', 'Check SMCI notes');
+    await p.type('[data-your-ai-chat] textarea', 'Check SMCI notes');
     await clickButton(p, 'Send');
     await p.waitForFunction(() => document.body.innerText.includes('Please try again in a moment.'));
-    assert.equal(await p.$eval('textarea', (el) => el.value), 'Check SMCI notes', 'draft kept after failed send');
+    assert.equal(await p.$eval('[data-your-ai-chat] textarea', (el) => el.value), 'Check SMCI notes', 'draft kept after failed send');
     const firstCid = sentClientIds.at(-1);
     nextDeliveryOverride = 'failed';
     await clickButton(p, 'Send');
-    await p.waitForFunction(() => document.querySelector('textarea')?.value === '');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-chat] textarea')?.value === '');
     assert.equal(sentClientIds.at(-1), firstCid, 'same clientId reused on retry');
     await p.waitForSelector('[data-wake-failed]');
     const wakeFailedText = await p.$eval('[data-wake-failed]', (el) => el.innerText);
     assert.ok(wakeFailedText.includes('Could not wake Robin. It will see this the next time it checks the Booker App.'), 'Point 4 wake failed copy');
-    assert.equal(await p.$eval('[data-chat-sub]', (el) => el.innerText.trim()), 'Private to you', 'Point 4 header says Private to you on failed wake');
     if (shots) await p.screenshot({ path: `${shots}/5b-wake-failed-phone.png` });
 
     // Point 5: visibilitychange asks for list once even when not waiting
@@ -504,7 +505,7 @@ try {
       await setTheme(p, 'dark');
       await p.reload({ waitUntil: 'domcontentloaded' });
       await p.waitForSelector('[data-chat-timeout]');
-      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.getAttribute('data-theme') === 'dark');
+      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.closest('[data-theme]')?.getAttribute('data-theme') === 'dark');
       await pause(100);
       await p.screenshot({ path: `${shots}/5e-timeout-dark-phone.png` });
       await setTheme(p, 'light');
@@ -521,7 +522,7 @@ try {
     }
 
     // A new message after a timeout is looked after every 4 s again, not after the 30 s of the timeout
-    await p.type('textarea', 'Anything new on SMCI?');
+    await p.type('[data-your-ai-chat] textarea', 'Anything new on SMCI?');
     await clickButton(p, 'Send');
     await p.waitForSelector('[data-chat-waiting]');
     const listsAfterResend = listAfterCalls.length;
@@ -535,7 +536,7 @@ try {
     settingsState = { ...settingsState, paused: true };
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-chat-closed]');
-    assert.equal(await p.$('textarea'), null, 'no composer when closed');
+    assert.equal(await p.$('[data-your-ai-chat] textarea'), null, 'no composer when closed');
     assert.equal(await p.$('[data-chat-waiting]'), null, 'Review E Point 2: no waiting card when open:false');
     assert.equal(await p.$('[data-chat-timeout]'), null, 'Review E Point 2: no timeout card when open:false');
     assert.ok((await p.$$('[data-chat-msg]')).length >= 2, 'history still readable when paused');
@@ -552,7 +553,7 @@ try {
     chatTimedOut = false;
     settingsState = { ...settingsState, paused: false };
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await p.waitForFunction(() => !document.querySelector('[data-chat-closed]') && document.querySelector('textarea'));
+    await p.waitForFunction(() => !document.querySelector('[data-chat-closed]') && document.querySelector('[data-your-ai-chat] textarea'));
 
     // Review E Point 2: no answer for more than 24h shows the expired sentence without Try again, until a new message
     chatOpen = true;
@@ -566,7 +567,7 @@ try {
     const expiredText = await p.$eval('[data-chat-expired]', (el) => el.innerText);
     assert.ok(expiredText.includes('Robin did not answer. Send a new message to ask again.'), 'Review E Point 2 expired copy');
     assert.equal(await p.$('[data-chat-expired] button'), null, 'Review E Point 2: no Try again button after 24h');
-    await p.type('textarea', 'Asking again');
+    await p.type('[data-your-ai-chat] textarea', 'Asking again');
     await clickButton(p, 'Send');
     await p.waitForFunction(() => !document.querySelector('[data-chat-expired]') && document.querySelector('[data-chat-waiting]'));
     chatMessages[chatMessages.length - 2].createdAt = savedLastCreated;
@@ -575,17 +576,17 @@ try {
     // Review E Point 3: duplicate delivery asks for list immediately
     chatWaiting = false;
     await p.reload({ waitUntil: 'domcontentloaded' });
-    await p.waitForSelector('textarea');
+    await p.waitForSelector('[data-your-ai-chat] textarea');
     const beforeDup = listAfterCalls.length;
     nextDeliveryOverride = 'duplicate';
-    await p.type('textarea', 'Duplicate check');
+    await p.type('[data-your-ai-chat] textarea', 'Duplicate check');
     await clickButton(p, 'Send');
-    await p.waitForFunction(() => document.querySelector('textarea')?.value === '');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-chat] textarea')?.value === '');
     await pause(150);
     assert.ok(listAfterCalls.length > beforeDup, 'Review E Point 3: duplicate asks for list at once');
 
     // Review E Point 4: signed out while typing keeps draft visible/copyable and restores after reload
-    await p.type('textarea', 'Keep this draft across sign-in');
+    await p.type('[data-your-ai-chat] textarea', 'Keep this draft across sign-in');
     nextSend401 = true;
     await clickButton(p, 'Send');
     await p.waitForSelector('[data-saved-draft]');
@@ -595,14 +596,14 @@ try {
       'Review E Point 4: unsent draft visible and copyable when signed out',
     );
     await p.reload({ waitUntil: 'domcontentloaded' });
-    await p.waitForSelector('textarea');
+    await p.waitForSelector('[data-your-ai-chat] textarea');
     assert.equal(
-      await p.$eval('textarea', (el) => el.value),
+      await p.$eval('[data-your-ai-chat] textarea', (el) => el.value),
       'Keep this draft across sign-in',
       'Review E Point 4: unsent draft restored after returning',
     );
     await p.evaluate(() => {
-      const ta = document.querySelector('textarea');
+      const ta = document.querySelector('[data-your-ai-chat] textarea');
       if (ta) {
         const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
         setter.call(ta, '');
@@ -612,7 +613,7 @@ try {
 
     // Left while sending: the message had arrived, so it does not come back as unsent
     const leaveText = 'Sent just before leaving';
-    await p.type('textarea', leaveText);
+    await p.type('[data-your-ai-chat] textarea', leaveText);
     swallowNextSendAnswer = true;
     await clickButton(p, 'Send');
     for (let i = 0; i < 50 && chatMessages[chatMessages.length - 1].text !== leaveText; i += 1) await pause(20);
@@ -623,23 +624,24 @@ try {
     );
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForFunction((t) => [...document.querySelectorAll('[data-chat-msg]')].some((el) => el.innerText.includes(t)), {}, leaveText);
-    assert.equal(await p.$eval('textarea', (el) => el.value), '', 'an arrived message is not unsent text');
+    assert.equal(await p.$eval('[data-your-ai-chat] textarea', (el) => el.value), '', 'an arrived message is not unsent text');
 
     // Left while sending and it had not arrived: the text is back and goes out under the same id
-    await p.type('textarea', 'Not there yet');
+    await p.type('[data-your-ai-chat] textarea', 'Not there yet');
     nextSend401 = true;
     await clickButton(p, 'Send');
     await p.waitForSelector('[data-saved-draft]');
     await p.reload({ waitUntil: 'domcontentloaded' });
-    await p.waitForFunction(() => document.querySelector('textarea')?.value === 'Not there yet');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-chat] textarea')?.value === 'Not there yet');
     await clickButton(p, 'Send');
-    await p.waitForFunction(() => document.querySelector('textarea')?.value === '');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-chat] textarea')?.value === '');
     assert.equal(sentClientIds.at(-1), sentClientIds.at(-2), 'the second try keeps the clientId');
 
     // Review E Point 5: loading error card has Try again
-    failListCount = 1;
+    failLists = true;
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => document.body.innerText.includes('Please try again in a moment.'));
+    failLists = false;
     await clickButton(p, 'Try again');
     await p.waitForSelector('[data-chat-msg="ai"]');
 
@@ -685,9 +687,9 @@ try {
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     for (let i = 0; i < 50 && !heldList; i += 1) await pause(50);
     assert.ok(heldList, 'a list is on its way');
-    await p.type('textarea', 'And AMD');
+    await p.type('[data-your-ai-chat] textarea', 'And AMD');
     await clickButton(p, 'Send');
-    await p.waitForFunction(() => document.querySelector('textarea')?.value === '');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-chat] textarea')?.value === '');
     const beforeOld = listAfterCalls.length;
     await heldList.respond({
       status: 200,
@@ -714,20 +716,20 @@ try {
     }
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForSelector('button[aria-label="Chat menu"]');
-    await p.click('button[aria-label="Chat menu"]');
+    await p.$eval('button[aria-label="Chat menu"]', (el) => el.click());
     await clickButton(p, 'Clear conversation');
     await p.waitForSelector('[data-clear-confirm]');
     await pause(150);
     const question = await p.$eval('[data-clear-confirm]', (el) => {
       const card = el.getBoundingClientRect();
-      const footer = document.querySelector('form')?.getBoundingClientRect();
+      const footer = document.querySelector('[data-your-ai-chat] form')?.getBoundingClientRect();
       return { top: card.top, bottom: card.bottom, end: footer ? footer.top : window.innerHeight };
     });
     assert.ok(question.top >= 0 && question.bottom <= question.end + 1, `the question is in view in a long chat: ${JSON.stringify(question)}`);
     if (shots) await p.screenshot({ path: `${shots}/5g-clear-long-phone.png` });
     await p.keyboard.press('Escape');
     await p.waitForFunction(() => !document.querySelector('[data-clear-confirm]'));
-    await p.click('button[aria-label="Chat menu"]');
+    await p.$eval('button[aria-label="Chat menu"]', (el) => el.click());
     await clickButton(p, 'Clear conversation');
     await p.waitForSelector('[data-clear-confirm]');
     await clickButton(p, 'Clear');

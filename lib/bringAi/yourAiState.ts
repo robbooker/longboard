@@ -430,23 +430,9 @@ export function unreadBadgeText(unread: number | undefined | null): string | nul
   return unread > 99 ? "99+" : String(Math.floor(unread));
 }
 
-/** The chat views the private chat can be opened from, so its back arrow returns there. */
-const CHAT_VIEWS: Record<string, string> = {
-  chat: "/chat",
-  dual: "/chat/dual",
-  quad: "/chat/quad",
-  six: "/chat/six",
-};
-
-export function yourAiChatHref(pathname: string | null | undefined): string {
-  const view = Object.keys(CHAT_VIEWS).find((key) => CHAT_VIEWS[key] === pathname) ?? "chat";
-  return `/chat/your-ai/chat?from=${view}`;
-}
-
-/** Where the back arrow goes. Only a known view: the address bar cannot send a member elsewhere. */
-export function yourAiBackHref(from: unknown): string {
-  return typeof from === "string" && Object.hasOwn(CHAT_VIEWS, from) ? CHAT_VIEWS[from] : "/chat/your-ai";
-}
+/** The private chat's name in /chat?page=<name>: it opens in the chat screen, like any conversation. */
+export const YOUR_AI_PAGE = "your-ai";
+export const YOUR_AI_CHAT_HREF = `/chat?page=${YOUR_AI_PAGE}`;
 
 export const UNREAD_STORAGE_PREFIX = "your-ai-unread:";
 export const DRAFT_STORAGE_PREFIX = "your-ai-draft:";

@@ -452,12 +452,12 @@ describe("Review D: chat cursor, clientId pairing, waiting mode, poll delay, and
   });
 
   it("Points 9, 10, 11: shared request module, handleChatKeyDown, no self-made UUID fallback, no IIFE in Profile settings", async () => {
-    const chatSrc = await readFile("components/chat/yourAi/YourAiChatClient.tsx", "utf8");
+    const chatSrc = await readFile("components/chat/DirectAiChat.tsx", "utf8");
     const settingsSrc = await readFile("components/chat/yourAi/YourAiClient.tsx", "utf8");
     const profileSrc = await readFile("components/chat/ChatProfileSettings.tsx", "utf8");
     expect(chatSrc).toContain("handleChatKeyDown");
     expect(chatSrc).not.toContain("Math.random()");
-    expect(chatSrc).toContain("./request");
+    expect(chatSrc).toContain("./yourAi/request");
     expect(settingsSrc).toContain("./request");
     expect(profileSrc).not.toContain("{showYourAi && (() =>");
   });
@@ -895,7 +895,7 @@ describe("Review G: ten independent review fixes", () => {
     expect(searchSrc).toContain("agentPerson");
     expect(searchSrc).toContain("AgentByline");
 
-    const chatSrc = await readFile("components/chat/yourAi/YourAiChatClient.tsx", "utf8");
+    const chatSrc = await readFile("components/chat/DirectAiChat.tsx", "utf8");
     expect(chatSrc).toContain("fetchChatPagesFrom");
     expect(chatSrc).not.toContain("let again = false");
     expect(chatSrc).toContain('setAnnouncement("Posted under your post.")');
@@ -908,18 +908,10 @@ describe("Review G: ten independent review fixes", () => {
 });
 
 describe("The member's AI in the direct messages list", () => {
-  it("opens the private chat from every view and comes back to that view", () => {
-    for (const view of ["/chat", "/chat/dual", "/chat/quad", "/chat/six"]) {
-      const from = new URL(stateMod.yourAiChatHref(view), "https://chat.robbooker.com").searchParams.get("from");
-      expect(stateMod.yourAiBackHref(from)).toBe(view);
-    }
-    expect(stateMod.yourAiChatHref("/chat/somewhere-else")).toBe("/chat/your-ai/chat?from=chat");
-    expect(stateMod.yourAiChatHref(null)).toBe("/chat/your-ai/chat?from=chat");
-  });
-
-  it("never goes back to an address somebody put in the link", () => {
-    for (const from of [undefined, null, "", "https://bad.test", "//bad.test", "/chat", "toString", "__proto__", ["chat", "six"]])
-      expect(stateMod.yourAiBackHref(from)).toBe("/chat/your-ai");
+  it("opens inside the chat screen, under the name the chat screen knows", async () => {
+    expect(stateMod.YOUR_AI_CHAT_HREF).toBe("/chat?page=your-ai");
+    const chat = await readFile("components/chat/PublicChat.tsx", "utf8");
+    expect(chat).toContain("id === YOUR_AI_PAGE ? yourAiAllowed");
   });
 });
 

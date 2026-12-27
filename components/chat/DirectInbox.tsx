@@ -234,9 +234,14 @@ export default function DirectInbox({
   deviceContents = null,
   foldable = false,
   yourAiAccount = null,
+  yourAiOpen = false,
+  onOpenYourAi,
 }: {
   /** The signed-in account when it may use Your AI: its AI is the first row of the list. */
   yourAiAccount?: string | null;
+  /** The private chat with that AI is on screen. */
+  yourAiOpen?: boolean;
+  onOpenYourAi?: () => void;
   /** D-324: the list's "Direct messages" heading folds the list (the chat's left column only). */
   foldable?: boolean;
   /** DEVICE-STORE: this member's device copy (account:member), or "" when not kept. */
@@ -290,7 +295,7 @@ export default function DirectInbox({
   const [activeId, setActiveId] = useState<string | null>(null);
   // #663: the list starts folded; it shows open while one of its conversations is on screen.
   const dmOnScreen = foldable && open && !!activeId;
-  const sidebarFolds = useSidebarFolds(member.id, dmOnScreen ? "dms" : null);
+  const sidebarFolds = useSidebarFolds(member.id, dmOnScreen || (foldable && yourAiOpen) ? "dms" : null);
   const listFolded = foldable && sidebarFolds.folded.has("dms");
   const [recipientState, setRecipient] = useState<Target | null>(null);
   const recipient = stateOwner === member.id ? recipientState : null;
@@ -443,7 +448,8 @@ export default function DirectInbox({
     },
   );
   const badge = unreadDmsTotal(conversations);
-  const aiUnread = useDirectAi(yourAiAccount)?.unread ?? 0;
+  const aiRow = useDirectAi(yourAiAccount);
+  const aiUnread = yourAiOpen ? 0 : (aiRow?.unread ?? 0);
   // #453: the header's Unread DMs button shows this same total (the sidebar's inbox only). The answers of
   // the member's own AI count on the heading alone: that button opens members' conversations.
   useEffect(() => {
@@ -2272,7 +2278,7 @@ export default function DirectInbox({
           send a request.
         </p>
       ) : null}
-      {!listFolded && yourAiAccount && <DirectAiRow accountId={yourAiAccount} />}
+      {!listFolded && yourAiAccount && <DirectAiRow accountId={yourAiAccount} active={yourAiOpen} onOpen={onOpenYourAi} />}
       {!listFolded && (
         <DirectConversationList
           conversations={conversations}

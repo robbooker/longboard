@@ -5,6 +5,7 @@ import {
   cleanWakeKey,
   UNREAD_STORAGE_PREFIX,
   WAITING_STORAGE_KEY,
+  YOUR_AI_CHAT_HREF,
   createRoomSwitchQueue,
   displayRooms,
   formatConnectedApp,
@@ -21,6 +22,7 @@ import {
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
 import { BUSY_MSG, SIGNED_OUT_MSG, postYourAi } from "./request";
+import DirectAiFace from "../DirectAiFace";
 import { GrokBotConnectSteps, GrokBotWakeSteps } from "./GrokBotSteps";
 import YourAiNameCard from "./YourAiNameCard";
 import YourAiRepliesCard from "./YourAiRepliesCard";
@@ -580,7 +582,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
         setWakeError(`The test did not reach ${botName}. Check the address and the key, then try again.`);
         return;
       }
-      window.location.assign("/chat/your-ai/chat");
+      window.location.assign(YOUR_AI_CHAT_HREF);
     } else if (result.kind === "unauthorized") {
       setSignedOutMessage(result.message);
       setScreen("signed_out");
@@ -618,7 +620,6 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   }
 
   const botName = status?.name?.trim() || draftName.trim() || "Your AI";
-  const botInitial = botName.charAt(0).toUpperCase() || "A";
   const formattedConnectedApp = formatConnectedApp(status?.connectedApp);
   const isLapsed = status?.lapsed === true;
   const limitedSignIn = status ? isLimitedSignIn(status) : false;
@@ -878,9 +879,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <div className={`${styles.card} ${styles.cardAccent}`}>
                 <div className={styles.identityRow}>
                   <div className={styles.identityLeft}>
-                    <div className={styles.avatar} aria-hidden="true">
-                      {botInitial}
-                    </div>
+                    <DirectAiFace px={36} />
                     <div className={styles.identityText}>
                       <div className={styles.nameRow}>
                         <strong className={styles.botName}>{botName}</strong>
@@ -907,7 +906,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   You can message {botName} privately right here. If you want the Booker App to wake {botName} when you write, you can also add its wake-up address and key.
                 </p>
                 <div className={styles.btnRow}>
-                  <a href="/chat/your-ai/chat" className={`${styles.btn} ${styles.btnSoft}`}>
+                  <a href={YOUR_AI_CHAT_HREF} className={`${styles.btn} ${styles.btnSoft}`}>
                     <span>Open chat with {botName}</span>
                     {unreadLabel && <span className={styles.unreadBadge}>{unreadLabel}</span>}
                   </a>
@@ -931,9 +930,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <div className={`${styles.card} ${confirmDisconnect ? styles.cardDimmed : ""}`}>
                 <div className={styles.identityRow}>
                   <div className={styles.identityLeft}>
-                    <div className={styles.avatar} aria-hidden="true">
-                      {botInitial}
-                    </div>
+                    <DirectAiFace px={36} />
                     <div className={styles.identityText}>
                       <div className={styles.nameRow}>
                         <strong className={styles.botName}>{botName}</strong>
@@ -1165,7 +1162,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                     <div className={`${styles.card} ${styles.cardRaised}`}>
                       <h3>Private chat</h3>
                       <div className={styles.btnRow}>
-                        <a href="/chat/your-ai/chat" className={`${styles.btn} ${styles.btnPrimary}`} data-open-ai-chat>
+                        <a href={YOUR_AI_CHAT_HREF} className={`${styles.btn} ${styles.btnPrimary}`} data-open-ai-chat>
                           <span>Open chat with {botName}</span>
                           {unreadLabel && <span className={styles.unreadBadge} data-your-ai-unread>{unreadLabel}</span>}
                         </a>

@@ -780,7 +780,7 @@ try {
       await setTheme(p, 'dark');
       await p.reload({ waitUntil: 'domcontentloaded' });
       await p.waitForSelector('[data-chat-draft="waiting"]');
-      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.getAttribute('data-theme') === 'dark');
+      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.closest('[data-theme]')?.getAttribute('data-theme') === 'dark');
       await pause(120);
       await p.screenshot({ path: `${shots}/2a-draft-waiting-dark-phone.png` });
       await setTheme(p, 'light');
@@ -1089,7 +1089,7 @@ try {
       ),
     }));
     assert.match(dmRow.text, /Robin AI 2$/, `row says who, that it is an AI, and what is unread: ${dmRow.text}`);
-    assert.equal(dmRow.href, '/chat/your-ai/chat?from=chat');
+    assert.equal(dmRow.href, '/chat?page=your-ai');
     assert.equal(dmRow.line, 'none', 'a row, not a link');
     assert.ok(dmRow.first, 'above the other conversations');
     if (shots) {
@@ -1110,10 +1110,23 @@ try {
     await p.click(dmHeading);
     await p.waitForSelector('[data-your-ai-dm]', { visible: true });
     await p.click('[data-your-ai-dm]');
-    await p.waitForFunction(() => location.pathname === '/chat/your-ai/chat');
-    await p.waitForSelector('[data-your-ai-chat="ready"]');
-    await p.click('a[aria-label="Back to the chat"]');
-    await p.waitForFunction(() => location.pathname === '/chat');
+    // It opens where every conversation opens: same screen, the list still beside it, its row marked
+    await p.waitForSelector('[data-your-ai-chat="ready"]', { visible: true });
+    assert.equal(await p.evaluate(() => location.pathname + location.search), '/chat?page=your-ai');
+    assert.equal(await p.$eval('[data-your-ai-dm]', (el) => el.getAttribute('aria-current')), 'page');
+    assert.ok(await p.$eval('[data-dm-list] section button', (el) => el.checkVisibility()), 'the other conversations stay in the list');
+    assert.equal(await p.$('[data-your-ai-dm-unread]'), null, 'nothing unread on the open conversation');
+    assert.equal(await p.$eval('header h1', (el) => el.innerText.trim()), 'Robin');
+    if (shots) await p.screenshot({ path: `${shots}/9-dm-open-desktop.png` });
+    // An ordinary conversation takes its place, and back again
+    await p.click('[data-dm-list] section button');
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-chat]') && !document.querySelector('[data-your-ai-dm][aria-current]'));
+    await p.waitForSelector('#dm-body', { visible: true });
+    await p.click('[data-your-ai-dm]');
+    await p.waitForSelector('[data-your-ai-chat="ready"]', { visible: true });
+    assert.equal(await p.$('#dm-body'), null, 'one conversation at a time');
+    await p.goBack();
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-chat]'));
     await p.waitForSelector('[data-your-ai-dm]');
 
     // A connected AI can be renamed at any time, and the row follows
