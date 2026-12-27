@@ -77,7 +77,7 @@ beforeAll(async () => {
   });
   const res = await post("/api/ai/register", JSON.stringify({ redirect_uris: [redirect_uri] }));
   client_id = (await res.json()).client_id;
-  await settings({ name: "My AI" });
+  await settings({ name: "My Bot" });
 }, 30000);
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -211,7 +211,7 @@ it("restricts metadata, consent and settings", async () => {
   for (const id of ["https://grok.com.evil/c", "https://x.ai@localhost/c", "http://claude.ai/c"])
     expect(documentAllowed(id)).toBe(false);
   expect((await post("/api/ai/settings", '{"status":true}', "https://other.test")).status).toBe(404);
-  expect((await settings({ name: "My AI" })).status).toBe(200);
+  expect((await settings({ name: "My Bot" })).status).toBe(200);
   expect((await settings({ disabledRooms: ["admins"] })).status).toBe(403);
   expect((await settings({ consent: {} })).status).toBe(400);
   expect(client_id).toBeTruthy();
@@ -301,7 +301,7 @@ it("isolates developer identity, ceiling, tokens and names", async () => {
   expect(
     await scalar("send_chat_agent_message($1,'social','x',null,'{}',gen_random_uuid())->>'status'", id),
   ).toBe("agent_unavailable");
-  for (const name of ["My AI", "Second", "Third"])
+  for (const name of ["My Bot", "Second", "Third"])
     expect(await scalar("chat_agent_create($1,$2)->>'status'", alice, name)).toBe("created");
   expect(await scalar("jsonb_array_length(chat_agent_list($1)->'agents')", alice)).toBe(3);
 });
@@ -582,7 +582,7 @@ it("refuses reduced ShortScout and club sessions except for stopping access", as
       reduced();
       expect
         .soft(await (await consentPage()).text())
-        .toContain("Sign in with your Rob Booker email and password to connect your AI.");
+        .toContain("Sign in with your Rob Booker email and password to connect your bot.");
       reduced();
       expect.soft((await post("/api/ai/authorize", new URLSearchParams(approval()))).status).toBe(403);
       reduced();
@@ -615,7 +615,7 @@ it("requires a current chat profile and explains first use", async () => {
   signIn(id, false, { shortscoutMember: true });
   expect
     .soft(await (await consentPage()).text())
-    .toContain("Open the chat once first, then connect your AI.");
+    .toContain("Open the chat once first, then connect your bot.");
   expect(await scalar("chat_ai_allowed($1,false)", id)).toBe(false);
 });
 
@@ -758,13 +758,13 @@ it("renders the approval page with escaped text, no script, unchanged headers, r
     expect(html).toContain("Goes back to");
     expect(html).toContain("This app registered itself. Check its address carefully.");
     expect(html).toContain("Never private messages between members.");
-    // Every room the AI can read has a name the member sees here and on the Your AI page.
+    // Every room the AI can read has a name the member sees here and on the Your Bot page.
     const { rooms } = await (await settings({ status: true })).json();
     expect(rooms.length).toBeGreaterThan(5);
     expect(displayRooms(rooms)).toHaveLength(rooms.length);
     for (const { label } of displayRooms(rooms)) expect(html).toContain(label.replaceAll("'", "&#39;"));
   } finally {
-    await settings({ name: "My AI" });
+    await settings({ name: "My Bot" });
   }
 });
 
@@ -864,7 +864,7 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
       const rAdmin = await authorize(new Request(issuer + "/api/ai/authorize?" + q1));
       expect(rAdmin.status).toBe(403);
       const hAdmin = await rAdmin.text();
-      expect(hAdmin).toContain("An admin paused your AI. Please ask in the app.");
+      expect(hAdmin).toContain("An admin paused your bot. Please ask in the app.");
       expect(hAdmin).not.toContain("Resume it");
     } finally {
       await scalar("chat_agent_admin_pause($1,$2,false)", alice, id);
@@ -908,12 +908,12 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
     if (savedClient) admin.client.mockImplementation(savedClient);
   } finally {
     await settings({ disconnect: true });
-    await settings({ name: "My AI" });
+    await settings({ name: "My Bot" });
   }
 });
 
-const ownerPause = "You paused this AI in the Booker App. Resume it there.";
-const adminPause = "This AI is paused. Please ask in the app.";
+const ownerPause = "You paused this bot in the Booker App. Resume it there.";
+const adminPause = "This bot is paused. Please ask in the app.";
 const lapsedText = "Your access is not active right now. Please open the Booker App.";
 async function resting(token: string, text: string, name = "whoami", args = {}) {
   const res = await call(token, name, args);
@@ -1092,7 +1092,7 @@ scenario(
     admin.user.mockResolvedValueOnce({ ok: false, status: 401 });
     const page = await request();
     expect.soft(get).not.toHaveBeenCalled();
-    expect.soft(await page.text()).not.toContain("Your AI");
+    expect.soft(await page.text()).not.toContain("Your Bot");
     expect((await request()).status).toBe(200);
     const addr = chatSecretHash("local");
     await query(
@@ -1284,7 +1284,7 @@ scenario("signed-out approval preserves the request during the trial", async () 
   const html = await login.text();
   expect(html).toContain("Sign in to chat in a new tab, then come back here and reload this page.");
   expect(html).toContain('target="_blank"');
-  expect(html).not.toContain("Your AI");
+  expect(html).not.toContain("Your Bot");
 });
 
 // Private chat. All browser calls use the same fresh session adapter as settings.
@@ -1891,10 +1891,10 @@ scenario("B3 wake saving explains pause and missing connection", async () => {
   await freshBob();
   await allowWake();
   await bobSettings({ paused: true });
-  expect.soft((await (await bobSettings({ wake })).json()).error).toBe("Your AI is paused. Resume it first.");
+  expect.soft((await (await bobSettings({ wake })).json()).error).toBe("Your bot is paused. Resume it first.");
   await bobSettings({ paused: false });
   await bobSettings({ disconnect: true });
-  expect.soft((await (await bobSettings({ wake })).json()).error).toBe("Connect your AI first.");
+  expect.soft((await (await bobSettings({ wake })).json()).error).toBe("Connect your bot first.");
 });
 scenario("B3 wake removal survives reduced sign-in, pause and a lapse without tokens", async () => {
   await freshBob();
@@ -2151,7 +2151,7 @@ scenario("C positions start off, ask first, thread root and plain links", async 
   const t = await replyFixture();
   const root = await rootPost();
   expect((await read(t, "whoami")).replies).toBe("off");
-  expect(await refuseReply(t, root)).toContain("Your AI");
+  expect(await refuseReply(t, root)).toContain("Your Bot");
   await bobSettings({ name: "Robin" });
   expect((await (await mode("post")).json()).replies).toBe("ask");
   expect((await (await mode("post")).json()).replies).toBe("post");
@@ -2401,7 +2401,7 @@ scenario("C a refused Post speaks to the member, not to the AI", async () => {
   const refused = await draftAction(d.id);
   expect(refused.status).toBe(400);
   expect((await refused.json()).error).toBe(
-    "Your AI has answered here three times. Write in the thread yourself, then tap Post again.",
+    "Your bot has answered here three times. Write in the thread yourself, then tap Post again.",
   );
   expect((await list()).messages[0].draft.state).toBe("waiting");
   // Every sentence that is reworded still exists in the database, word for word.

@@ -265,11 +265,11 @@ function ChatHeader({
     window.dispatchEvent(new Event(CHAT_SHOW_DMS_EVENT));
   };
   const unreadDms = member && <UnreadDmsButton shape={phone ? "phone" : "header"} onShow={showDms} />;
-  // The private chat with the member's own AI is a conversation: its header reads like a DM's, and
-  // its info button goes to that AI's settings.
+  // The private chat with the member's own bot is a conversation: its header reads like a DM's, and
+  // its info button goes to that bot's settings.
   const aiPage = !inlineDm && openPageId === YOUR_AI_PAGE;
-  const infoLabel = aiPage ? "Your AI settings" : inlineDm ? "Conversation info" : "Room info";
-  const openInfoOrSettings = aiPage ? () => window.location.assign("/chat/your-ai") : openInfo;
+  const infoLabel = aiPage ? "Your Bot settings" : inlineDm ? "Conversation info" : "Room info";
+  const openInfoOrSettings = aiPage ? () => window.location.assign("/chat/your-bot") : openInfo;
   const menuSurface = headerMenuSurface({ inlineDm, openPageId, room, roomLabel });
   const menu = (
     <ChatHeaderMenu>

@@ -1,5 +1,5 @@
 "use client";
-// The member's private chat with their own AI, drawn as one more conversation: the direct messages'
+// The member's private chat with their own bot, drawn as one more conversation: the direct messages'
 // own rows and message box, inside the chat screen or a direct messages card.
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { handleChatKeyDown } from "@/lib/chatKeyboard";
@@ -42,12 +42,14 @@ import YourAiDraftCard from "./yourAi/YourAiDraftCard";
 import styles from "./DirectAiChat.module.css";
 
 const RETRY_COOLDOWN_MS = 5_000;
-const CHAT_FORBIDDEN = "Your AI is unavailable right now.";
+const CHAT_FORBIDDEN = "Your bot is unavailable right now.";
 
 type Props = {
   accountId: string;
   /** The signed-in member, for the name and picture on their own messages. */
   member: { id: string; display_name: string };
+  /** False while something covers it (a phone's list, another card): nothing is asked for or marked read. */
+  visible?: boolean;
 };
 
 function readStoredDraft(accountId: string): StoredDraft | null {
@@ -68,7 +70,7 @@ function writeStoredDraft(accountId: string, value: string) {
   }
 }
 
-export default function DirectAiChat({ accountId, member }: Props) {
+export default function DirectAiChat({ accountId, member, visible = true }: Props) {
   const timeZone = useChatTimeZone();
   const selfName = useChatSelfName(member.id) ?? member.display_name;
   const waitingAnswers = useDirectAi(accountId)?.unread ?? 0;
@@ -98,6 +100,8 @@ export default function DirectAiChat({ accountId, member }: Props) {
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
 
   const mountedRef = useRef(true);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const draftBusyRef = useRef(new Set<string>());
   const pollInFlightRef = useRef(false);
   const pollControllerRef = useRef<AbortController | null>(null);
@@ -115,20 +119,19 @@ export default function DirectAiChat({ accountId, member }: Props) {
   const lastReadSeqRef = useRef(0);
   const lastAnnouncedSeqRef = useRef<number | null>(null);
   const lastAnnouncedModeRef = useRef<ChatWaitingMode>("none");
-  const botNameRef = useRef("Your AI");
+  const botNameRef = useRef("Your Bot");
   const openRef = useRef(true);
   const knockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const retryCoolTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLFormElement>(null);
-  const listEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const confirmCancelRef = useRef<HTMLButtonElement>(null);
   const prevClearRef = useRef(false);
   const confirmHeadingId = useId();
 
-  botNameRef.current = status?.name?.trim() || "Your AI";
+  botNameRef.current = status?.name?.trim() || "Your Bot";
   draftRef.current = draft;
 
   // An unsent message survives signing in again: kept per account in this tab only.
@@ -154,11 +157,7 @@ export default function DirectAiChat({ accountId, member }: Props) {
     requestAnimationFrame(() => {
       if (!mountedRef.current) return;
       const box = scrollContainerRef.current;
-      if (box) {
-        box.scrollTop = box.scrollHeight;
-      } else {
-        listEndRef.current?.scrollIntoView({ block: "end" });
-      }
+      if (box) box.scrollTop = box.scrollHeight;
     });
   }, []);
 
@@ -178,6 +177,8 @@ export default function DirectAiChat({ accountId, member }: Props) {
 
   const markReadIfNeeded = useCallback(
     (list: YourAiChatMessage[], unread: number) => {
+      // Answers that came while the conversation was covered stay unread until it is seen.
+      if (!visibleRef.current) return;
       const maxSeq = list.reduce((max, m) => (m.seq > max ? m.seq : max), 0);
       if (maxSeq <= 0) {
         setDirectAiUnread(accountId, 0);
@@ -378,7 +379,7 @@ export default function DirectAiChat({ accountId, member }: Props) {
 
   const runPollOnce = useCallback(
     async (refreshOpenDrafts = false, retriedStale = false) => {
-      if (!mountedRef.current || pollInFlightRef.current || document.visibilityState !== "visible") return;
+      if (!mountedRef.current || pollInFlightRef.current || !visibleRef.current || document.visibilityState !== "visible") return;
       pollInFlightRef.current = true;
       const action = actionRef.current;
       const reqController = new AbortController();
@@ -441,13 +442,21 @@ export default function DirectAiChat({ accountId, member }: Props) {
     // Always a new timer: one set after a timeout waits 30 s, too long once a new message is sent.
     clearTimeout(pollTimerRef.current);
     pollTimerRef.current = undefined;
-    if (shouldPoll) scheduleNextPoll(runPollOnce);
-  }, [loaded, fatal, shouldPoll, timedOut, runPollOnce, scheduleNextPoll]);
+    if (shouldPoll && visible) scheduleNextPoll(runPollOnce);
+  }, [loaded, fatal, shouldPoll, visible, timedOut, runPollOnce, scheduleNextPoll]);
 
   // The list's own check found an answer while this conversation is on screen: show it.
   useEffect(() => {
-    if (loaded && !fatal && waitingAnswers > 0) void runPollOnce();
-  }, [loaded, fatal, waitingAnswers, runPollOnce]);
+    if (loaded && !fatal && visible && waitingAnswers > 0) void runPollOnce();
+  }, [loaded, fatal, visible, waitingAnswers, runPollOnce]);
+
+  // Back on screen (a phone's list, or another card, was over it): catch up at once.
+  const wasVisibleRef = useRef(visible);
+  useEffect(() => {
+    const returned = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (returned && loaded && !fatal) void runPollOnce(true, false);
+  }, [visible, loaded, fatal, runPollOnce]);
 
   // Visibility refresh + unmount cleanup only (never aborts pages on shouldPoll/timedOut state flips).
   useEffect(() => {
@@ -761,7 +770,7 @@ export default function DirectAiChat({ accountId, member }: Props) {
     }
   }
 
-  const botName = status?.name?.trim() || "Your AI";
+  const botName = status?.name?.trim() || "Your Bot";
   const waitMode = chatWaitingMode({
     open,
     waiting,
@@ -790,12 +799,12 @@ export default function DirectAiChat({ accountId, member }: Props) {
   const closedNote =
     closedOverride ||
     (status?.lapsed
-      ? "Your access is not active right now, so your AI can't read anything."
+      ? "Your access is not active right now, so your bot can't read anything."
       : status?.adminPaused
-        ? "An admin paused your AI. History stays readable here."
+        ? "An admin paused your bot. History stays readable here."
         : status?.paused
-          ? `${botName} is paused. Resume it in Your AI settings to send new messages.`
-          : "Connect your AI in Your AI settings to send new messages.");
+          ? `${botName} is paused. Resume it in Your Bot settings to send new messages.`
+          : "Connect your bot in Your Bot settings to send new messages.");
 
   // Where the other conversations have their + button.
   const menu = (
@@ -813,8 +822,8 @@ export default function DirectAiChat({ accountId, member }: Props) {
       </button>
       {menuOpen && (
         <div className={styles.menuPanel} role="menu">
-          <a href="/chat/your-ai" className={styles.menuItem} role="menuitem">
-            Your AI settings
+          <a href="/chat/your-bot" className={styles.menuItem} role="menuitem">
+            Your Bot settings
           </a>
           <button
             type="button"
@@ -857,7 +866,7 @@ export default function DirectAiChat({ accountId, member }: Props) {
                   ? "Sign in to chat"
                   : fatal.kind === "unavailable"
                     ? "Not found"
-                    : "Your AI chat"}
+                    : "Your Bot chat"}
               </h2>
               <p className={styles.text} role="alert">
                 {fatal.message}
@@ -887,13 +896,13 @@ export default function DirectAiChat({ accountId, member }: Props) {
                   >
                     Try again
                   </button>
-                  <a href="/chat/your-ai" className={styles.btn}>
-                    Back to Your AI
+                  <a href="/chat/your-bot" className={styles.btn}>
+                    Back to Your Bot
                   </a>
                 </div>
               ) : (
-                <a href="/chat/your-ai" className={styles.btn}>
-                  Back to Your AI
+                <a href="/chat/your-bot" className={styles.btn}>
+                  Back to Your Bot
                 </a>
               )}
             </div>
@@ -1059,7 +1068,7 @@ export default function DirectAiChat({ accountId, member }: Props) {
               <p className={styles.text}>
                 {botName} will see this the next time it checks the Booker App.
               </p>
-              <a href="/chat/your-ai?wake=1" className={styles.quietLink}>
+              <a href="/chat/your-bot?wake=1" className={styles.quietLink}>
                 Let the app wake {botName}
               </a>
             </div>
@@ -1097,7 +1106,7 @@ export default function DirectAiChat({ accountId, member }: Props) {
                 <strong>{botName} did not answer after ten minutes.</strong>
               </p>
               <p className={styles.muted}>
-                Your AI app may be busy or paused. You can try again here or check Your AI settings.
+                Your bot app may be busy or paused. You can try again here or check Your Bot settings.
               </p>
               <div className={styles.btnRow}>
                 <button
@@ -1108,8 +1117,8 @@ export default function DirectAiChat({ accountId, member }: Props) {
                 >
                   {retrying ? "Trying..." : "Try again"}
                 </button>
-                <a href="/chat/your-ai" className={styles.btn}>
-                  Check Your AI
+                <a href="/chat/your-bot" className={styles.btn}>
+                  Check Your Bot
                 </a>
               </div>
             </div>
@@ -1155,7 +1164,6 @@ export default function DirectAiChat({ accountId, member }: Props) {
             </div>
           )}
 
-          <div ref={listEndRef} />
         </div>
 
         {/* Composer or read-only bar */}

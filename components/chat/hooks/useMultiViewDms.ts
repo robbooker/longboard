@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DirectConversation } from "@/lib/chatDirectMessages";
+import { YOUR_AI_PAGE } from "@/lib/bringAi/yourAiState";
 import { dmOpensInCard } from "@/lib/chatQuad";
 import { CHAT_SHOW_DMS_HREF, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
 
@@ -9,7 +10,8 @@ import { CHAT_SHOW_DMS_HREF, publishUnreadDms, unreadDmsTotal } from "@/lib/chat
  *
  * - The Unread DMs button's number: the same total the single chat's sidebar shows, from the
  *   conversation list the view already keeps fresh for its pickers (no request of its own).
- * - Which conversation each Direct messages card has open (null: its list). Each card is on its
+ * - Which conversation each Direct messages card has open (null: its list; YOUR_AI_PAGE: the
+ *   chat with the member's own bot). Each card is on its
  *   own, so two cards can have two different conversations open. This is not saved: a card set to
  *   Direct messages opens on its list.
  * - What the button does here: a Direct messages card goes back to its list and comes forward;
@@ -44,7 +46,7 @@ export function useMultiViewDms({
   const openable = useMemo(() => conversations.filter(dmOpensInCard), [conversations]);
   // A conversation that can no longer be opened (blocked, declined, gone) puts its card back on the list.
   const open = useMemo(
-    () => cards.map((card, i) => (card && chosen[i] && openable.some((c) => c.id === chosen[i]) ? chosen[i] : null)),
+    () => cards.map((card, i) => (card && chosen[i] && (chosen[i] === YOUR_AI_PAGE || openable.some((c) => c.id === chosen[i])) ? chosen[i] : null)),
     [cards, chosen, openable],
   );
   // A card changed to something else forgets its conversation, so it starts on its list next time.

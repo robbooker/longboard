@@ -1,13 +1,13 @@
-// Your AI page (/chat/your-ai) and Profile settings row browser test against the shared fixture
+// Your Bot page (/chat/your-bot) and Profile settings row browser test against the shared fixture
 // (localhost:3767, database 127.0.0.1:54967). Synthetic accounts only.
 //
 // Modes:
-// - --mode=on  (with BRING_AI_AUDIENCE=members): Profile settings row opens /chat/your-ai,
+// - --mode=on  (with BRING_AI_AUDIENCE=members): Profile settings row opens /chat/your-bot,
 //   connect flow with a faked /api/ai/settings answer (1 -> 2a -> 2b -> 2c -> 7), Copy button,
 //   rapid room switches + failure rollback, Pause / Resume, adminPaused, Disconnect confirmation
 //   (Escape returns focus, Disconnect returns to 1), and 403 ineligible state (8).
-// - --mode=off (BRING_AI_AUDIENCE unset): /chat/your-ai is 404 not found, and Profile settings
-//   has no Your AI row.
+// - --mode=off (BRING_AI_AUDIENCE unset): /chat/your-bot is 404 not found, and Profile settings
+//   has no Your Bot row.
 //
 // CHAT_SHOT_DIR=<dir> in --mode=on also saves real screenshots into <dir>/.
 import assert from 'node:assert/strict';
@@ -57,9 +57,9 @@ const waitScreen = (p, name) =>
 try {
   console.log('Browser', await browser.version(), 'mode=' + mode);
 
-  // Signed out check: when off, /chat/your-ai is 404; when on, it redirects to /chat/login.
+  // Signed out check: when off, /chat/your-bot is 404; when on, it redirects to /chat/login.
   {
-    const r = await fetch(base + '/chat/your-ai', { redirect: 'manual' });
+    const r = await fetch(base + '/chat/your-bot', { redirect: 'manual' });
     if (mode === 'off') {
       assert.equal(r.status, 404, 'signed out when off is 404');
     } else {
@@ -72,22 +72,22 @@ try {
   await signIn(p, base, aliceEmail, { next: '/chat?room=social', composer: 'textarea[aria-label="Message Social"]' });
 
   if (mode === 'off') {
-    // Profile settings has NO Your AI row when feature is off.
+    // Profile settings has NO Your Bot row when feature is off.
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('chat-open-profile-settings')));
     await p.waitForSelector('dialog[open]');
     const hasRow = await p.$('[data-profile-your-ai]');
     assert.equal(hasRow, null, 'no Profile settings row when BRING_AI_AUDIENCE is off');
 
-    // /chat/your-ai returns 404 when feature is off.
-    const res = await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
-    assert.equal(res.status(), 404, '/chat/your-ai is 404 when off');
+    // /chat/your-bot returns 404 when feature is off.
+    const res = await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
+    assert.equal(res.status(), 404, '/chat/your-bot is 404 when off');
     console.log('PASS chat-your-ai:off');
   } else {
-    // 1. Profile settings shows "Your AI" row and opens /chat/your-ai.
+    // 1. Profile settings shows "Your Bot" row and opens /chat/your-bot.
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('chat-open-profile-settings')));
     await p.waitForSelector('[data-profile-your-ai]', { visible: true });
     const rowHref = await p.$eval('[data-profile-your-ai]', (el) => el.getAttribute('href'));
-    assert.equal(rowHref, '/chat/your-ai');
+    assert.equal(rowHref, '/chat/your-bot');
     if (shots) {
       await pause(150);
       await p.screenshot({ path: `${shots}/11-profile-settings-row.png` });
@@ -225,13 +225,13 @@ try {
       });
     });
 
-    await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
+    await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
     await waitScreen(p, 'intro');
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on 1');
     if (shots) await p.screenshot({ path: `${shots}/1-intro-phone.png` });
 
     // 1 -> 2a
-    await clickButton(p, 'Connect your AI');
+    await clickButton(p, 'Connect your bot');
     await waitScreen(p, 'name');
     const addr = await p.$eval('[data-your-ai-address]', (el) => el.textContent.trim());
     assert.equal(addr, 'https://chat.robbooker.com/api/ai/mcp');
@@ -350,7 +350,7 @@ try {
       btn.click();
     });
     await waitScreen(p, 'intro');
-    await clickButton(p, 'Connect your AI');
+    await clickButton(p, 'Connect your bot');
     await waitScreen(p, 'name');
     assert.equal(await p.$eval('input[type="text"]', (el) => el.value), 'Robin', 'the earlier name is filled in');
     assert.equal(state.paused, true, 'still paused after the disconnect');
@@ -406,12 +406,12 @@ try {
     if (shots) await p.screenshot({ path: `${shots}/7-signed-out-phone.png` });
     return401 = false;
 
-    // adminPaused state: shows "An admin paused your AI." and no Resume button
+    // adminPaused state: shows "An admin paused your bot." and no Resume button
     state = { ...state, name: 'Robin', connected: true, paused: false, adminPaused: true, lapsed: false };
     await p.reload({ waitUntil: 'domcontentloaded' });
     await waitScreen(p, 'settings');
     const adminText = await p.evaluate(() => document.body.innerText);
-    assert.ok(adminText.includes('An admin paused your AI.'), 'adminPaused message shown');
+    assert.ok(adminText.includes('An admin paused your bot.'), 'adminPaused message shown');
     const hasResume = await p.evaluate(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Resume'));
     assert.equal(hasResume, false, 'no Resume button when adminPaused');
 
@@ -421,7 +421,7 @@ try {
     await waitScreen(p, 'settings');
     const lapsedText = await p.evaluate(() => document.body.innerText);
     assert.ok(lapsedText.includes('Grok Bot'), 'lapsed shows connectedApp');
-    assert.ok(lapsedText.includes("Your access is not active right now, so your AI can't read anything."), 'lapsed message shown');
+    assert.ok(lapsedText.includes("Your access is not active right now, so your bot can't read anything."), 'lapsed message shown');
     assert.ok(lapsedText.includes('Remove the saved wake-up address, if there is one.'), 'Review E Point 8: lapsed offers wake-up removal');
     const lapsedButtons = await p.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.checkVisibility()).map((b) => b.textContent.trim()));
     assert.deepEqual(lapsedButtons, ['Remove wake-up address', 'Disconnect'], 'lapsed shows Remove wake-up address and Disconnect');
@@ -433,7 +433,7 @@ try {
     state = { ...state, lapsed: false };
 
     // Screen 8: 403 ineligible sentence shown verbatim
-    return403 = { error: 'Open the chat once first, then connect your AI.', reason: 'open_chat' };
+    return403 = { error: 'Open the chat once first, then connect your bot.', reason: 'open_chat' };
     await p.reload({ waitUntil: 'domcontentloaded' });
     await waitScreen(p, 'ineligible');
     const stepText = await p.evaluate(() => document.body.innerText);

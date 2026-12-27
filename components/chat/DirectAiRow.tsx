@@ -61,7 +61,7 @@ async function check(accountId: string) {
   if (res.kind === "error") return;
   const next =
     res.kind === "ok" && res.data.connected
-      ? { name: res.data.name?.trim() || "Your AI", unread: Math.max(0, Number(res.data.unread) || 0) }
+      ? { name: res.data.name?.trim() || "Your Bot", unread: Math.max(0, Number(res.data.unread) || 0) }
       : null;
   none = !next;
   if (next) storeUnread(accountId, next.unread);
@@ -102,7 +102,7 @@ type RowProps = {
   onOpen?: () => void;
 };
 
-/** The member's own AI as the first row of their direct messages. Nothing until one is connected. */
+/** The member's own bot as the first row of their direct messages. Nothing until one is connected. */
 export default function DirectAiRow({ accountId, active = false, onOpen }: RowProps) {
   const current = useDirectAi(accountId);
   if (!current) return null;
@@ -136,7 +136,7 @@ export default function DirectAiRow({ accountId, active = false, onOpen }: RowPr
           </span>
         )}
       </span>
-      <span className={inbox.preview}>Private chat with your AI</span>
+      <span className={inbox.preview}>Private chat with your bot</span>
     </a>
   );
 }

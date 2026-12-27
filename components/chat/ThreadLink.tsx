@@ -65,7 +65,7 @@ const ThreadLink = memo(function ThreadLink({
         {label}
       </span>
       {thread?.people.some((person) => person.kind === "personal") && (
-        <span className={styles.aiMark} data-thread-ai="" aria-label="Includes AI reply">
+        <span className={styles.aiMark} data-thread-ai="" aria-label="Includes a bot reply">
           AI
         </span>
       )}

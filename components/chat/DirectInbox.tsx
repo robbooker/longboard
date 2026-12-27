@@ -237,9 +237,9 @@ export default function DirectInbox({
   yourAiOpen = false,
   onOpenYourAi,
 }: {
-  /** The signed-in account when it may use Your AI: its AI is the first row of the list. */
+  /** The signed-in account when it may use Your Bot: its AI is the first row of the list. */
   yourAiAccount?: string | null;
-  /** The private chat with that AI is on screen. */
+  /** The private chat with that bot is on screen. */
   yourAiOpen?: boolean;
   onOpenYourAi?: () => void;
   /** D-324: the list's "Direct messages" heading folds the list (the chat's left column only). */
@@ -451,7 +451,7 @@ export default function DirectInbox({
   const aiRow = useDirectAi(yourAiAccount);
   const aiUnread = yourAiOpen ? 0 : (aiRow?.unread ?? 0);
   // #453: the header's Unread DMs button shows this same total (the sidebar's inbox only). The answers of
-  // the member's own AI count on the heading alone: that button opens members' conversations.
+  // the member's own bot count on the heading alone: that button opens members' conversations.
   useEffect(() => {
     if (!foldable) return;
     publishUnreadDms(badge);

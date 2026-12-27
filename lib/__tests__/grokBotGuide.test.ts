@@ -64,7 +64,7 @@ describe("GrokBotGuide", () => {
   it("renders the member guide without hex colours, em dashes, or Rob/Astra notes", () => {
     const html = renderToStaticMarkup(createElement(GrokBotGuide));
     expect(html).toContain("Set up your Grok Bot");
-    expect(html).toContain('href="/chat/your-ai"');
+    expect(html).toContain('href="/chat/your-bot"');
     expect(html).toContain("https://chat.robbooker.com/api/ai/mcp");
     expect(html).toContain("Paste the URL and the key. Skip the header if it shows one.");
     expect(html).not.toContain("—");

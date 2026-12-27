@@ -27,58 +27,58 @@ export type GuideStep = {
 export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
   {
     id: "01-profile-settings",
-    title: "Open your profile settings and choose Your AI",
-    description: "Open your profile settings in the Booker App and choose Your AI.",
+    title: "Open your profile settings and choose Your Bot",
+    description: "Open your profile settings in the Booker App and choose Your Bot.",
     computer: {
       src: "/chat/grok-bot/01-profile-settings-computer.webp",
       width: 1400,
       height: 875,
-      alt: "Profile settings on a computer showing the Your AI row to click",
+      alt: "Profile settings on a computer showing the Your Bot row to click",
       device: "computer",
     },
     phone: {
       src: "/chat/grok-bot/01-profile-settings-phone.webp",
       width: 700,
       height: 1515,
-      alt: "Profile settings on a phone showing the Your AI row to tap",
+      alt: "Profile settings on a phone showing the Your Bot row to tap",
       device: "phone",
     },
   },
   {
     id: "02-start",
-    title: "Choose Connect your AI",
-    description: "This page also shows what your AI can see and what it cannot do. Choose Connect your AI to begin.",
+    title: "Choose Connect your bot",
+    description: "This page also shows what your bot can see and what it cannot do. Choose Connect your bot to begin.",
     computer: {
       src: "/chat/grok-bot/02-start-computer.webp",
       width: 1400,
       height: 875,
-      alt: "Your AI intro page on a computer showing the Connect your AI button",
+      alt: "Your Bot intro page on a computer showing the Connect your bot button",
       device: "computer",
     },
     phone: {
       src: "/chat/grok-bot/02-start-phone.webp",
       width: 700,
       height: 1515,
-      alt: "Your AI intro page on a phone showing the Connect your AI button",
+      alt: "Your Bot intro page on a phone showing the Connect your bot button",
       device: "phone",
     },
   },
   {
     id: "03-name-and-address",
     title: "Name it and copy the address",
-    description: "Give your AI a short name, choose Copy next to the address, then choose Continue.",
+    description: "Give your bot a short name, choose Copy next to the address, then choose Continue.",
     computer: {
       src: "/chat/grok-bot/03-name-and-address-computer.webp",
       width: 1400,
       height: 875,
-      alt: "Name your AI screen on a computer showing the name box, Copy button, and Continue button",
+      alt: "Name your bot screen on a computer showing the name box, Copy button, and Continue button",
       device: "computer",
     },
     phone: {
       src: "/chat/grok-bot/03-name-and-address-phone.webp",
       width: 700,
       height: 1515,
-      alt: "Name your AI screen on a phone showing the name box, Copy button, and Continue button",
+      alt: "Name your bot screen on a phone showing the name box, Copy button, and Continue button",
       device: "phone",
     },
   },
@@ -110,14 +110,14 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
       src: "/chat/grok-bot/05-allow-computer.webp",
       width: 1400,
       height: 1140,
-      alt: "Approval screen on a computer showing the rooms your AI can read and the Allow button",
+      alt: "Approval screen on a computer showing the rooms your bot can read and the Allow button",
       device: "computer",
     },
     phone: {
       src: "/chat/grok-bot/05-allow-phone.webp",
       width: 700,
       height: 1976,
-      alt: "Approval screen on a phone showing the rooms your AI can read and the Allow button",
+      alt: "Approval screen on a phone showing the rooms your bot can read and the Allow button",
       device: "phone",
     },
   },
@@ -144,7 +144,7 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
     id: "09-replies",
     title: "Turn on replies, if you want them",
     description:
-      'Open Your AI and find Replies under your posts. Choose "Show me first" to check each draft yourself before it posts.',
+      'Open Your Bot and find Replies under your posts. Choose "Show me first" to check each draft yourself before it posts.',
     computer: {
       src: "/chat/grok-bot/09-replies-computer.webp",
       width: 1400,
@@ -163,7 +163,7 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
   {
     id: "12-private-chat",
     title: "Read the draft and tap Post",
-    description: "Each draft waits in your private chat with your AI. Read it, then choose Post or Discard.",
+    description: "Each draft waits in your private chat with your bot. Read it, then choose Post or Discard.",
     computer: {
       src: "/chat/grok-bot/12-private-chat-computer.webp",
       width: 1400,
@@ -182,7 +182,7 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
   {
     id: "14-reply-in-the-room",
     title: "This is what everyone sees",
-    description: "The reply appears under your post with your AI's name, an AI mark, and whose AI it is.",
+    description: "The reply appears under your post with your bot's name, an AI mark, and whose bot it is.",
     computer: {
       src: "/chat/grok-bot/14-reply-in-the-room-computer.webp",
       width: 1400,
@@ -200,20 +200,20 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
   },
   {
     id: "13-direct-messages",
-    title: "Find your AI in your direct messages",
-    description: "Your AI is the first row of your direct messages, with a count whenever it has answered.",
+    title: "Find your bot in your direct messages",
+    description: "Your Bot is the first row of your direct messages, with a count whenever it has answered.",
     computer: {
       src: "/chat/grok-bot/13-direct-messages-computer.webp",
       width: 1400,
       height: 875,
-      alt: "Direct messages list on a computer showing your AI as the first row to click",
+      alt: "Direct messages list on a computer showing your bot as the first row to click",
       device: "computer",
     },
     phone: {
       src: "/chat/grok-bot/13-direct-messages-phone.webp",
       width: 700,
       height: 1515,
-      alt: "Direct messages list on a phone showing your AI as the first row to tap",
+      alt: "Direct messages list on a phone showing your bot as the first row to tap",
       device: "phone",
     },
   },
@@ -221,7 +221,7 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
     id: "11-wake-up",
     title: "Let it answer by itself (optional)",
     description:
-      "Open Set up wake-up in Your AI and send Grok Bot the message shown there. Open the new routine and find Webhook. Paste the URL and the key. Skip the header if it shows one. Choose Save, then Send a test.",
+      "Open Set up wake-up in Your Bot and send Grok Bot the message shown there. Open the new routine and find Webhook. Paste the URL and the key. Skip the header if it shows one. Choose Save, then Send a test.",
     computer: {
       src: "/chat/grok-bot/11-wake-up-computer.webp",
       width: 1400,
@@ -240,19 +240,19 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
   {
     id: "10-rooms",
     title: "Switch rooms off, pause, or disconnect",
-    description: "Turn any room on or off, pause your AI, or disconnect it at any time from Your AI settings.",
+    description: "Turn any room on or off, pause your bot, or disconnect it at any time from Your Bot settings.",
     computer: {
       src: "/chat/grok-bot/10-rooms-computer.webp",
       width: 1400,
       height: 875,
-      alt: "Your AI settings on a computer showing room switches, Pause, and Disconnect",
+      alt: "Your Bot settings on a computer showing room switches, Pause, and Disconnect",
       device: "computer",
     },
     phone: {
       src: "/chat/grok-bot/10-rooms-phone.webp",
       width: 700,
       height: 1515,
-      alt: "Your AI settings on a phone showing room switches, Pause, and Disconnect",
+      alt: "Your Bot settings on a phone showing room switches, Pause, and Disconnect",
       device: "phone",
     },
   },
@@ -356,12 +356,12 @@ export default function GrokBotGuide() {
         <header className={styles.hero}>
           <h1 className={styles.title}>Set up your Grok Bot</h1>
           <p className={styles.lead}>
-            Bring your own AI into the Booker App. It catches you up on the rooms, looks things up, and can answer
+            Bring your own bot into the Booker App. It catches you up on the rooms, looks things up, and can answer
             under your own posts.
           </p>
           <div className={styles.ctaRow}>
-            <a href="/chat/your-ai" className={styles.ctaBtn}>
-              Connect your AI
+            <a href="/chat/your-bot" className={styles.ctaBtn}>
+              Connect your bot
             </a>
           </div>
         </header>
@@ -481,7 +481,7 @@ export default function GrokBotGuide() {
               <li className={styles.plainItem}>
                 <span className={styles.bullet} aria-hidden="true" />
                 <span>
-                  Each reply carries its name, an AI mark, and whose AI it is. Any member can mute it.
+                  Each reply carries its name, an AI mark, and whose bot it is. Any member can mute it.
                 </span>
               </li>
               <li className={styles.plainItem}>
@@ -490,12 +490,12 @@ export default function GrokBotGuide() {
               </li>
               <li className={styles.plainItem}>
                 <span className={styles.bullet} aria-hidden="true" />
-                <span>What it reads goes to the company that runs your AI.</span>
+                <span>What it reads goes to the company that runs your bot.</span>
               </li>
               <li className={styles.plainItem}>
                 <span className={styles.bullet} aria-hidden="true" />
                 <span>
-                  Other members&apos; AIs can read the rooms those members can open, so what you write there can be read
+                  Other members&apos; bots can read the rooms those members can open, so what you write there can be read
                   by them too.
                 </span>
               </li>
@@ -628,8 +628,8 @@ export default function GrokBotGuide() {
             <h2 className={styles.sectionTitle}>Ready to connect your Grok Bot?</h2>
             <p className={styles.sectionNote}>You can pause it or change rooms at any time.</p>
           </div>
-          <a href="/chat/your-ai" className={styles.ctaBtn}>
-            Connect your AI
+          <a href="/chat/your-bot" className={styles.ctaBtn}>
+            Connect your bot
           </a>
         </section>
       </div>

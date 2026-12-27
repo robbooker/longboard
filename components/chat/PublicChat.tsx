@@ -213,7 +213,7 @@ const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { s
 const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: false });
 // Booker Stock Club apps: Free Willy, The $5,000 Project, Big Trades.
 const ClubAppPage = dynamic(() => import("./clubApps/ClubAppPage"), { ssr: false });
-// The private chat with the member's own AI, downloaded the first time it is opened.
+// The private chat with the member's own bot, downloaded the first time it is opened.
 const DirectAiChat = dynamic(() => import("./DirectAiChat"), { ssr: false });
 const GrokBotGuide = dynamic(() => import("./yourAi/GrokBotGuide"), { ssr: false });
 const ChatSuggestImprovement = dynamic(() => import("./ChatSuggestImprovement"), { ssr: false });
@@ -3047,7 +3047,11 @@ function PublicChatContent({
   };
 
   const yourAiShown = pageShown && chatPage?.id === YOUR_AI_PAGE;
-  const yourAiName = useDirectAi(yourAiShown ? accountId : null)?.name ?? "Your AI";
+  // Opened from the conversation list, it takes the place of an open search.
+  useEffect(() => {
+    if (yourAiShown) setSearchOpen(false);
+  }, [yourAiShown]);
+  const yourAiName = useDirectAi(yourAiShown ? accountId : null)?.name ?? "Your Bot";
   const pageTitle = yourAiShown ? yourAiName : pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GROK_BOT_GUIDE_PAGE ? "Grok Bot guide" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
   // of its own, so several chats can be popped out at once.
@@ -3475,7 +3479,7 @@ function PublicChatContent({
               ) : chatPage!.id === CROSSWORD_PAGE ? (
                 <PanelErrorBoundary key="crossword" name="Crossword page"><CrosswordApp /></PanelErrorBoundary>
               ) : chatPage!.id === YOUR_AI_PAGE ? (
-                accountId && member && <PanelErrorBoundary key="your-ai" name="Your AI chat"><DirectAiChat key={accountId} accountId={accountId} member={member} /></PanelErrorBoundary>
+                accountId && member && <PanelErrorBoundary key="your-ai" name="Your Bot chat"><DirectAiChat key={accountId} accountId={accountId} member={member} visible={!(phone && mobileNavOpen)} /></PanelErrorBoundary>
               ) : chatPage!.id === GROK_BOT_GUIDE_PAGE ? (
                 <PanelErrorBoundary key="grok-bot" name="Grok Bot guide"><GrokBotGuide /></PanelErrorBoundary>
               ) : isClubAppId(chatPage!.id) ? (
@@ -4100,6 +4104,8 @@ export default function PublicChat(props: PublicChatProps) {
   roomSelectionNow.current = roomSelection;
   const chatPageNow = useRef(chatPage);
   chatPageNow.current = chatPage;
+  const roomNow = useRef(room);
+  roomNow.current = room;
   const chatPagesNow = useRef(chatPages);
   chatPagesNow.current = chatPages;
   const canManagePagesNow = useRef(canManagePages);
@@ -4193,8 +4199,8 @@ export default function PublicChat(props: PublicChatProps) {
       showChatPage(SUPERSTAR_PAGE);
       return;
     }
-    // The private chat with the member's own AI, and the guide to connecting one: only for an
-    // account that may use Your AI.
+    // The private chat with the member's own bot, and the guide to connecting one: only for an
+    // account that may use Your Bot.
     if ((wanted === YOUR_AI_PAGE || wanted === GROK_BOT_GUIDE_PAGE) && yourAiAllowed) {
       pageLink.current = null;
       showChatPage(wanted);
@@ -4436,7 +4442,16 @@ export default function PublicChat(props: PublicChatProps) {
   );
   const onDmViewChange = useCallback((name: string | null) => {
     setDmView(name);
-    if (name) setMobileNavOpen(false);
+    if (!name) return;
+    setMobileNavOpen(false);
+    // A conversation opened over the chat with the member's own bot takes its place in the address too.
+    if (chatPageNow.current?.id !== YOUR_AI_PAGE || chatPageNow.current.at !== roomSelectionNow.current) return;
+    setChatPage(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("page") !== YOUR_AI_PAGE) return;
+    url.searchParams.delete("page");
+    url.searchParams.set("room", roomNow.current);
+    window.history.replaceState(window.history.state, "", url);
   }, []);
   const onTargetClosed = useCallback(() => setDmTarget(null), []);
   const onDmInboxError = useCallback(() => {

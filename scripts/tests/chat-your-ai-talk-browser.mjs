@@ -1,4 +1,4 @@
-// Private chat with Your AI (/chat?page=your-ai) and wake-up setup browser test against the shared fixture
+// Private chat with Your Bot (/chat?page=your-bot) and wake-up setup browser test against the shared fixture
 // (localhost:3768, database 127.0.0.1:54968). Synthetic accounts only.
 //
 // Modes:
@@ -85,7 +85,7 @@ try {
     const res = await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
     assert.equal(res.status(), 404, '/chat/your-ai/chat is 404 when off');
     await p.goto(base + '/chat?page=grok-bot', { waitUntil: 'domcontentloaded' });
-    await p.waitForSelector('textarea[aria-label="Message Social"]');
+    await p.waitForSelector('textarea[aria-label^="Message "]');
     await pause(500);
     assert.equal(await p.$('[data-grok-bot-guide]'), null, 'the guide does not open when Your AI is off');
     console.log('PASS chat-your-ai-talk:off');
@@ -268,7 +268,7 @@ try {
     await setTheme(p, 'light');
 
     // 1. Settings page shows unread badge (2) and wake-up step (4a)
-    await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
+    await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-your-ai-unread]');
     assert.equal(await p.$eval('[data-your-ai-unread]', (el) => el.textContent.trim()), '2');
 
@@ -276,7 +276,7 @@ try {
     await clickButton(p, 'Set up wake-up');
     await p.waitForSelector('[data-your-ai-wake]');
     assert.equal(await p.evaluate(() => document.activeElement?.tagName), 'H1', 'Review E Point 9: Set up moves focus to heading');
-    await clickButton(p, 'Back to Your AI');
+    await clickButton(p, 'Back to Your Bot');
     await p.waitForFunction(() => !document.querySelector('[data-your-ai-wake]'));
     assert.equal(
       await p.evaluate(() => document.activeElement?.textContent?.trim()),
@@ -307,9 +307,9 @@ try {
     await p.waitForFunction(() =>
       document.body.innerText.includes('The test did not reach Robin. Check the address and the key, then try again.'),
     );
-    assert.equal(new URL(p.url()).pathname, '/chat/your-ai', 'Review E Point 1: stayed on settings page on failed wake test');
+    assert.equal(new URL(p.url()).pathname, '/chat/your-bot', 'Review E Point 1: stayed on settings page on failed wake test');
     assert.ok(
-      (await p.evaluate(() => document.body.innerText)).includes('(last test did not reach your AI)'),
+      (await p.evaluate(() => document.body.innerText)).includes('(last test did not reach your bot)'),
       'the line about the address says the same as the error',
     );
     settingsState = { ...settingsState, wake: { ...settingsState.wake, ok: null } };
@@ -330,7 +330,7 @@ try {
     settingsState = { ...settingsState, wake: null };
     await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-chat-suggestions]');
-    assert.equal(await p.evaluate(() => location.pathname + location.search), '/chat?page=your-ai');
+    assert.equal(await p.evaluate(() => location.pathname + location.search), '/chat?page=your-bot');
     const top = await p.$eval('header[data-phone="true"]', (el) => ({ name: el.querySelector('h1').innerText.trim(), under: el.querySelector('small')?.innerText.trim(), face: !!el.querySelector('[data-ai-face]') }));
     assert.deepEqual(top, { name: 'Robin', under: 'Private to you', face: true }, 'the header says who this is');
     const sugText = await p.$eval('[data-chat-suggestions]', (el) => el.innerText);
@@ -492,10 +492,10 @@ try {
     chatWaiting = true;
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-chat-waiting]');
-    nextList403 = 'Your AI is paused. Resume it first.';
+    nextList403 = 'Your bot is paused. Resume it first.';
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await p.waitForSelector('[data-chat-closed]');
-    assert.ok((await p.$eval('[data-chat-closed]', (el) => el.innerText)).includes('Your AI is paused. Resume it first.'), 'Point 3: 403 sentence shown in closed bar');
+    assert.ok((await p.$eval('[data-chat-closed]', (el) => el.innerText)).includes('Your bot is paused. Resume it first.'), 'Point 3: 403 sentence shown in closed bar');
     assert.ok((await p.$$('[data-chat-msg]')).length >= 2, 'Point 3: history preserved on 403');
 
     // 7. Timeout state (5e)
@@ -739,6 +739,35 @@ try {
     await clickButton(p, 'Clear');
     await p.waitForSelector('[data-chat-suggestions]');
 
+    // Back on a phone's list, an answer that arrives stays unread until the conversation is opened again
+    await p.setViewport(phone);
+    await p.type('[data-your-ai-chat] textarea', 'Anything on TSLA?');
+    await clickButton(p, 'Send');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-chat] textarea')?.value === '');
+    await p.click('button[aria-label="Back to all chats"]');
+    // The list slides over the conversation, which stays underneath: look at what is on top.
+    const onTop = (selector) =>
+      p.waitForFunction((s) => document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2)?.closest(s), {}, selector);
+    await onTop('#chat-room-navigation');
+    seqCounter += 1;
+    chatMessages.push({
+      id: `00000000-0000-4000-8000-${String(seqCounter).padStart(12, '0')}`,
+      seq: seqCounter,
+      author: 'ai',
+      text: 'TSLA came up twice in Social.',
+      replyTo: null,
+      createdAt: new Date().toISOString(),
+    });
+    chatWaiting = false;
+    settingsState = { ...settingsState, unread: 1 };
+    await pause(6000);
+    assert.ok(!readCalls.includes(seqCounter), 'an answer nobody saw is not marked read');
+    await p.$eval('[data-your-ai-dm]', (el) => el.click());
+    await onTop('[data-your-ai-chat]');
+    await p.waitForFunction(() => [...document.querySelectorAll('[data-chat-msg="ai"]')].some((el) => el.textContent.includes('TSLA came up twice')));
+    for (let i = 0; i < 50 && !readCalls.includes(seqCounter); i += 1) await pause(100);
+    assert.ok(readCalls.includes(seqCounter), 'read once it is on screen');
+
     // 10. The guide to connecting a Grok Bot is a page of the chat
     const guideFits = () =>
       p.evaluate(() => {
@@ -754,7 +783,9 @@ try {
       assert.ok(await guideFits(), `the guide does not scroll sideways: ${name}`);
       if (shots) await p.screenshot({ path: `${shots}/6-guide-${name}.png` });
       if (name !== 'narrow') {
-        await p.$$eval('[data-grok-bot-guide] li img', (els) => els[6].scrollIntoView({ block: 'center' }));
+        await p.$eval('[data-grok-bot-guide]', (page) => {
+          page.scrollTop += page.querySelectorAll('li img')[6].getBoundingClientRect().top - 120;
+        });
         await p.waitForFunction(() => [...document.querySelectorAll('[data-grok-bot-guide] li img')].slice(6, 8).every((i) => i.complete && i.naturalWidth > 0));
         await pause(200);
         if (shots) await p.screenshot({ path: `${shots}/6-guide-${name}-step.png` });

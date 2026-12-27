@@ -1,4 +1,4 @@
-/* /chat/your-ai — uses only the Booker App's --chat-* theme variables so all chat themes and text sizes work. */
+/* /chat/your-bot — uses only the Booker App's --chat-* theme variables so all chat themes and text sizes work. */
 .page {
   min-height: 100dvh;
   padding: 0;

@@ -556,7 +556,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       setStatus(result.data);
       setWakeAddress("");
       setWakeKey("");
-      setWakeSavedNote("Saved. Send a test to confirm it reaches your AI.");
+      setWakeSavedNote("Saved. Send a test to confirm it reaches your bot.");
     } else if (result.kind === "unauthorized") {
       setSignedOutMessage(result.message);
       setScreen("signed_out");
@@ -620,7 +620,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     setConfirmDisconnect(false);
   }
 
-  const botName = status?.name?.trim() || draftName.trim() || "Your AI";
+  const botName = status?.name?.trim() || draftName.trim() || "Your Bot";
   const formattedConnectedApp = formatConnectedApp(status?.connectedApp);
   const isLapsed = status?.lapsed === true;
   const limitedSignIn = status ? isLimitedSignIn(status) : false;
@@ -631,8 +631,8 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const headingText = wakeOpen
     ? "Wake-up address"
     : screen === "name" || screen === "waiting"
-      ? "Connect your AI"
-      : "Your AI";
+      ? "Connect your bot"
+      : "Your Bot";
 
   return (
     <main
@@ -668,7 +668,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   </button>
                 </>
               ) : (
-                <p className={styles.muted}>Loading your AI settings...</p>
+                <p className={styles.muted}>Loading your bot settings...</p>
               )}
             </div>
           )}
@@ -700,7 +700,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           {screen === "ineligible" && (
             <div className={styles.card}>
               {/* step: a member who may have this and only has to sign in fully or open the chat once. */}
-              <h2>{ineligible.step ? "One more step" : "Your AI is part of Inner Circle"}</h2>
+              <h2>{ineligible.step ? "One more step" : "Your Bot is part of Inner Circle"}</h2>
               <p className={styles.text}>{ineligible.message}</p>
             </div>
           )}
@@ -709,7 +709,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           {screen === "intro" && (
             <>
               <div className={styles.card}>
-                <h2>Bring your own AI into the Booker App</h2>
+                <h2>Bring your own bot into the Booker App</h2>
                 <ul className={styles.list}>
                   <li>
                     <span className={styles.bullet} aria-hidden="true" />
@@ -733,7 +733,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <div className={`${styles.card} ${styles.cardRaised}`}>
                 <h3>What it can see</h3>
                 <p className={styles.text}>Only the rooms you can open. Never private messages between members.</p>
-                <p className={styles.text}>What it reads goes to the company that runs your AI.</p>
+                <p className={styles.text}>What it reads goes to the company that runs your bot.</p>
               </div>
 
               <div className={`${styles.card} ${styles.cardRaised}`}>
@@ -757,7 +757,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   setScreen("name");
                 }}
               >
-                Connect your AI
+                Connect your bot
               </button>
               <a href={GROK_BOT_GUIDE_HREF} className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`} data-grok-bot-guide-link="">
                 See how to set up Grok Bot
@@ -770,7 +770,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
             <form onSubmit={handleSaveName} style={{ display: "contents" }}>
               <div className={styles.card}>
                 <div className={styles.field}>
-                  <label htmlFor={nameInputId}>Name your AI</label>
+                  <label htmlFor={nameInputId}>Name your bot</label>
                   <input
                     id={nameInputId}
                     className={styles.input}
@@ -790,9 +790,9 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               </div>
 
               <div className={styles.card}>
-                <h3>Add the Booker App in your AI</h3>
+                <h3>Add the Booker App in your bot</h3>
                 <p className={styles.text}>
-                  Copy this address and paste it into your AI app, such as Grok Bot. Then sign in to the Booker App to allow it.
+                  Copy this address and paste it into your bot app, such as Grok Bot. Then sign in to the Booker App to allow it.
                 </p>
                 <div className={styles.copyRow}>
                   <div ref={addressRef} className={styles.addressBox} data-your-ai-address>
@@ -838,7 +838,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   <span>Waiting for you to sign in</span>
                 </div>
                 <p className={styles.text}>
-                  In your AI app, add the Booker App using the address below, then sign in and choose Allow for {botName}.
+                  In your bot app, add the Booker App using the address below, then sign in and choose Allow for {botName}.
                 </p>
                 <p className={styles.muted}>
                   This screen updates on its own once you allow it. You can leave and come back anytime.
@@ -900,7 +900,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   </div>
                 </div>
                 <p className={styles.text}>
-                  Catching up on your rooms and looking up what the rooms said about a stock already work inside your AI app.
+                  Catching up on your rooms and looking up what the rooms said about a stock already work inside your bot app.
                 </p>
               </div>
 
@@ -961,12 +961,12 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </div>
                 {isLapsed && (
                   <p className={styles.text} role="status">
-                    Your access is not active right now, so your AI can&apos;t read anything.
+                    Your access is not active right now, so your bot can&apos;t read anything.
                   </p>
                 )}
                 {!isLapsed && status.adminPaused && (
                   <p className={styles.text} role="status">
-                    An admin paused your AI.
+                    An admin paused your bot.
                   </p>
                 )}
                 {!isLapsed && !status.adminPaused && status.paused && (
@@ -982,7 +982,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   <div className={styles.card}>
                     <h3>Let the Booker App wake {botName}</h3>
                     <p className={styles.muted}>
-                      Catching up inside your AI app already works. With a wake-up address, {botName} also answers here when you write.
+                      Catching up inside your bot app already works. With a wake-up address, {botName} also answers here when you write.
                     </p>
                     {wake && (
                       <p className={styles.text}>
@@ -990,7 +990,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                         {wake.ok === true
                           ? " (tested)"
                           : wake.ok === false
-                            ? " (last test did not reach your AI)"
+                            ? " (last test did not reach your bot)"
                             : " (not tested yet)"}
                       </p>
                     )}
@@ -1072,7 +1072,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                       setWakeKey("");
                     }}
                   >
-                    Back to Your AI
+                    Back to Your Bot
                   </button>
                 </form>
               ) : confirmDisconnect ? (
@@ -1178,7 +1178,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                             {wake.ok === true
                               ? " Tested."
                               : wake.ok === false
-                                ? " Last test did not reach your AI."
+                                ? " Last test did not reach your bot."
                                 : " Not tested yet."}
                           </p>
                           <div className={styles.btnRow}>

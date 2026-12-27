@@ -73,17 +73,17 @@ export default function ChatPersonalAisAdmin() {
     <section className={styles.section} aria-labelledby={headingId} data-personal-ais-admin="">
       <div className={styles.headRow}>
         <h3 id={headingId} className={styles.title}>
-          Personal AIs
+          Member bots
         </h3>
         <p className={styles.privacy}>Status and counts only. Private chats are never shown here.</p>
       </div>
 
       {state === "error" ? (
         <p className={styles.statusLine} role="status">
-          {note || "Could not load personal AIs."}
+          {note || "Could not load member bots."}
         </p>
       ) : agents.length === 0 ? (
-        <p className={styles.privacy}>No member has connected a personal AI yet.</p>
+        <p className={styles.privacy}>No member has connected a bot yet.</p>
       ) : (
         <ul className={styles.list}>
           {agents.map((agent) => {
