@@ -564,6 +564,7 @@
 /* Enlarged picture dialog */
 .dialog {
   width: min(96vw, 1120px);
+  max-width: none;
   container-type: inline-size;
   max-height: 92dvh;
   padding: 0;
