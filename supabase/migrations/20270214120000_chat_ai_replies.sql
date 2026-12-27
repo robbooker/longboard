@@ -28,6 +28,8 @@ begin
  end loop;
 end $$;
 
+-- Same order as a member's send: messages first, then agents. Reads go on while this waits.
+lock table public.longboard_chat_messages in share row exclusive mode;
 alter table public.chat_ai_calls add column draft_created boolean not null default false;
 alter table public.chat_agents add column reply_mode text not null default 'off' check(reply_mode in ('off','ask','post'));
 alter table public.chat_ai_messages add column draft jsonb, add column draft_family uuid,
