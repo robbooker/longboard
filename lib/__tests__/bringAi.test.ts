@@ -761,9 +761,13 @@ scenario("1 replaces every prior family and pending code only after successful e
   expect((await grant(newCode, { client_id: other })).status).toBe(200);
   expect.soft((await call(first.access_token, "whoami")).status).toBe(401);
   expect.soft((await rotate(first.refresh_token)).status).toBe(400);
-  expect.soft((await (await settings({ status: true })).json()).connectedApp).toBe("Second <app>");
+  // A registered app picks its own name, so its address goes with it.
+  const host = new URL(redirect_uri).host;
+  expect
+    .soft((await (await settings({ status: true })).json()).connectedApp)
+    .toBe(`Second <app> (${host})`);
   const page = await (await consentPage()).text();
-  expect.soft(page).toContain("Second &lt;app&gt;");
+  expect.soft(page).toContain(`Second &lt;app&gt; (${host})`);
   expect.soft(page).toMatch(/replac/i);
   expect.soft((await grant(pending)).status).toBe(400);
 });
@@ -789,13 +793,13 @@ scenario("2 lapsed owner sees a connection without rooms and can pause and disco
   expect.soft((await call(pair.access_token, "whoami")).status).toBe(401);
   expect.soft(await scalar("chat_ai_settings($1,false,false,false,'{\"status\":true}')", id)).toBeNull();
 });
-async function say(room: string, body: string, age = "10 minutes") {
+async function say(room: string, body: string, age = "10 minutes", user = bob) {
   await query(
     "insert into longboard_chat_messages(room_slug,member_id,guest_id,author_label,body,created_at) select $1,id,id,'Bob',$2,now()-$3::interval from longboard_chat_members where user_id=$4",
     room,
     body,
     age,
-    bob,
+    user,
   );
 }
 async function freshBob() {
@@ -975,6 +979,34 @@ scenario("an overdue linked copy removes only ShortScout rooms for Longboard mem
     scout,
   );
   expect((await read(next.access_token, "whoami")).rooms).toContain("shortscout");
+});
+
+scenario("posts made while a linked ShortScout copy is late are offered after renewal", async () => {
+  const scout = await scalar(
+    "(select user_id from longboard_chat_members where display_name='Scout Tester')",
+  );
+  await query(
+    "insert into chat_shortscout_membership_links(lb_account_id,source_account_id,subject) values($1,$2,$2)",
+    bob,
+    scout,
+  );
+  const t = await freshBob();
+  const renew = (until: string) =>
+    query("update chat_shortscout_authorization set valid_until=now()+$2::interval where subject=$1", scout, until);
+  await renew("-1 minute");
+  await say("shortscout", "said while late", "10 minutes", alice);
+  await say("main", "main while late");
+  const late = JSON.stringify(await read(t, "catch_up", { limit: 200 }));
+  expect(late).toContain("main while late");
+  expect(late).not.toContain("said while late");
+  await renew("1 day");
+  expect(JSON.stringify(await read(t, "catch_up", { limit: 200 }))).toContain("said while late");
+  expect((await read(t, "catch_up", { limit: 200 })).messages).toHaveLength(0);
+  // A membership that ended long ago is not a late copy.
+  await renew("-8 days");
+  await say("main", "after the end");
+  expect(JSON.stringify(await read(t, "catch_up", { limit: 200 }))).toContain("after the end");
+  expect((await read(t, "catch_up", { limit: 200 })).messages).toHaveLength(0);
 });
 
 scenario("5 a later backdated row cannot move the marker past a settling post", async () => {

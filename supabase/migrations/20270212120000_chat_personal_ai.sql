@@ -553,7 +553,9 @@ begin
  select * into ag from public.chat_agents where owner_id=actor and kind='personal' and deleted_at is null for update;
  state:=public.chat_ai_state(actor,admins,ag.id,null);
  if state='ended' or (consent is not null and state<>'works') then return null; end if;
- select coalesce(nullif(c.name,''),c.client_id) into app_name
+ -- A self-registered app picks its own name. Show where it connects from next to it.
+ select coalesce(nullif(c.name,''),c.client_id)||case when c.kind='dcr' then ' ('||(
+   select string_agg(distinct substring(uri from '^https?://([^/?]+)'),', ') from unnest(c.redirect_uris) uri)||')' else '' end into app_name
   from public.chat_ai_tokens t join public.chat_ai_clients c using(client_id)
   where t.agent_id=ag.id and t.revoked_at is null and t.expires_at>clock_timestamp() limit 1;
  lapsed:=state='lapsed' or (session_eligible is not true and not reduced);
@@ -709,7 +711,11 @@ begin
   if args ? 'rooms' then rooms:=array(select r from unnest(rooms) r where args->'rooms' ? r); end if;
   if tool_name='read_room' then rooms:=array(select r from unnest(rooms) r where r=args->>'room'); end if;
   if catching then
-   advance:=not args ?| array['since','rooms'] and (cur is null or cur->'advance'='true'::jsonb);
+   -- While a linked ShortScout copy is late its rooms are missing, so the marker waits for the renewal.
+   advance:=not args ?| array['since','rooms'] and (cur is null or cur->'advance'='true'::jsonb)
+    and not exists(select from public.chat_shortscout_authorization a
+     where a.subject=(public.chat_shortscout_binding(ag.owner_id)->>'subject')::uuid
+      and a.decision='allow' and a.valid_until<=now() and a.valid_until>now()-interval '7 days');
    if cur is not null then
     rooms:=array(select r from unnest(rooms) r where cur->'rooms' ? r);
     start_at:=(cur->>'since')::timestamptz;
