@@ -20,7 +20,7 @@ const DirectAiChat = dynamic(() => import("../DirectAiChat"), { ssr: false });
 export type DmInboxCardProps = {
   /** The conversations this card can open, as the view last read them. */
   conversations: DirectConversation[];
-  /** The conversation open in this card: its id, or YOUR_AI_PAGE for the member's own AI (null: the list). */
+  /** The conversation open in this card: its id, or YOUR_AI_PAGE for the member's own bot (null: the list). */
   openId: string | null;
   onOpen: (id: string) => void;
   onBack: () => void;
@@ -35,7 +35,7 @@ export type DmInboxCardProps = {
 
 export default function DmInboxCard({ conversations, openId, onOpen, onBack, visible, active, chat, allowedRooms, onSkipLatest, onPrivateMessage }: DmInboxCardProps) {
   const conversation = openId ? conversations.find((c) => c.id === openId) : undefined;
-  const aiName = useDirectAi(chat.showYourAi ? chat.accountId : null)?.name ?? "Your AI";
+  const aiName = useDirectAi(chat.showYourAi ? chat.accountId : null)?.name ?? "Your Bot";
   const member = chat.bootstrap?.member;
   if (openId === YOUR_AI_PAGE && chat.showYourAi && chat.accountId && member)
     return (
@@ -47,7 +47,7 @@ export default function DmInboxCard({ conversations, openId, onOpen, onBack, vis
           <strong className={styles.name}>{aiName}</strong>
         </div>
         <div className={styles.conversation}>
-          <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Your AI card">
+          <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Your Bot card">
             <DirectAiChat accountId={chat.accountId} member={member} visible={visible} />
           </PanelErrorBoundary>
         </div>

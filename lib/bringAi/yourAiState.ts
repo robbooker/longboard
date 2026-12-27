@@ -431,7 +431,7 @@ export function unreadBadgeText(unread: number | undefined | null): string | nul
 }
 
 /** The private chat's name in /chat?page=<name>: it opens in the chat screen, like any conversation. */
-export const YOUR_AI_PAGE = "your-ai";
+export const YOUR_AI_PAGE = "your-bot";
 export const YOUR_AI_CHAT_HREF = `/chat?page=${YOUR_AI_PAGE}`;
 
 export const UNREAD_STORAGE_PREFIX = "your-ai-unread:";
@@ -610,7 +610,7 @@ export function isReplyModeDisabled(
   return cardDisabled;
 }
 
-/** Unique muted personal AIs that have at least one non-removed reply in this thread (never developer agents). */
+/** Unique muted member bots that have at least one non-removed reply in this thread (never developer agents). */
 export function mutedPersonalAisInReplies(
   replies: Array<{ removed?: boolean; bot_slug?: string | null; agent?: { id: string; name: string; kind?: "personal" } }>,
   mutedIds: ReadonlySet<string>,

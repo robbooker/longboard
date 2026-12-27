@@ -1,6 +1,6 @@
 import styles from "./DirectAiFace.module.css";
 
-/** The picture of a member's own AI: a small robot, so it is never taken for a person. */
+/** The picture of a member's own bot: a small robot, so it is never taken for a person. */
 export default function DirectAiFace({ px = 24 }: { px?: number }) {
   return (
     <span className={styles.face} style={{ width: px, height: px, borderRadius: Math.round(px * 0.3) }} aria-hidden="true" data-ai-face="">

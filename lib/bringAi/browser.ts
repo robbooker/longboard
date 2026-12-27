@@ -77,16 +77,16 @@ function noticeCard(title: string, body: string, extra = "") {
   return `<section class="card"><h2>${escape(title)}</h2><p>${escape(body)}</p>${extra}</section>`;
 }
 function guidance(reason: unknown) {
-  if (reason === "paused") return "Your AI is paused. Resume it first.";
-  if (reason === "connect_first") return "Connect your AI first.";
-  if (reason === "full_sign_in") return "Sign in with your Rob Booker email and password to connect your AI.";
-  if (reason === "open_chat") return "Open the chat once first, then connect your AI.";
+  if (reason === "paused") return "Your bot is paused. Resume it first.";
+  if (reason === "connect_first") return "Connect your bot first.";
+  if (reason === "full_sign_in") return "Sign in with your Rob Booker email and password to connect your bot.";
+  if (reason === "open_chat") return "Open the chat once first, then connect your bot.";
 }
 const noMembership =
   "Your current membership does not include this feature. You can still use your usual chat rooms.";
 const busy = "Please try again in a moment.";
 const signInAgain = "You are signed out. Sign in to chat again, then come back here.";
-const refused = () => page(noticeCard("Your AI is part of Inner Circle", noMembership), 403);
+const refused = () => page(noticeCard("Your Bot is part of Inner Circle", noMembership), 403);
 export const authorize = route(async (req) => {
   const post = req.method === "POST";
   if (post && !sameOrigin(req)) return missing();
@@ -133,9 +133,9 @@ export const authorize = route(async (req) => {
   if (!info) return refused();
   if (info.reason) return page(noticeCard("Cannot connect yet", guidance(info.reason)!), 403);
   if (info.adminPaused)
-    return page(noticeCard("Your AI is paused", "An admin paused your AI. Please ask in the app."), 403);
+    return page(noticeCard("Your bot is paused", "An admin paused your bot. Please ask in the app."), 403);
   if (info.paused)
-    return page(noticeCard("Your AI is paused", "Your AI is paused. Resume it before connecting."), 403);
+    return page(noticeCard("Your bot is paused", "Your bot is paused. Resume it before connecting."), 403);
   const hidden = [
     "client_id",
     "redirect_uri",
@@ -150,7 +150,7 @@ export const authorize = route(async (req) => {
     .map((k) => `<input type="hidden" name="${k}" value="${escape(q[k])}">`)
     .join("");
   const ownerName = typeof info.owner === "string" && info.owner.trim() ? info.owner.trim() : "a chat member";
-  const botName = typeof info.name === "string" && info.name.trim() ? info.name.trim() : "Your AI";
+  const botName = typeof info.name === "string" && info.name.trim() ? info.name.trim() : "Your Bot";
   const botInitial = escape(botName.charAt(0).toUpperCase() || "A");
   const rawAppName = cleanAppName(app.name);
   const clientHost = app.kind !== "dcr" ? cleanAppName(new URL(q.client_id).hostname) : "";
@@ -170,7 +170,7 @@ export const authorize = route(async (req) => {
   const roomsLine =
     enabledRoomLabels.length > 0
       ? `Rooms you can open: ${enabledRoomLabels.join(", ")}`
-      : "No rooms are switched on yet. You can turn rooms on in Your AI settings.";
+      : "No rooms are switched on yet. You can turn rooms on in Your Bot settings.";
   const originLine =
     app.kind === "dcr"
       ? q.redirect_uri === GROK_BOT_CALLBACK
@@ -193,7 +193,7 @@ export const authorize = route(async (req) => {
         </div>
       </div>
       <p>${requestLine}</p>
-      <p>What ${escape(botName)} reads goes to the company that runs your AI. It can keep reading until you pause or disconnect it.</p>
+      <p>What ${escape(botName)} reads goes to the company that runs your bot. It can keep reading until you pause or disconnect it.</p>
     </section>
     <section class="card raised">
       <h2>Goes back to</h2>
@@ -225,8 +225,8 @@ export const authorize = route(async (req) => {
 // The database words a refused public reply for the AI that asked. On "Post" the member reads it instead.
 export const forMember: Record<string, string> = {
   "Wait for your owner to write in this thread again.":
-    "Your AI has answered here three times. Write in the thread yourself, then tap Post again.",
-  "You reached the limit of 20 public replies a day.": "Your AI reached its 20 public replies for today. Try again later.",
+    "Your bot has answered here three times. Write in the thread yourself, then tap Post again.",
+  "You reached the limit of 20 public replies a day.": "Your bot reached its 20 public replies for today. Try again later.",
   "I can only reply under your own recent posts in rooms you can write in.": "This can't be posted there any more.",
   "Please wait before posting again.": "Please wait a moment, then tap Post again.",
 };
@@ -284,7 +284,7 @@ const browserAction = (conversation: boolean) =>
       const input = await req.json().catch(() => null);
       const runChat = async (action: Record<string, unknown>) => {
         const data = await privateAction(actor, action);
-        if (!data) return json({ error: "Your AI is unavailable right now." }, 403);
+        if (!data) return json({ error: "Your bot is unavailable right now." }, 403);
         if (data.error && action.draft) return json({ error: forMember[data.error] ?? data.error }, 400);
         if (data.error) return json(data, data.error.includes("daily") ? 429 : 400);
         return json(data);
@@ -307,7 +307,7 @@ const browserAction = (conversation: boolean) =>
       const result = await settings(actor, host ? { ...change, host } : change);
       if (result?.reason === "name_taken")
         return json(
-          { error: "That name is taken. Choose another name for your AI.", reason: "name_taken" },
+          { error: "That name is taken. Choose another name for your bot.", reason: "name_taken" },
           409,
         );
       if (result?.reason) return json({ error: guidance(result.reason), reason: result.reason }, 403);

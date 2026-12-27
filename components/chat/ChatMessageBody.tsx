@@ -67,7 +67,7 @@ export function LinkedText({
   linkLabel?: (href: string) => string | null;
   /** #439: a room message's id, so its stored tags (the person, not the name) are used. */
   messageId?: string;
-  /** Personal AI replies never draw @names as member tags; links still render as links. */
+  /** Bot replies never draw @names as member tags; links still render as links. */
   noMentions?: boolean;
 }) {
   const members = useMentionMembers(noMentions ? "" : text, noMentions ? undefined : messageId);

@@ -11,7 +11,7 @@ import { CHAT_SHOW_DMS_HREF, publishUnreadDms, unreadDmsTotal } from "@/lib/chat
  * - The Unread DMs button's number: the same total the single chat's sidebar shows, from the
  *   conversation list the view already keeps fresh for its pickers (no request of its own).
  * - Which conversation each Direct messages card has open (null: its list; YOUR_AI_PAGE: the
- *   chat with the member's own AI). Each card is on its
+ *   chat with the member's own bot). Each card is on its
  *   own, so two cards can have two different conversations open. This is not saved: a card set to
  *   Direct messages opens on its list.
  * - What the button does here: a Direct messages card goes back to its list and comes forward;

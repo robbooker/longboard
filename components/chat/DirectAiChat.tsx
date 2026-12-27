@@ -1,5 +1,5 @@
 "use client";
-// The member's private chat with their own AI, drawn as one more conversation: the direct messages'
+// The member's private chat with their own bot, drawn as one more conversation: the direct messages'
 // own rows and message box, inside the chat screen or a direct messages card.
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { handleChatKeyDown } from "@/lib/chatKeyboard";
@@ -42,7 +42,7 @@ import YourAiDraftCard from "./yourAi/YourAiDraftCard";
 import styles from "./DirectAiChat.module.css";
 
 const RETRY_COOLDOWN_MS = 5_000;
-const CHAT_FORBIDDEN = "Your AI is unavailable right now.";
+const CHAT_FORBIDDEN = "Your bot is unavailable right now.";
 
 type Props = {
   accountId: string;
@@ -119,7 +119,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
   const lastReadSeqRef = useRef(0);
   const lastAnnouncedSeqRef = useRef<number | null>(null);
   const lastAnnouncedModeRef = useRef<ChatWaitingMode>("none");
-  const botNameRef = useRef("Your AI");
+  const botNameRef = useRef("Your Bot");
   const openRef = useRef(true);
   const knockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const retryCoolTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -131,7 +131,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
   const prevClearRef = useRef(false);
   const confirmHeadingId = useId();
 
-  botNameRef.current = status?.name?.trim() || "Your AI";
+  botNameRef.current = status?.name?.trim() || "Your Bot";
   draftRef.current = draft;
 
   // An unsent message survives signing in again: kept per account in this tab only.
@@ -770,7 +770,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
     }
   }
 
-  const botName = status?.name?.trim() || "Your AI";
+  const botName = status?.name?.trim() || "Your Bot";
   const waitMode = chatWaitingMode({
     open,
     waiting,
@@ -799,12 +799,12 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
   const closedNote =
     closedOverride ||
     (status?.lapsed
-      ? "Your access is not active right now, so your AI can't read anything."
+      ? "Your access is not active right now, so your bot can't read anything."
       : status?.adminPaused
-        ? "An admin paused your AI. History stays readable here."
+        ? "An admin paused your bot. History stays readable here."
         : status?.paused
-          ? `${botName} is paused. Resume it in Your AI settings to send new messages.`
-          : "Connect your AI in Your AI settings to send new messages.");
+          ? `${botName} is paused. Resume it in Your Bot settings to send new messages.`
+          : "Connect your bot in Your Bot settings to send new messages.");
 
   // Where the other conversations have their + button.
   const menu = (
@@ -822,8 +822,8 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
       </button>
       {menuOpen && (
         <div className={styles.menuPanel} role="menu">
-          <a href="/chat/your-ai" className={styles.menuItem} role="menuitem">
-            Your AI settings
+          <a href="/chat/your-bot" className={styles.menuItem} role="menuitem">
+            Your Bot settings
           </a>
           <button
             type="button"
@@ -866,7 +866,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
                   ? "Sign in to chat"
                   : fatal.kind === "unavailable"
                     ? "Not found"
-                    : "Your AI chat"}
+                    : "Your Bot chat"}
               </h2>
               <p className={styles.text} role="alert">
                 {fatal.message}
@@ -896,13 +896,13 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
                   >
                     Try again
                   </button>
-                  <a href="/chat/your-ai" className={styles.btn}>
-                    Back to Your AI
+                  <a href="/chat/your-bot" className={styles.btn}>
+                    Back to Your Bot
                   </a>
                 </div>
               ) : (
-                <a href="/chat/your-ai" className={styles.btn}>
-                  Back to Your AI
+                <a href="/chat/your-bot" className={styles.btn}>
+                  Back to Your Bot
                 </a>
               )}
             </div>
@@ -1068,7 +1068,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
               <p className={styles.text}>
                 {botName} will see this the next time it checks the Booker App.
               </p>
-              <a href="/chat/your-ai?wake=1" className={styles.quietLink}>
+              <a href="/chat/your-bot?wake=1" className={styles.quietLink}>
                 Let the app wake {botName}
               </a>
             </div>
@@ -1106,7 +1106,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
                 <strong>{botName} did not answer after ten minutes.</strong>
               </p>
               <p className={styles.muted}>
-                Your AI app may be busy or paused. You can try again here or check Your AI settings.
+                Your bot app may be busy or paused. You can try again here or check Your Bot settings.
               </p>
               <div className={styles.btnRow}>
                 <button
@@ -1117,8 +1117,8 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
                 >
                   {retrying ? "Trying..." : "Try again"}
                 </button>
-                <a href="/chat/your-ai" className={styles.btn}>
-                  Check Your AI
+                <a href="/chat/your-bot" className={styles.btn}>
+                  Check Your Bot
                 </a>
               </div>
             </div>

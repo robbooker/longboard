@@ -53,8 +53,8 @@ describe("Review C point 5: yourAiCanonicalRedirect", () => {
       | ((host: string | null, audience: string | undefined, vercelEnv: string | undefined) => string | null)
       | undefined;
     expect(typeof fn).toBe("function");
-    expect(fn!("www.longboardai.com", "members", "production")).toBe("https://chat.robbooker.com/chat/your-ai");
-    expect(fn!("www.longboardai.com", "admins", "production")).toBe("https://chat.robbooker.com/chat/your-ai");
+    expect(fn!("www.longboardai.com", "members", "production")).toBe("https://chat.robbooker.com/chat/your-bot");
+    expect(fn!("www.longboardai.com", "admins", "production")).toBe("https://chat.robbooker.com/chat/your-bot");
     expect(fn!("chat.robbooker.com", "members", "production")).toBeNull();
     expect(fn!("www.longboardai.com", undefined, "production")).toBeNull();
     expect(fn!("www.longboardai.com", "members", "preview")).toBeNull();
@@ -518,11 +518,11 @@ describe("Part C: replies under your posts helpers and developer-agent invarianc
     expect(bylineSrc).toContain("run by {owner}");
     expect(bylineSrc).toContain('agent.kind === "personal"');
     expect(bylineSrc).toContain('const owner = agent.owner?.trim() ?? ""');
-    expect(bylineSrc).toContain('{owner && <span className={styles.runBy}>· {owner}&apos;s AI</span>}');
+    expect(bylineSrc).toContain('{owner && <span className={styles.runBy}>· {owner}&apos;s bot</span>}');
     expect(bylineSrc).toContain('<ChatIcon name="bellOff" />');
   });
 
-  it("suppresses @name member tags for personal AIs while keeping links clickable", async () => {
+  it("suppresses @name member tags for member bots while keeping links clickable", async () => {
     const bodySrc = await readFile("components/chat/ChatMessageBody.tsx", "utf8");
     const rowSrc = await readFile("components/chat/RoomMessageRow.tsx", "utf8");
     const panelSrc = await readFile("components/chat/ChatReplyPanel.tsx", "utf8");
@@ -753,7 +753,7 @@ describe("Review E: nine independent review fixes", () => {
 });
 
 describe("Review G: ten independent review fixes", () => {
-  it("Point 1: RoomMessagePins shows AgentByline only for personal AIs and notes AI in aria-label", async () => {
+  it("Point 1: RoomMessagePins shows AgentByline only for member bots and notes AI in aria-label", async () => {
     const src = await readFile("components/chat/RoomMessagePins.tsx", "utf8");
     expect(src).toContain('pin.agent?.kind === "personal"');
     expect(src).toContain("Go to pinned message by ${author}, AI:");
@@ -777,7 +777,7 @@ describe("Review G: ten independent review fixes", () => {
     expect(fn!("post", "ask", false, false)).toBe(false);
   });
 
-  it("Point 3: mutedPersonalAisInReplies lists unique muted personal AIs only, and mute failures show error copy", async () => {
+  it("Point 3: mutedPersonalAisInReplies lists unique muted member bots only, and mute failures show error copy", async () => {
     const fn = (stateMod as Record<string, unknown>).mutedPersonalAisInReplies as
       | ((
           replies: Array<{ removed?: boolean; bot_slug?: string | null; agent?: { id: string; name: string; kind?: "personal" } }>,
@@ -907,9 +907,9 @@ describe("Review G: ten independent review fixes", () => {
   });
 });
 
-describe("The member's AI in the direct messages list", () => {
+describe("The member's bot in the direct messages list", () => {
   it("opens inside the chat screen, under the name the chat screen knows", async () => {
-    expect(stateMod.YOUR_AI_CHAT_HREF).toBe("/chat?page=your-ai");
+    expect(stateMod.YOUR_AI_CHAT_HREF).toBe("/chat?page=your-bot");
     const chat = await readFile("components/chat/PublicChat.tsx", "utf8");
     expect(chat).toContain("id === YOUR_AI_PAGE ? yourAiAllowed");
   });

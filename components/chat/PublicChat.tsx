@@ -212,7 +212,7 @@ const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { s
 const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: false });
 // Booker Stock Club apps: Free Willy, The $5,000 Project, Big Trades.
 const ClubAppPage = dynamic(() => import("./clubApps/ClubAppPage"), { ssr: false });
-// The private chat with the member's own AI, downloaded the first time it is opened.
+// The private chat with the member's own bot, downloaded the first time it is opened.
 const DirectAiChat = dynamic(() => import("./DirectAiChat"), { ssr: false });
 const ChatSuggestImprovement = dynamic(() => import("./ChatSuggestImprovement"), { ssr: false });
 // #501/#502: stage mode (a room's live video), downloaded only when someone opens it.
@@ -3049,7 +3049,7 @@ function PublicChatContent({
   useEffect(() => {
     if (yourAiShown) setSearchOpen(false);
   }, [yourAiShown]);
-  const yourAiName = useDirectAi(yourAiShown ? accountId : null)?.name ?? "Your AI";
+  const yourAiName = useDirectAi(yourAiShown ? accountId : null)?.name ?? "Your Bot";
   const pageTitle = yourAiShown ? yourAiName : pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
   // of its own, so several chats can be popped out at once.
@@ -3477,7 +3477,7 @@ function PublicChatContent({
               ) : chatPage!.id === CROSSWORD_PAGE ? (
                 <PanelErrorBoundary key="crossword" name="Crossword page"><CrosswordApp /></PanelErrorBoundary>
               ) : chatPage!.id === YOUR_AI_PAGE ? (
-                accountId && member && <PanelErrorBoundary key="your-ai" name="Your AI chat"><DirectAiChat key={accountId} accountId={accountId} member={member} visible={!(phone && mobileNavOpen)} /></PanelErrorBoundary>
+                accountId && member && <PanelErrorBoundary key="your-ai" name="Your Bot chat"><DirectAiChat key={accountId} accountId={accountId} member={member} visible={!(phone && mobileNavOpen)} /></PanelErrorBoundary>
               ) : isClubAppId(chatPage!.id) ? (
                 <PanelErrorBoundary key={chatPage!.id} name="Club app page" detail={chatPage!.id}><ClubAppPage key={chatPage!.id} app={chatPage!.id} /></PanelErrorBoundary>
               ) : (
@@ -4195,7 +4195,7 @@ export default function PublicChat(props: PublicChatProps) {
       showChatPage(SUPERSTAR_PAGE);
       return;
     }
-    // The private chat with the member's own AI: only for an account that may use Your AI.
+    // The private chat with the member's own bot: only for an account that may use Your Bot.
     if (wanted === YOUR_AI_PAGE && yourAiAllowed) {
       pageLink.current = null;
       showChatPage(YOUR_AI_PAGE);
@@ -4439,7 +4439,7 @@ export default function PublicChat(props: PublicChatProps) {
     setDmView(name);
     if (!name) return;
     setMobileNavOpen(false);
-    // A conversation opened over the chat with the member's own AI takes its place in the address too.
+    // A conversation opened over the chat with the member's own bot takes its place in the address too.
     if (chatPageNow.current?.id !== YOUR_AI_PAGE || chatPageNow.current.at !== roomSelectionNow.current) return;
     setChatPage(null);
     const url = new URL(window.location.href);

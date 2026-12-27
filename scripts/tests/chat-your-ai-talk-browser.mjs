@@ -1,4 +1,4 @@
-// Private chat with Your AI (/chat?page=your-ai) and wake-up setup browser test against the shared fixture
+// Private chat with Your Bot (/chat?page=your-bot) and wake-up setup browser test against the shared fixture
 // (localhost:3768, database 127.0.0.1:54968). Synthetic accounts only.
 //
 // Modes:
@@ -264,7 +264,7 @@ try {
     await setTheme(p, 'light');
 
     // 1. Settings page shows unread badge (2) and wake-up step (4a)
-    await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
+    await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-your-ai-unread]');
     assert.equal(await p.$eval('[data-your-ai-unread]', (el) => el.textContent.trim()), '2');
 
@@ -272,7 +272,7 @@ try {
     await clickButton(p, 'Set up wake-up');
     await p.waitForSelector('[data-your-ai-wake]');
     assert.equal(await p.evaluate(() => document.activeElement?.tagName), 'H1', 'Review E Point 9: Set up moves focus to heading');
-    await clickButton(p, 'Back to Your AI');
+    await clickButton(p, 'Back to Your Bot');
     await p.waitForFunction(() => !document.querySelector('[data-your-ai-wake]'));
     assert.equal(
       await p.evaluate(() => document.activeElement?.textContent?.trim()),
@@ -303,9 +303,9 @@ try {
     await p.waitForFunction(() =>
       document.body.innerText.includes('The test did not reach Robin. Check the address and the key, then try again.'),
     );
-    assert.equal(new URL(p.url()).pathname, '/chat/your-ai', 'Review E Point 1: stayed on settings page on failed wake test');
+    assert.equal(new URL(p.url()).pathname, '/chat/your-bot', 'Review E Point 1: stayed on settings page on failed wake test');
     assert.ok(
-      (await p.evaluate(() => document.body.innerText)).includes('(last test did not reach your AI)'),
+      (await p.evaluate(() => document.body.innerText)).includes('(last test did not reach your bot)'),
       'the line about the address says the same as the error',
     );
     settingsState = { ...settingsState, wake: { ...settingsState.wake, ok: null } };
@@ -326,7 +326,7 @@ try {
     settingsState = { ...settingsState, wake: null };
     await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-chat-suggestions]');
-    assert.equal(await p.evaluate(() => location.pathname + location.search), '/chat?page=your-ai');
+    assert.equal(await p.evaluate(() => location.pathname + location.search), '/chat?page=your-bot');
     const top = await p.$eval('header[data-phone="true"]', (el) => ({ name: el.querySelector('h1').innerText.trim(), under: el.querySelector('small')?.innerText.trim(), face: !!el.querySelector('[data-ai-face]') }));
     assert.deepEqual(top, { name: 'Robin', under: 'Private to you', face: true }, 'the header says who this is');
     const sugText = await p.$eval('[data-chat-suggestions]', (el) => el.innerText);
@@ -488,10 +488,10 @@ try {
     chatWaiting = true;
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-chat-waiting]');
-    nextList403 = 'Your AI is paused. Resume it first.';
+    nextList403 = 'Your bot is paused. Resume it first.';
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await p.waitForSelector('[data-chat-closed]');
-    assert.ok((await p.$eval('[data-chat-closed]', (el) => el.innerText)).includes('Your AI is paused. Resume it first.'), 'Point 3: 403 sentence shown in closed bar');
+    assert.ok((await p.$eval('[data-chat-closed]', (el) => el.innerText)).includes('Your bot is paused. Resume it first.'), 'Point 3: 403 sentence shown in closed bar');
     assert.ok((await p.$$('[data-chat-msg]')).length >= 2, 'Point 3: history preserved on 403');
 
     // 7. Timeout state (5e)

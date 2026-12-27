@@ -52,7 +52,7 @@ export default function YourAiRepliesCard({
     } else if (res.kind === "error" && (res.reason === "name_taken" || res.status === 409)) {
       setRefusedName(botName);
       setRenameDraft(botName);
-      setNote(res.message || "That name is taken. Choose another name for your AI.");
+      setNote(res.message || "That name is taken. Choose another name for your bot.");
     } else {
       setRefusedName(null);
       setNote(res.message || BUSY_MSG);
@@ -81,7 +81,7 @@ export default function YourAiRepliesCard({
       onUnavailable();
     } else if (res.kind === "error" && (res.reason === "name_taken" || res.status === 409)) {
       setRefusedName(botName);
-      setNote(res.message || "That name is taken. Choose another name for your AI.");
+      setNote(res.message || "That name is taken. Choose another name for your bot.");
     } else {
       setNote(res.message || BUSY_MSG);
     }
@@ -158,7 +158,7 @@ export default function YourAiRepliesCard({
               className={styles.renameInput}
               value={renameDraft}
               maxLength={28}
-              aria-label="New name for your AI"
+              aria-label="New name for your bot"
               autoComplete="off"
               disabled={busy}
               onChange={(e) => setRenameDraft(e.target.value)}

@@ -1,4 +1,4 @@
-/* The private chat with the member's own AI. The rows, the list and the message box come from
+/* The private chat with the member's own bot. The rows, the list and the message box come from
    DirectInbox.module.css and ChatComposer.module.css, so it looks like every other conversation. */
 .chat { height: 100%; }
 .who { display: inline-flex; align-items: baseline; gap: 10px; max-width: 100%; }

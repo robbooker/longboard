@@ -330,9 +330,9 @@ export default function ChatProfileSettings({
         )}
         {showYourAi && (
           <>
-            <a href="/chat/your-ai" className={styles.yourAiRow} data-profile-your-ai>
+            <a href="/chat/your-bot" className={styles.yourAiRow} data-profile-your-ai>
               <span className={styles.yourAiLeft}>
-                <span>Your AI</span>
+                <span>Your Bot</span>
                 {yourAiBadge && (
                   <span className={styles.yourAiBadge} data-profile-your-ai-unread>
                     {yourAiBadge}
