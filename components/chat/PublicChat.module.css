@@ -2477,7 +2477,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > a,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs [aria-haspopup="dialog"],
-:is(.page, .themeScope)[data-theme="clean"] .roomTabs [data-dm-list] button { border-radius: 8px; }
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 8px; }
 /* A hovered row lifts a shade lighter than the side bar (a darker one would dim coloured marks). */
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > a:hover,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab:hover,
@@ -2608,7 +2608,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > a,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs [aria-haspopup="dialog"],
-:is(.page, .themeScope)[data-theme="juniper"] .roomTabs [data-dm-list] button { border-radius: 999px; }
+:is(.page, .themeScope)[data-theme="juniper"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 999px; }
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > a:hover,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > .searchTab:hover,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs [aria-haspopup="dialog"]:hover { background: var(--chat-panel-raised); }
@@ -2735,7 +2735,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs > a,
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs [aria-haspopup="dialog"],
-:is(.page, .themeScope)[data-theme="linden"] .roomTabs [data-dm-list] button { border-radius: 6px; }
+:is(.page, .themeScope)[data-theme="linden"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 6px; }
 :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
 :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] :is(a, button)[aria-current="page"] {
   background: var(--chat-panel); color: var(--chat-palm); border-color: transparent; font-weight: 600;

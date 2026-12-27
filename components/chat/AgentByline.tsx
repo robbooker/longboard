@@ -86,7 +86,7 @@ export function AgentByline({ agent }: { agent?: ChatMessageAgent }) {
         <span
           className={styles.badge}
           data-membership="ai"
-          title="A member's personal AI"
+          title="A member's own bot"
           aria-label="AI"
         >
           AI
