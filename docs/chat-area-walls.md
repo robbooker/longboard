@@ -679,7 +679,7 @@ browser component (`components/designVote/`) may import the content file either;
 `lib/__tests__/designVoteBlind.test.ts` checks that. Allowed crossings: none. It uses shared code
 only (the chat sign-in check, the admin check, the service client, the two rate limiters).
 
-#### Goal Grid (`goalgrid`, 14 files)
+#### Goal Grid (`goalgrid`, 15 files)
 
 The Goal Grid page (`/chat/goal-grid`): a member's own 9x9 goal grid (one goal, eight areas, eight
 actions for each), saving it as they type, who may open it, and the Tips an AI model writes about

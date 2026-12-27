@@ -1666,7 +1666,11 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   margin: 14px 0 2px; padding: 0 10px; color: var(--chat-muted);
   font: 600 calc(12px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); letter-spacing: .02em; text-transform: none;
 }
-.roomTabs > .navHeading:first-of-type { margin-top: 4px; }
+/* The first heading. Plain /chat before the page's script has run is drawn with the phone's top bar
+   in front of it (hidden on any screen but a phone's, see UI-PHONE-NAV below): the heading is the
+   first one then too. (:where keeps both selectors at the same weight.) */
+.roomTabs > .navHeading:first-of-type,
+.roomTabs > :where(.phoneListBar:first-of-type) ~ .navHeading:nth-of-type(2) { margin-top: 4px; }
 .roomTabs > a,
 .roomTabs > .searchTab {
   justify-content: flex-start; gap: 10px; min-height: 32px; padding: 5px 10px;
@@ -1766,33 +1770,39 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
    --------------------------------------------------------------------------- */
 .page, .themeScope { --chat-draft: #f0b45a; --chat-scrim: rgba(0, 0, 0, 0.55); }
 :is(.page, .themeScope)[data-theme="light"] { --chat-draft: #b86e00; --chat-scrim: rgba(10, 20, 15, 0.36); }
-.shell[data-phone="true"] > .roomTabs {
-  display: flex; position: fixed; inset: 0; z-index: 85; flex-direction: column; flex-wrap: nowrap;
-  align-items: stretch; gap: 0; padding: 0 0 max(24px, env(safe-area-inset-bottom)); overflow-x: hidden;
-  overflow-y: auto; overscroll-behavior-y: contain; background: var(--chat-panel); border: 0;
-  animation: none; transform: translateX(-28%); visibility: hidden;
-  transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s linear 240ms;
-}
-.shell[data-phone="true"][data-nav-open="true"] > .roomTabs {
-  transform: none; visibility: visible; transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s;
-}
-.shell[data-phone="true"] > .chat {
-  position: relative; z-index: 86; background: var(--chat-panel); box-shadow: -8px 0 24px -12px var(--chat-shadow);
-  transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s; animation: none;
-}
-.shell[data-phone="true"][data-nav-open="true"] > .chat {
-  transform: translateX(100%); visibility: hidden;
-  transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s linear 240ms;
-}
-/* Before the page knows it is on a phone, plain /chat already shows the list. */
+/* The screen decides, not the page's script: these rules sit inside the phone's own screen rule (the
+   same one lib/chatPhoneNav.ts asks about), and apply both once the script has marked the page as a
+   phone (data-phone) and before it has run (data-phone-start: plain /chat, as the server draws it).
+   So the first drawing on a phone is already the phone's list, and no row moves when the script
+   arrives. A rule for the phone's list that leaves out the start state would bring the jump back
+   (lib/__tests__/chatPhoneNav.test.ts and scripts/tests/chat-phone-list-steady-browser.mjs check). */
 @media (max-width: 40rem) and (pointer: coarse) {
-  .shell[data-phone-start="list"] > .roomTabs {
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs {
     display: flex; position: fixed; inset: 0; z-index: 85; flex-direction: column; flex-wrap: nowrap;
-    align-items: stretch; gap: 0; padding: 0 0 24px; overflow-y: auto; background: var(--chat-panel); border: 0; animation: none;
+    align-items: stretch; gap: 0; padding: 0 0 max(24px, env(safe-area-inset-bottom)); overflow-x: hidden;
+    overflow-y: auto; overscroll-behavior-y: contain; background: var(--chat-panel); border: 0;
+    animation: none; transform: translateX(-28%); visibility: hidden;
+    transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s linear 240ms;
   }
-  .shell[data-phone-start="list"] > .chat { visibility: hidden; }
+  .shell:is([data-phone="true"][data-nav-open="true"], [data-phone-start="list"]) > .roomTabs {
+    transform: none; visibility: visible; transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s;
+  }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .chat {
+    position: relative; z-index: 86; background: var(--chat-panel); box-shadow: -8px 0 24px -12px var(--chat-shadow);
+    transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s; animation: none;
+  }
+  .shell:is([data-phone="true"][data-nav-open="true"], [data-phone-start="list"]) > .chat {
+    transform: translateX(100%); visibility: hidden;
+    transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s linear 240ms;
+  }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs .mobileNavBack { display: none; }
+  /* Before the script: the sidebar's own Search row is in the drawing too; a phone has its own below the bar. */
+  .shell[data-phone-start="list"] > .roomTabs > .searchTab { display: none; }
 }
-.shell[data-phone="true"] > .roomTabs .mobileNavBack { display: none; }
+/* Before the script, plain /chat is drawn with the phone's top bar as well; any other screen leaves it out. */
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  .shell[data-phone-start="list"] > .roomTabs > :is(.phoneListBar, .phoneSearch) { display: none; }
+}
 
 /* The list's top bar: a large title, the bell and the ••• menu. */
 .phoneListBar {
@@ -1801,7 +1811,8 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   background: var(--chat-panel); white-space: normal !important;
 }
 .phoneListBar h1 { flex: 1; margin: 0; color: var(--chat-text); font: 700 calc(26px * var(--chat-text-scale, 1))/1.1 var(--chat-font-ui); }
-.phoneListActions { display: flex; align-items: center; gap: 6px; }
+/* The bar is as tall as its buttons from the start: they arrive with the page's script, and the rows under the bar stay where they were. */
+.phoneListActions { display: flex; align-items: center; gap: 6px; min-height: 44px; }
 .phoneListActions .menuTrigger { width: 44px; height: 44px; border: 0; background: transparent; }
 .phoneSearch {
   display: flex; align-items: center; gap: 8px; min-width: 0 !important; margin: 10px 14px 4px; padding: 10px 12px;
@@ -1812,22 +1823,24 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .phoneSearch:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
 
 /* List rows: a square room mark with letters, the name, a draft line, the unread count. */
-.shell[data-phone="true"] > .roomTabs > .navHeading {
-  margin: 0; padding: 16px 18px 6px; color: var(--chat-muted); font: 600 calc(12px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
-  letter-spacing: .05em; text-transform: uppercase;
+@media (max-width: 40rem) and (pointer: coarse) {
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading {
+    margin: 0; padding: 16px 18px 6px; color: var(--chat-muted); font: 600 calc(12px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+    letter-spacing: .05em; text-transform: uppercase;
+  }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a {
+    gap: 12px; min-height: 56px; min-width: 0; padding: 8px 18px; border-radius: 0; font-size: calc(16px * var(--chat-text-scale, 1)); white-space: normal;
+  }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] { background: transparent; font-weight: 400; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[data-unread] { font-weight: 700; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a:active { background: var(--chat-panel-raised); }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) .roomMark {
+    display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
+    color: #fff; font: 700 calc(13px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+  }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) .roomMark::after { content: attr(data-initials); }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a .roomRowText { min-width: 0; overflow: hidden; }
 }
-.shell[data-phone="true"] > .roomTabs > a {
-  gap: 12px; min-height: 56px; min-width: 0; padding: 8px 18px; border-radius: 0; font-size: calc(16px * var(--chat-text-scale, 1)); white-space: normal;
-}
-.shell[data-phone="true"] > .roomTabs > a[aria-current="page"] { background: transparent; font-weight: 400; }
-.shell[data-phone="true"] > .roomTabs > a[data-unread] { font-weight: 700; }
-.shell[data-phone="true"] > .roomTabs > a:active { background: var(--chat-panel-raised); }
-.shell[data-phone="true"] .roomMark {
-  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
-  color: #fff; font: 700 calc(13px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
-}
-.shell[data-phone="true"] .roomMark::after { content: attr(data-initials); }
-.shell[data-phone="true"] > .roomTabs > a .roomRowText { min-width: 0; overflow: hidden; }
 /* #454: the "My agents & API keys" link: a key instead of a room's colour mark (an 8px slot on a
    computer, a neutral tile on a phone), and a name that ends in "…" if the list is too narrow. */
 .roomTabs > a > .navKeyMark {
@@ -1842,32 +1855,36 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 }
 .roomTabs > a[data-chat-developers-link] { min-width: 0; }
 .roomTabs > a[data-chat-developers-link] > .roomRowText { min-width: 0; overflow: hidden; }
-.shell[data-phone="true"] > .roomTabs > a > .navKeyMark {
-  width: 36px; height: 36px; margin: 0; border-radius: 10px;
-  background: color-mix(in srgb, var(--chat-text) 9%, transparent); color: var(--chat-text);
+@media (max-width: 40rem) and (pointer: coarse) {
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a > .navKeyMark {
+    width: 36px; height: 36px; margin: 0; border-radius: 10px;
+    background: color-mix(in srgb, var(--chat-text) 9%, transparent); color: var(--chat-text);
+  }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a > .navKeyMark svg { width: 20px; height: 20px; }
 }
-.shell[data-phone="true"] > .roomTabs > a > .navKeyMark svg { width: 20px; height: 20px; }
 .roomDraft {
   display: block; max-width: 100%; overflow: hidden; color: var(--chat-muted); font: 400 calc(13px * var(--chat-text-scale, 1))/1.35 var(--chat-font-ui);
   white-space: nowrap; text-overflow: ellipsis;
 }
 .roomDraft > span { color: var(--chat-draft); font-weight: 600; }
-.shell[data-phone="true"] > .roomTabs > a .activityBadge {
-  min-width: calc(22px * var(--chat-text-scale, 1)); height: calc(22px * var(--chat-text-scale, 1)); padding: 0 6px; border-radius: calc(11px * var(--chat-text-scale, 1)); font: 700 calc(12px * var(--chat-text-scale, 1))/calc(22px * var(--chat-text-scale, 1)) var(--chat-font-ui);
+@media (max-width: 40rem) and (pointer: coarse) {
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a .activityBadge {
+    min-width: calc(22px * var(--chat-text-scale, 1)); height: calc(22px * var(--chat-text-scale, 1)); padding: 0 6px; border-radius: calc(11px * var(--chat-text-scale, 1)); font: 700 calc(12px * var(--chat-text-scale, 1))/calc(22px * var(--chat-text-scale, 1)) var(--chat-font-ui);
+  }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > :not(a):not(.navHeading):not(.phoneListBar):not(.phoneSearch) {
+    margin-inline: 8px; min-width: 0; white-space: normal;
+  }
+  /* D-324: the Pinned section fills the row between its margins (its own width: 100% plus the margins
+     pushed its +/- and the unpin buttons off the right edge), and a heading with a 44px fold button
+     needs less padding around it. */
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > [data-chat-pins="sidebar"] { width: auto; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading:has([data-sidebar-fold]) { padding-block: 4px 0; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a.goLiveRow { align-items: center; padding-block: 10px; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a.goLiveRow[data-golive-last="true"] { margin-bottom: 0; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a.goLiveRow > .roomMark { margin-top: 0; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a.goLiveRow .goLiveMeta { font-size: calc(13px * var(--chat-text-scale, 1)); gap: 4px 8px; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a.goLiveRow .goLiveStatus { font-size: calc(11.5px * var(--chat-text-scale, 1)); padding: 2px 7px; }
 }
-.shell[data-phone="true"] > .roomTabs > :not(a):not(.navHeading):not(.phoneListBar):not(.phoneSearch) {
-  margin-inline: 8px; min-width: 0; white-space: normal;
-}
-/* D-324: the Pinned section fills the row between its margins (its own width: 100% plus the margins
-   pushed its +/- and the unpin buttons off the right edge), and a heading with a 44px fold button
-   needs less padding around it. */
-.shell[data-phone="true"] > .roomTabs > [data-chat-pins="sidebar"] { width: auto; }
-.shell[data-phone="true"] > .roomTabs > .navHeading:has([data-sidebar-fold]) { padding-block: 4px 0; }
-.shell[data-phone="true"] > .roomTabs > a.goLiveRow { align-items: center; padding-block: 10px; }
-.shell[data-phone="true"] > .roomTabs > a.goLiveRow[data-golive-last="true"] { margin-bottom: 0; }
-.shell[data-phone="true"] > .roomTabs > a.goLiveRow > .roomMark { margin-top: 0; }
-.shell[data-phone="true"] > .roomTabs > a.goLiveRow .goLiveMeta { font-size: calc(13px * var(--chat-text-scale, 1)); gap: 4px 8px; }
-.shell[data-phone="true"] > .roomTabs > a.goLiveRow .goLiveStatus { font-size: calc(11.5px * var(--chat-text-scale, 1)); padding: 2px 7px; }
 
 /* The conversation header: back, a centered name with who's online, and one info button. */
 .header[data-phone="true"] {
@@ -2338,19 +2355,27 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   outline: 2px solid var(--chat-palm);
   outline-offset: 2px;
 }
-.shell[data-phone="true"] > .roomTabs > .connectShortScoutBox {
-  margin: 6px 18px 10px;
-  padding: 12px 14px;
+@media (max-width: 40rem) and (pointer: coarse) {
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .connectShortScoutBox {
+    margin: 6px 18px 10px;
+    padding: 12px 14px;
+  }
 }
 
 /* #663: one "you are here" mark for every row of the left column on a computer or tablet: the room,
    page or app on screen and the open DM get the same fill, bold name and accent bar in every theme
    (the Terminal and Paper themes fill with their own selection colour). A phone's list is its home
    screen, where nothing is open, so it keeps its plain rows. */
-:is(.page, .themeScope) .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"],
-:is(.page, .themeScope) .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+:is(.page, .themeScope) .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
+:is(.page, .themeScope) .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
   background: var(--chat-term-select, var(--chat-palm-soft)); color: var(--chat-text); font-weight: 600;
   border-color: transparent; box-shadow: inset 3px 0 var(--chat-palm);
+}
+/* Plain /chat before the page's script has run (data-phone-start, see UI-PHONE-NAV above) may be a
+   phone's list, which has no mark: the rule above leaves that state out, and this one gives the mark
+   back on every screen that is not a phone's. The same pair follows each theme's own mark below. */
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  :is(.page, .themeScope) .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] { background: var(--chat-term-select, var(--chat-palm-soft)); color: var(--chat-text); font-weight: 600; border-color: transparent; box-shadow: inset 3px 0 var(--chat-palm); }
 }
 /* #663: the folded Go live heading says when a webinar is due today, or live now. */
 .roomTabs .navHeading .goLiveStatus {
@@ -2457,14 +2482,20 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > a:hover,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab:hover,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs [aria-haspopup="dialog"]:hover { background: var(--chat-panel-raised); }
-:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"],
-:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
   background: var(--chat-palm-fill); color: var(--chat-on-fill); border-color: transparent; box-shadow: none;
 }
-:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"] :is(.roomCaption, .roomCaption span, .roomMuted, svg),
-:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] :is(span, small, time, svg) { color: var(--chat-on-fill); }
-:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"] .activityBadge { background: var(--chat-on-fill); color: var(--chat-palm-fill); }
-:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"] .roomMark { background: var(--chat-on-fill) !important; }
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] :is(.roomCaption, .roomCaption span, .roomMuted, svg),
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] :is(span, small, time, svg) { color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] .activityBadge { background: var(--chat-on-fill); color: var(--chat-palm-fill); }
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] .roomMark { background: var(--chat-on-fill) !important; }
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  :is(.page, .themeScope)[data-theme="clean"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] { background: var(--chat-palm-fill); color: var(--chat-on-fill); border-color: transparent; box-shadow: none; }
+  :is(.page, .themeScope)[data-theme="clean"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] :is(.roomCaption, .roomCaption span, .roomMuted, svg) { color: var(--chat-on-fill); }
+  :is(.page, .themeScope)[data-theme="clean"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] .activityBadge { background: var(--chat-on-fill); color: var(--chat-palm-fill); }
+  :is(.page, .themeScope)[data-theme="clean"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] .roomMark { background: var(--chat-on-fill) !important; }
+}
 
 /* ---------------------------------------------------------------------------
    Juniper: a warm, friendly, rounded look. A white page and white panels, near-black ink, soft
@@ -2581,9 +2612,12 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > a:hover,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > .searchTab:hover,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs [aria-haspopup="dialog"]:hover { background: var(--chat-panel-raised); }
-:is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"],
-:is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+:is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
+:is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
   background: var(--chat-panel-raised); color: var(--chat-text); border-color: transparent; box-shadow: inset 0 0 0 2px var(--chat-text); font-weight: 600;
+}
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  :is(.page, .themeScope)[data-theme="juniper"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] { background: var(--chat-panel-raised); color: var(--chat-text); border-color: transparent; box-shadow: inset 0 0 0 2px var(--chat-text); font-weight: 600; }
 }
 :is(.page, .themeScope)[data-theme="juniper"] .roomMark { border-radius: 50%; }
 
@@ -2694,14 +2728,21 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 @media (min-width: 1100px) {
   :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs { border-right-color: var(--chat-line); background: var(--chat-bg); }
 }
-:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs > .navHeading { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > .navHeading { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+}
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs > a,
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs [aria-haspopup="dialog"],
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs [data-dm-list] button { border-radius: 6px; }
-:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"],
-:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
+:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
   background: var(--chat-panel); color: var(--chat-palm); border-color: transparent; font-weight: 600;
   box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05);
 }
-:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
+:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] { background: var(--chat-panel); color: var(--chat-palm); border-color: transparent; font-weight: 600; box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05); }
+  :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
+}

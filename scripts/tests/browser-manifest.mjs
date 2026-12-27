@@ -314,6 +314,9 @@ export const TESTS = [
   { name: 'chat-outbox-keep', timeout: 600 },
   { name: 'chat-phone-nav', env: ['sidebarFolded'] },
   { name: 'chat-phone-landing' },
+  // The phone's room list is the phone's list from its first drawing: no row moves when the page's script
+  // arrives (processor slowed six times), a computer's sidebar is as before. The sidebar as members get it.
+  { name: 'chat-phone-list-steady', env: ['sidebarFolded'] },
   { name: 'chat-phone-notifications', area: 'push', fixture: 'none' },
   { name: 'chat-phone-notify-prompt', area: 'push' },
   // #414: the larger picture view; it uses the profile-picture fixture (uploads, the public bucket).

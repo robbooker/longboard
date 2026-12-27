@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
 import type { DesignVoteState, RevealedEntry } from "@/lib/designVote/types";
 import CommentForm from "./CommentForm";
 import DrawForm from "./DrawForm";
@@ -19,6 +19,10 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
   const [zoom, setZoom] = useState<Zoom | null>(null);
   const [gallery, setGallery] = useState(false);
   const [commented, setCommented] = useState(state.commented);
+  // "How everyone voted" is as tall as its totals, which arrive after the page is drawn. What
+  // comes under it is drawn once it has settled, so no form or button there is ever seen to move.
+  const [settled, setSettled] = useState(false);
+  const everyoneSettled = useCallback(() => setSettled(true), []);
   const item = (entry: RevealedEntry, note?: string): LightboxItem => ({ image: entry.image, label: entry.style, note });
   const everything = finale.flatMap((screen) => screen.all.map((entry) => ({ entry, item: item(entry, `${screen.label}${entry.mark === "favourite" ? ", your favourite" : entry.mark === "runner-up" ? ", your runner-up" : ""}`) })));
   const noteClick = () => {
@@ -65,57 +69,61 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
         ))}
       </ul>
 
-      <EveryoneVoted finale={finale} />
+      <EveryoneVoted finale={finale} onSettled={everyoneSettled} />
 
-      <section className={styles.gallerySection}>
-        <button type="button" className={styles.quiet} onClick={() => setGallery((open) => !open)} aria-expanded={gallery} data-gallery-toggle>
-          {gallery ? "Hide the designs" : "See all the designs"}
-        </button>
-        {gallery &&
-          finale.map((screen) => (
-            <div key={screen.id} data-gallery-screen={screen.id}>
-              <h3 className={styles.galleryTitle}>{screen.label}</h3>
-              <div className={styles.gallery}>
-                {screen.all.map((entry) => (
-                  <button key={entry.id} type="button" className={`${styles.thumb} ${entry.mark ? styles.thumbMarked : ""}`} data-gallery-design={entry.id} data-mark={entry.mark ?? ""} onClick={() => setZoom({ items: everything.map((each) => each.item), index: everything.findIndex((each) => each.entry.id === entry.id) })}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-                    <img src={entry.image} alt={entry.style ?? "Design"} />
-                    <span>
-                      {entry.style ?? ""}
-                      {entry.mark === "favourite" && <em> Your favourite</em>}
-                      {entry.mark === "runner-up" && <em> Your runner-up</em>}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-      </section>
+      {settled && (
+        <>
+          <section className={styles.gallerySection}>
+            <button type="button" className={styles.quiet} onClick={() => setGallery((open) => !open)} aria-expanded={gallery} data-gallery-toggle>
+              {gallery ? "Hide the designs" : "See all the designs"}
+            </button>
+            {gallery &&
+              finale.map((screen) => (
+                <div key={screen.id} data-gallery-screen={screen.id}>
+                  <h3 className={styles.galleryTitle}>{screen.label}</h3>
+                  <div className={styles.gallery}>
+                    {screen.all.map((entry) => (
+                      <button key={entry.id} type="button" className={`${styles.thumb} ${entry.mark ? styles.thumbMarked : ""}`} data-gallery-design={entry.id} data-mark={entry.mark ?? ""} onClick={() => setZoom({ items: everything.map((each) => each.item), index: everything.findIndex((each) => each.entry.id === entry.id) })}>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
+                        <img src={entry.image} alt={entry.style ?? "Design"} />
+                        <span>
+                          {entry.style ?? ""}
+                          {entry.mark === "favourite" && <em> Your favourite</em>}
+                          {entry.mark === "runner-up" && <em> Your runner-up</em>}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+          </section>
 
-      {commented ? (
-        <p className={styles.entered} data-comment-sent>
-          Thank you. That helps.
-        </p>
-      ) : (
-        <CommentForm onSent={() => setCommented(true)} />
-      )}
+          {commented ? (
+            <p className={styles.entered} data-comment-sent>
+              Thank you. That helps.
+            </p>
+          ) : (
+            <CommentForm onSent={() => setCommented(true)} />
+          )}
 
-      {entered ? (
-        <p className={styles.entered} data-draw-entered>
-          You are in the draw.
-        </p>
-      ) : state.draw.offered ? (
-        <DrawForm prizeLine={state.draw.prizeLine} finished onEntered={onEntered} />
-      ) : null}
+          {entered ? (
+            <p className={styles.entered} data-draw-entered>
+              You are in the draw.
+            </p>
+          ) : state.draw.offered ? (
+            <DrawForm prizeLine={state.draw.prizeLine} finished onEntered={onEntered} />
+          ) : null}
 
-      {state.offer && (
-        <aside className={styles.offer} data-offer>
-          <h2>Want to use the Booker App?</h2>
-          <p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>
-          <a className={styles.quiet} href={state.offer.href} onClick={noteClick} data-offer-link>
-            Watch the video
-          </a>
-        </aside>
+          {state.offer && (
+            <aside className={styles.offer} data-offer>
+              <h2>Want to use the Booker App?</h2>
+              <p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>
+              <a className={styles.quiet} href={state.offer.href} onClick={noteClick} data-offer-link>
+                Watch the video
+              </a>
+            </aside>
+          )}
+        </>
       )}
 
       {zoom && <Lightbox items={zoom.items} index={zoom.index} onIndex={(index) => setZoom({ ...zoom, index })} onClose={() => setZoom(null)} />}

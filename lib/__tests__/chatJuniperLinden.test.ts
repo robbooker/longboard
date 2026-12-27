@@ -344,7 +344,7 @@ describe("Juniper and Linden", () => {
     expect(rule(css.page, `${S} .primaryButton`)["border-radius"]).toBe("12px");
     expect(rule(css.page, `${S} .message > .avatar`)["border-radius"]).toBe("50%");
     expect(rule(css.page, `${S} dialog`)["border-radius"]).toBe("20px");
-    const here = rule(css.page, `${S} .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"]`);
+    const here = rule(css.page, `${S} .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"]`);
     expect(here.background).toBe("var(--chat-panel-raised)");
     expect(here.color).toBe("var(--chat-text)");
     expect(here["box-shadow"]).toBe("inset 0 0 0 2px var(--chat-text)");
@@ -367,11 +367,11 @@ describe("Juniper and Linden", () => {
     expect(rule(css.page, `${S} .menuTrigger`)["border-radius"]).toBe("6px");
     expect(rule(css.page, `${S} .primaryButton`)["border-radius"]).toBe("6px");
     expect(rule(css.page, `${S} dialog`)["border-radius"]).toBe("8px");
-    const here = rule(css.page, `${S} .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"]`);
+    const here = rule(css.page, `${S} .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"]`);
     expect(here.background).toBe("var(--chat-panel)");
     expect(here.color).toBe("var(--chat-palm)");
     expect(here["box-shadow"]).toBe(CARD);
-    const heading = rule(css.page, `${S} .shell:not([data-phone="true"]) > .roomTabs > .navHeading`);
+    const heading = rule(css.page, `${S} .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading`);
     expect(heading["text-transform"]).toBe("uppercase");
     expect(squeeze(rule(css.table, '[data-theme="linden"] .frame')["box-shadow"])).toBe(squeeze(CARD));
     expect(squeeze(rule(css.quad, '.page[data-theme="linden"] .pane')["box-shadow"])).toBe(squeeze(CARD));

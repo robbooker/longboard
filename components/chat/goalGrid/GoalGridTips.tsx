@@ -163,10 +163,15 @@ export default function GoalGridTips({ grid, tipsOn, area, onArea, current, onAd
 
         <form className={styles.tipsQuestion} onSubmit={submit}>
           <label htmlFor="goal-grid-question">Ask about my grid</label>
-          <textarea id="goal-grid-question" rows={2} maxLength={GOAL_GRID_QUESTION_MAX} placeholder="For example: which area should I start with?" value={question} onChange={(event) => setQuestion(event.target.value)} />
+          <textarea id="goal-grid-question" rows={2} maxLength={GOAL_GRID_QUESTION_MAX} placeholder={hasGoal ? "For example: which area should I start with?" : "For example: how does this work?"} value={question} onChange={(event) => setQuestion(event.target.value)} />
           <button type="submit" className={styles.button} disabled={!question.trim() || loading} data-goal-tip="ask">
             Ask
           </button>
+          {!hasGoal && (
+            <p className={styles.tipsHint} data-goal-ask-hint>
+              New here? Ask &quot;How does this work?&quot; or &quot;Where do I start?&quot;
+            </p>
+          )}
         </form>
       </div>
 
@@ -189,9 +194,14 @@ export default function GoalGridTips({ grid, tipsOn, area, onArea, current, onAd
         )}
         {!loading && status !== "error" && result && (
           <>
-            <h3 className={styles.tipsHeading}>{heading}</h3>
-            {result.note && <p className={styles.tipsNote}>{result.note}</p>}
-            <ul className={styles.tipsList}>
+            {/* A note on its own (the model had nothing to suggest) reads as the answer: no heading over it. */}
+            {result.tips.length > 0 && <h3 className={styles.tipsHeading}>{heading}</h3>}
+            {result.note && (
+              <p className={result.tips.length > 0 ? styles.tipsNote : styles.tipsNoteAlone} data-goal-tips-note>
+                {result.note}
+              </p>
+            )}
+            <ul className={styles.tipsList} hidden={result.tips.length === 0}>
               {result.tips.map((tip, index) => (
                 <li key={index} data-goal-suggestion={tip.state}>
                   <span className={styles.tipText}>{tip.text}</span>

@@ -2,7 +2,8 @@
 // request ever leaves this machine: every call to generativelanguage.googleapis.com is written to a
 // file the test reads (so it can check exactly what the server sent, headers included) and answered
 // from here in Gemini's shape. A question containing "model down" gets a server error, so the test
-// can read the friendly failure.
+// can read the friendly failure; one containing "weather" gets the note the model gives for a
+// question that is not about the grid.
 import { appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,5 +24,7 @@ globalThis.fetch = async (url, init) => {
   appendFileSync(outbox, JSON.stringify({ url: address, headers: Object.keys(init?.headers ?? {}), body }) + '\n');
   const asked = JSON.parse(body.contents?.[0]?.parts?.[0]?.text ?? '{}');
   if (String(asked.question ?? '').includes('model down')) return json({ error: { code: 503, message: 'The model is overloaded.', status: 'UNAVAILABLE' } }, 503);
+  // Nothing to do with the grid: the note the model is told to give, and no suggestions.
+  if (String(asked.question ?? '').includes('weather')) return json({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify({ suggestions: [], note: 'I can help with your goal grid. Try asking how to start, or what to put in an area.' }) }] }, finishReason: 'STOP' }] });
   return json({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(ANSWERS[asked.task] ?? { suggestions: [] }) }] }, finishReason: 'STOP' }] });
 };

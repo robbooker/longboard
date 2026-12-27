@@ -7,24 +7,38 @@ import styles from "./designVote.module.css";
 
 // "How everyone voted": the reward for finishing. The server hands it only to a voter who has
 // finished every screen, and it is totals only. (The import above is a type: nothing is bundled.)
+//
+// Its height is not known until the totals are in (a line, or thirty bars), so the finished page
+// draws what comes under it only once this says it has settled (onSettled): the forms and buttons
+// below are first drawn where they stay, and nothing a person is about to press moves. An answer
+// that takes longer than WAIT_MS counts as no answer, so the page under it is never held back long.
 
 type View = { kind: "loading" } | { kind: "none" } | { kind: "ready"; results: CommunityResults };
 const percent = (share: number) => `${Math.round(share * 100)}%`;
+const WAIT_MS = 8000;
 
-export default function EveryoneVoted({ finale }: { finale: FinaleScreen[] }) {
+export default function EveryoneVoted({ finale, onSettled }: { finale: FinaleScreen[]; onSettled: () => void }) {
   const [view, setView] = useState<View>({ kind: "loading" });
   useEffect(() => {
     let live = true;
-    fetch("/api/design-vote/everyone", { cache: "no-store", credentials: "same-origin" })
+    const stop = new AbortController();
+    const late = window.setTimeout(() => stop.abort(), WAIT_MS);
+    fetch("/api/design-vote/everyone", { cache: "no-store", credentials: "same-origin", signal: stop.signal })
       .then(async (response) => (response.ok ? { kind: "ready" as const, results: (await response.json()) as CommunityResults } : { kind: "none" as const }))
       .catch(() => ({ kind: "none" as const }))
       .then((next) => {
-        if (live) setView(next);
+        window.clearTimeout(late);
+        if (!live) return;
+        // One drawing: the totals and the rest of the page under them arrive together.
+        setView(next);
+        onSettled();
       });
     return () => {
       live = false;
+      window.clearTimeout(late);
+      stop.abort();
     };
-  }, []);
+  }, [onSettled]);
   if (view.kind === "none") return null;
   const results = view.kind === "ready" ? view.results : null;
   return (
