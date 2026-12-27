@@ -210,7 +210,7 @@ export const authorize = route(async (req) => {
       <h2>What ${escape(botName)} may do</h2>
       <ul>
         <li><span class="dot" aria-hidden="true"></span><span>Look up what the rooms said about a stock and check the Gainers list.</span></li>
-        <li><span class="dot m" aria-hidden="true"></span><span>Never trades and never posts on its own.</span></li>
+        <li><span class="dot m" aria-hidden="true"></span><span>Never trades. It answers in a room only under your own posts, and only if you turn that on.</span></li>
       </ul>
     </section>
     ${replaceLine}
@@ -220,6 +220,14 @@ export const authorize = route(async (req) => {
   );
 }, () => page(noticeCard("Temporarily unavailable", busy), 503, "", "Temporarily unavailable"));
 
+// The database words a refused public reply for the AI that asked. On "Post" the member reads it instead.
+export const forMember: Record<string, string> = {
+  "Wait for your owner to write in this thread again.":
+    "Your AI has answered here three times. Write in the thread yourself, then tap Post again.",
+  "You reached the limit of 20 public replies a day.": "Your AI reached its 20 public replies for today. Try again later.",
+  "I can only reply under your own recent posts in rooms you can write in.": "This can't be posted there any more.",
+  "Please wait before posting again.": "Please wait a moment, then tap Post again.",
+};
 const seq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const chatAction = z.union([
   z
@@ -272,9 +280,10 @@ const browserAction = (conversation: boolean) =>
           ? missing()
           : json({ error: actor === 401 ? signInAgain : actor === 503 ? busy : noMembership }, actor);
       const input = await req.json().catch(() => null);
-      const runChat = async (action: unknown) => {
+      const runChat = async (action: Record<string, unknown>) => {
         const data = await privateAction(actor, action);
         if (!data) return json({ error: "Your AI is unavailable right now." }, 403);
+        if (data.error && action.draft) return json({ error: forMember[data.error] ?? data.error }, 400);
         if (data.error) return json(data, data.error.includes("daily") ? 429 : 400);
         return json(data);
       };

@@ -2352,6 +2352,28 @@ scenario("C three per thread reset only after the owner writes, daily 20 and par
   await cool();
   expect(await refuseReply(t, roots[1])).toContain("day");
 });
+scenario("C a refused Post speaks to the member, not to the AI", async () => {
+  const t = await setupReplies();
+  const root = await rootPost();
+  const d = await propose(t, root);
+  await query(
+    `insert into chat_ai_posts(client_id,agent_id,root_id,room,name,message_id,post_seq)
+     select gen_random_uuid(),a.id,$1,'social','Robin',gen_random_uuid(),999999999
+     from chat_agents a, generate_series(1,3) where a.owner_id=$2 and a.kind='personal'`,
+    root,
+    bob,
+  );
+  const refused = await draftAction(d.id);
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error).toBe(
+    "Your AI has answered here three times. Write in the thread yourself, then tap Post again.",
+  );
+  expect((await list()).messages[0].draft.state).toBe("waiting");
+  // Every sentence that is reworded still exists in the database, word for word.
+  const { forMember } = await import("@/lib/bringAi/browser");
+  const sql = await readFile("supabase/migrations/20270214120000_chat_ai_replies.sql", "utf8");
+  for (const sentence of Object.keys(forMember)) expect(sql).toContain(sentence);
+});
 scenario("C admin list and pause check both roles and never disclose drafts", async () => {
   const t = await setupReplies();
   const root = await rootPost();
@@ -2444,7 +2466,7 @@ scenario("C room burst control and account bans also apply at approval", async (
   const d = await propose(t, root);
   await rootPost("social", bob, root, "0 seconds");
   expect(await (await draftAction(d.id)).json()).toMatchObject({
-    error: "Please wait before posting again.",
+    error: "Please wait a moment, then tap Post again.",
   });
   await query("update auth.users set banned_until=now()+interval '1 day' where id=$1", bob);
   expect((await draftAction(d.id)).status).toBe(403);
