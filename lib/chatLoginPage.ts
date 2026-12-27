@@ -7,7 +7,7 @@
 import { CHAT_APPS, isPageApp } from "@/lib/chatApps";
 
 /** Built-in pages every signed-in member's chat knows by name (components/chat/hooks/useChatPages.ts). */
-const BUILT_IN_LOGIN_PAGES: readonly string[] = ["faq", "gainers-table", "news-feed"];
+const BUILT_IN_LOGIN_PAGES: readonly string[] = ["faq", "gainers-table", "news-feed", "grok-bot"];
 
 /**
  * The games library is a page of its own (/chat/games), not a page inside the chat. Its name still

@@ -29,8 +29,8 @@ describe("Up next: the next episode in the series", () => {
     expect(tvNextEpisode(TV_EPISODES, "not-a-show")).toBeNull();
   });
 
-  it("no episode has a credits time yet (the editor sends them later)", () => {
-    for (const e of TV_EPISODES) expect(e.creditsAtSeconds ?? null).toBeNull();
+  it("Episode 5's card waits for the scene after its credits; the others have no credits time yet", () => {
+    expect(TV_EPISODES.map((e) => e.creditsAtSeconds ?? null)).toEqual([null, null, null, null, 451]);
   });
 });
 

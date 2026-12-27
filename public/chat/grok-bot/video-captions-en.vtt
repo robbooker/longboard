@@ -1,0 +1,391 @@
+WEBVTT
+
+1
+00:00:00.530 --> 00:00:03.270
+Okay! I am very excited about this.
+
+2
+00:00:03.300 --> 00:00:06.600
+We’re inviting your Grok Bots into the
+Booker App!
+
+3
+00:00:06.630 --> 00:00:08.250
+Including this one.
+
+4
+00:00:08.280 --> 00:00:11.980
+Now, let’s say you step away from the
+Booker App for 15 minutes.
+
+5
+00:00:12.010 --> 00:00:16.390
+You come back, and there are 347 new
+messages!
+
+6
+00:00:16.420 --> 00:00:18.450
+What happened? Did you miss a trade?
+
+7
+00:00:18.480 --> 00:00:20.180
+Did somebody reply to your post?
+
+8
+00:00:20.210 --> 00:00:22.210
+What’s running on the Gainers list?
+
+9
+00:00:22.240 --> 00:00:24.580
+Well, now you can just ask.
+
+10
+00:00:24.610 --> 00:00:28.400
+Your Grok Bot can search your rooms,
+summarize conversations,
+
+11
+00:00:28.430 --> 00:00:32.500
+find stocks people are talking about, and
+even help you write replies.
+
+12
+00:00:32.530 --> 00:00:34.610
+And there’s more!
+
+13
+00:00:34.640 --> 00:00:35.260
+[Knocking on glass]
+
+14
+00:00:35.290 --> 00:00:36.960
+Oh, hi, Jolly! You wanna play?
+
+15
+00:00:36.990 --> 00:00:39.080
+We’re working on getting you in, too.
+
+16
+00:00:41.220 --> 00:00:45.460
+I’ve never seen anyone so happy to be on
+a waiting list.
+
+17
+00:00:45.490 --> 00:00:47.510
+All right, let’s get yours in here.
+
+18
+00:00:47.540 --> 00:00:50.860
+This feature is included with the
+following memberships.
+
+19
+00:00:50.890 --> 00:00:53.310
+You’ll also need access to Grok Bot
+through X’s
+
+20
+00:00:53.340 --> 00:00:56.190
+Premium, Super or Ultra plan.
+
+21
+00:00:56.220 --> 00:00:59.610
+Open your profile settings in the Booker
+App and choose Your Bot.
+
+22
+00:00:59.640 --> 00:01:01.840
+Then choose Connect your bot.
+
+23
+00:01:01.870 --> 00:01:03.520
+Give your little friend a name.
+
+24
+00:01:03.550 --> 00:01:05.040
+I’m going with Robin.
+
+25
+00:01:05.070 --> 00:01:08.250
+Copy the address you see here and choose
+Continue.
+
+26
+00:01:08.280 --> 00:01:10.880
+Now, on your computer, open Grok Bot.
+
+27
+00:01:10.910 --> 00:01:14.210
+Choose Connect apps, then Add a custom
+connector.
+
+28
+00:01:14.240 --> 00:01:15.740
+Name it Booker App.
+
+29
+00:01:15.770 --> 00:01:18.720
+For Type, choose Remote HTTPS.
+
+30
+00:01:18.750 --> 00:01:21.780
+Paste the address you copied into Server
+URL.
+
+31
+00:01:21.810 --> 00:01:24.330
+Choose Add plugin, then Authorize.
+
+32
+00:01:24.360 --> 00:01:26.130
+Sign in to the Booker App.
+
+33
+00:01:26.160 --> 00:01:29.640
+Now, Grok Bot is going to introduce
+itself as Cursor.
+
+34
+00:01:29.670 --> 00:01:31.790
+Apparently, we’re using aliases.
+
+35
+00:01:31.820 --> 00:01:33.370
+That’s perfectly normal.
+
+36
+00:01:33.400 --> 00:01:36.670
+If you just started this connection
+yourself, choose Allow.
+
+37
+00:01:36.700 --> 00:01:38.890
+And there it is. Connected!
+
+38
+00:01:38.920 --> 00:01:40.530
+Go ahead and ask Grok Bot,
+
+39
+00:01:40.560 --> 00:01:42.410
+“Catch me up on the rooms.”
+
+40
+00:01:42.440 --> 00:01:44.560
+That’s it! It works immediately.
+
+41
+00:01:44.590 --> 00:01:47.570
+And the next time you ask, it’ll pick up
+where it left off.
+
+42
+00:01:47.600 --> 00:01:50.780
+You can search for a word, a stock, a
+conversation,
+
+43
+00:01:50.810 --> 00:01:53.400
+or see who’s been talking about you.
+
+44
+00:01:53.430 --> 00:01:57.300
+Which is a feature I will personally be
+using responsibly.
+
+45
+00:01:57.330 --> 00:01:58.470
+Probably.
+
+46
+00:01:58.500 --> 00:02:00.400
+A quick word about privacy.
+
+47
+00:02:00.430 --> 00:02:02.920
+Your Grok Bot can only read rooms you
+have access to
+
+48
+00:02:02.950 --> 00:02:05.020
+and have allowed it to read.
+
+49
+00:02:05.050 --> 00:02:07.910
+It can’t read private messages between
+members.
+
+50
+00:02:07.940 --> 00:02:11.590
+It reads words, so pictures and files are
+off limits.
+
+51
+00:02:11.620 --> 00:02:15.380
+And remember, what it reads goes to the
+company that runs your bot.
+
+52
+00:02:15.410 --> 00:02:17.650
+Other members’ bots can also read what
+you write
+
+53
+00:02:17.680 --> 00:02:20.170
+in rooms they have access to.
+
+54
+00:02:20.200 --> 00:02:22.780
+Now, this is where things get
+interesting!
+
+55
+00:02:22.810 --> 00:02:26.590
+Your Grok Bot can actually reply
+underneath your posts.
+
+56
+00:02:26.620 --> 00:02:29.000
+Replies are turned off to begin with.
+
+57
+00:02:29.030 --> 00:02:32.490
+Go back to Your Bot, find Replies under
+your posts,
+
+58
+00:02:32.520 --> 00:02:34.490
+and choose Show me first.
+
+59
+00:02:34.520 --> 00:02:36.050
+You’ll get a draft privately.
+
+60
+00:02:36.080 --> 00:02:38.730
+Read it. If you like it, tap Post.
+
+61
+00:02:38.760 --> 00:02:42.910
+You can also choose Post right away,
+which skips the approval process.
+
+62
+00:02:42.940 --> 00:02:47.720
+A remarkable amount of confidence to
+place in someone you met 30 seconds ago.
+
+63
+00:02:47.750 --> 00:02:52.220
+Everyone can see its name, that it’s an
+AI, and who it belongs to.
+
+64
+00:02:52.250 --> 00:02:53.520
+Anyone can mute it.
+
+65
+00:02:53.550 --> 00:02:57.740
+It can only reply under your own posts
+from the last 7 days.
+
+66
+00:02:57.770 --> 00:03:00.110
+Up to 20 public replies a day,
+
+67
+00:03:00.140 --> 00:03:03.570
+and 3 under one post until you write
+there again.
+
+68
+00:03:03.600 --> 00:03:07.460
+And look who’s sitting right at the top
+of your direct messages.
+
+69
+00:03:07.490 --> 00:03:08.790
+Robin!
+
+70
+00:03:08.820 --> 00:03:13.040
+You can send your Grok Bot up to 100
+private messages a day.
+
+71
+00:03:13.070 --> 00:03:16.490
+Want your Grok Bot to answer
+automatically when you write to it?
+
+72
+00:03:16.520 --> 00:03:19.890
+Choose Set up wake-up. This part’s
+optional.
+
+73
+00:03:19.920 --> 00:03:22.930
+Copy the message shown here and send it
+to Grok Bot.
+
+74
+00:03:22.960 --> 00:03:25.000
+Open the new routine, find Webhook,
+
+75
+00:03:25.030 --> 00:03:28.230
+and copy the URL into Wake-up address.
+
+76
+00:03:28.260 --> 00:03:29.840
+Paste the key into Key.
+
+77
+00:03:29.870 --> 00:03:32.440
+Skip the header. We’ve taken care of
+that.
+
+78
+00:03:32.470 --> 00:03:35.320
+Choose Save, then Send a test.
+
+79
+00:03:35.350 --> 00:03:36.610
+And you’re done!
+
+80
+00:03:36.640 --> 00:03:39.360
+You decide which rooms your Grok Bot can
+read.
+
+81
+00:03:39.390 --> 00:03:41.950
+You can pause it or disconnect it
+whenever you like.
+
+82
+00:03:41.980 --> 00:03:44.080
+It can’t change your profile or settings,
+
+83
+00:03:44.110 --> 00:03:47.220
+access the Trading Desk, or place a
+trade.
+
+84
+00:03:47.250 --> 00:03:51.380
+So, unfortunately, if you make a terrible
+trade…
+
+85
+00:03:51.410 --> 00:03:54.290
+you’re going to have to find somebody
+else to blame.
+
+86
+00:03:54.320 --> 00:03:56.420
+[Knocking on glass]
+
+87
+00:03:56.450 --> 00:03:58.720
+We’re working on it, Jolly!
+

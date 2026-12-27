@@ -84,6 +84,10 @@ try {
   if (mode === 'off') {
     const res = await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
     assert.equal(res.status(), 404, '/chat/your-ai/chat is 404 when off');
+    await p.goto(base + '/chat?page=grok-bot', { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('textarea[aria-label^="Message "]');
+    await pause(500);
+    assert.equal(await p.$('[data-grok-bot-guide]'), null, 'the guide does not open when Your AI is off');
     console.log('PASS chat-your-ai-talk:off');
   } else {
     let settingsState = {
@@ -763,6 +767,57 @@ try {
     await p.waitForFunction(() => [...document.querySelectorAll('[data-chat-msg="ai"]')].some((el) => el.textContent.includes('TSLA came up twice')));
     for (let i = 0; i < 50 && !readCalls.includes(seqCounter); i += 1) await pause(100);
     assert.ok(readCalls.includes(seqCounter), 'read once it is on screen');
+
+    // 10. The guide to connecting a Grok Bot is a page of the chat
+    const guideFits = () =>
+      p.evaluate(() => {
+        const page = document.querySelector('[data-grok-bot-guide]');
+        return page.scrollWidth <= page.clientWidth && document.documentElement.scrollWidth <= window.innerWidth;
+      });
+    for (const [name, viewport, theme] of [['desktop', desktop, 'light'], ['phone', phone, 'dark'], ['narrow', narrow, 'light']]) {
+      await p.setViewport(viewport);
+      await setTheme(p, theme);
+      await p.goto(base + '/chat?page=grok-bot', { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-grok-bot-guide] [data-grok-video-spot]');
+      await pause(400);
+      assert.ok(await guideFits(), `the guide does not scroll sideways: ${name}`);
+      await p.waitForFunction(() => document.querySelector('[data-grok-video-spot] video').networkState === 1);
+      if (shots) await pause(1000).then(() => p.screenshot({ path: `${shots}/6-guide-${name}.png` }));
+      if (name !== 'narrow') {
+        await p.$eval('[data-grok-bot-guide]', (page) => {
+          page.scrollTop += page.querySelectorAll('li img')[6].getBoundingClientRect().top - 120;
+        });
+        await p.waitForFunction(() => [...document.querySelectorAll('[data-grok-bot-guide] li img')].slice(6, 8).every((i) => i.complete && i.naturalWidth > 0));
+        await pause(200);
+        if (shots) await p.screenshot({ path: `${shots}/6-guide-${name}-step.png` });
+      }
+    }
+    // The video: nothing of it is loaded before Play, and its captions come from this site
+    const video = await p.$eval('[data-grok-video-spot] video', (v) => ({ preload: v.preload, network: v.networkState, track: v.querySelector('track').src, poster: v.poster }));
+    assert.equal(video.preload, 'none');
+    assert.notEqual(video.network, 2, 'the video waits for Play');
+    for (const [url, type] of [[video.track, /text\/vtt/], [video.poster, /image\/webp/]]) {
+      const answer = await p.evaluate((u) => fetch(u).then((r) => ({ status: r.status, type: r.headers.get('content-type') })), url);
+      assert.equal(answer.status, 200, url);
+      assert.match(answer.type, type);
+    }
+    await p.setViewport(phone);
+    await p.$$eval('[data-grok-bot-guide] li img', (els) => els[7].closest('button').click());
+    await p.waitForSelector('[data-grok-bot-guide] dialog[open] img');
+    await pause(300);
+    assert.ok(await p.$eval('[data-grok-bot-guide] dialog img', (i) => i.getBoundingClientRect().width >= 340), 'a phone picture fills the screen');
+    if (shots) await p.screenshot({ path: `${shots}/6-guide-larger-phone.png` });
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('[data-grok-bot-guide] dialog[open]'));
+    await p.$$eval('[data-grok-bot-guide] li img', (els) => els[6].closest('button').click());
+    await p.waitForSelector('[data-grok-bot-guide] dialog[open] img');
+    await pause(300);
+    const wide = await p.$eval('[data-grok-bot-guide] dialog img', (i) => ({ width: i.getBoundingClientRect().width, left: i.parentElement.scrollLeft, room: i.parentElement.scrollWidth - i.parentElement.clientWidth }));
+    assert.ok(wide.width > 900 && wide.room > 500, 'a computer picture is larger than the phone and scrolls sideways');
+    assert.ok(Math.abs(wide.left - wide.room / 2) < 3, `it starts at the middle ${JSON.stringify(wide)}`);
+    if (shots) await p.screenshot({ path: `${shots}/6-guide-larger-computer-on-phone.png` });
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('[data-grok-bot-guide] dialog[open]'));
 
     console.log('PASS chat-your-ai-talk:on');
   }
