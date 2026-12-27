@@ -610,13 +610,13 @@ export function mutedPersonalAisInReplies(
 }
 
 export type ChatPageFetchResult =
-  | { kind: "ok"; data: YourAiChatList }
+  | { kind: "ok"; data: YourAiChatList; complete?: boolean }
   | { kind: "unauthorized"; message: string }
   | { kind: "forbidden"; message: string; step?: boolean }
   | { kind: "not_found" }
   | { kind: "error"; message: string };
 
-/** Fetches consecutive full chat list pages (up to maxPages, default 10), stopping on any error. */
+/** Fetches consecutive full chat list pages (up to maxPages, default 10), stopping on any error. `complete`: the last page was not full. */
 export async function fetchChatPagesFrom(
   startAfter: number,
   fetchPage: (after: number) => Promise<ChatPageFetchResult>,
@@ -636,7 +636,7 @@ export async function fetchChatPagesFrom(
     cursor = highest;
   }
   if (!lastData) return { kind: "error", message: "" };
-  return { kind: "ok", data: { ...lastData, messages: merged } };
+  return { kind: "ok", data: { ...lastData, messages: merged }, complete: lastData.messages.length < 50 };
 }
 
 /** Updates one admin row from a successful pause/resume response when the follow-up list reload fails. */

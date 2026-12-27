@@ -229,7 +229,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   );
 
   const applyList = useCallback(
-    (data: YourAiChatList, initial: boolean) => {
+    (data: YourAiChatList, initial: boolean, complete = data.messages.length < 50) => {
       if (!mountedRef.current) return;
       const wasOpen = openRef.current;
       openRef.current = data.open;
@@ -255,7 +255,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
 
       const maxSeq = merged.reduce((m, item) => (item.seq > m ? item.seq : m), 0);
       // Every later list starts at the cursor: a page that is not full means nothing is missing any more.
-      if (!initial && data.messages.length < 50) setHistoryIncomplete(false);
+      if (!initial && complete) setHistoryIncomplete(false);
       const restored = restoredDraftRef.current;
       if (restored && storedDraftArrived(restored, merged)) {
         restoredDraftRef.current = null;
@@ -409,7 +409,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
           // Asked before the last send, draft tap, or clear: ask again once right away even when not waiting.
           retryStaleNow = !retriedStale;
         } else if (res.kind === "ok") {
-          applyList(res.data, false);
+          applyList(res.data, false, res.complete);
           if (!res.data.open || !res.data.waiting) return;
         } else if (res.kind === "unauthorized") {
           setFatal({ kind: "signed_out", message: res.message });

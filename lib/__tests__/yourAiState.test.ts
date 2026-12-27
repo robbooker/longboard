@@ -829,6 +829,7 @@ describe("Review G: ten independent review fixes", () => {
     });
 
     const cursors: number[] = [];
+    const complete = (r: unknown) => (r as { complete?: boolean }).complete;
     const res = await fn!(10, async (after) => {
       cursors.push(after);
       if (after === 10) return { kind: "ok", data: makePage(11, 50, true) };
@@ -837,6 +838,8 @@ describe("Review G: ten independent review fixes", () => {
     expect(cursors).toEqual([10, 60]);
     expect(res.kind).toBe("ok");
     expect(res.data?.messages).toHaveLength(55);
+    // 55 messages came, and still nothing is missing: the last page was not full
+    expect(complete(res)).toBe(true);
     expect(res.data?.waiting).toBe(false);
 
     // Caps at maxPages (10)
@@ -848,6 +851,7 @@ describe("Review G: ten independent review fixes", () => {
     expect(pageCalls).toBe(10);
     expect(capped.kind).toBe("ok");
     expect(capped.data?.messages).toHaveLength(500);
+    expect(complete(capped)).toBe(false);
 
     // Stops on error
     const errRes = await fn!(0, async (after) => {

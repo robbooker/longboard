@@ -191,6 +191,7 @@ try {
       },
     ];
     let adminListCalls = 0;
+    let failNextMute = false;
     const adminPauseCalls = [];
     const mutePosts = [];
     let mutedAgentIds = [];
@@ -660,6 +661,11 @@ try {
       if (interceptRoom && url.pathname === '/api/chat/agents/mutes') {
         if (req.method() === 'POST') {
           const body = JSON.parse(req.postData() || '{}');
+          if (failNextMute) {
+            failNextMute = false;
+            req.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'busy' }) });
+            return;
+          }
           mutePosts.push(body);
           if (body.muted) mutedAgentIds = [...new Set([...mutedAgentIds, body.agentId])];
           else mutedAgentIds = mutedAgentIds.filter((id) => id !== body.agentId);
@@ -946,8 +952,8 @@ try {
     assert.ok(memberMenuItems.includes('Mute this AI'), `member menu has Mute this AI: ${memberMenuItems}`);
     assert.ok(!memberMenuItems.includes('Edit'), `member menu has no Edit: ${memberMenuItems}`);
     assert.ok(!memberMenuItems.includes('Delete'), `member menu has no Delete: ${memberMenuItems}`);
-    if (shots) {
-      await p.screenshot({ path: `${shots}/3a-room-member-menu-phone.png` });
+    // The panel is drawn anew at desktop size: wait for the reply before touching it
+    const toDesktop = async () => {
       await p.setViewport(desktop);
       await p.waitForSelector('[data-pinned-message-id] [data-membership="ai"]');
       await p.waitForFunction(
@@ -958,6 +964,10 @@ try {
         {},
         bobReplyId,
       );
+    };
+    if (shots) {
+      await p.screenshot({ path: `${shots}/3a-room-member-menu-phone.png` });
+      await toDesktop();
       const isMenuOpen = await p.$eval(`[data-thread-message-id="${bobReplyId}"] details`, (el) => el.open);
       if (!isMenuOpen) {
         await p.click(`[data-thread-message-id="${bobReplyId}"] summary`);
@@ -965,8 +975,7 @@ try {
       }
       await p.screenshot({ path: `${shots}/6a-room-desktop.png` });
     } else {
-      await p.setViewport(desktop);
-      await p.waitForSelector('[data-pinned-message-id] [data-membership="ai"]');
+      await toDesktop();
     }
 
     // Clicking Mute this AI posts to /api/chat/agents/mutes, hides Scout's reply, and shows muted unmute bar (Review G Point 3)
@@ -975,6 +984,17 @@ try {
       await p.click(`[data-thread-message-id="${bobReplyId}"] summary`);
       await pause(120);
     }
+    // A mute that fails says so where it can be seen: the menu closed on the tap and opens again
+    failNextMute = true;
+    await p.click(`[data-thread-message-id="${bobReplyId}"] [data-menu-mute-ai]`);
+    await p.waitForFunction(
+      (id) => {
+        const line = document.querySelector(`[data-thread-message-id="${id}"] [data-mute-error]`);
+        return line?.textContent.includes('Could not save. Try again.') && line.getBoundingClientRect().height > 0;
+      },
+      {},
+      bobReplyId,
+    );
     await p.click(`[data-thread-message-id="${bobReplyId}"] [data-menu-mute-ai]`);
     await p.waitForFunction((id) => !document.querySelector(`[data-thread-message-id="${id}"]`), {}, bobReplyId);
     assert.deepEqual(mutePosts.at(-1), { agentId: scoutAgentId, muted: true });

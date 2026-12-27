@@ -57,7 +57,7 @@ export default function ChatPersonalAisAdmin() {
         setNote(nextPaused ? `${agent.name} paused.` : `${agent.name} resumed.`);
       } else {
         setAgents((cur) => applyAdminPauseFallback(cur, agent.id, nextPaused));
-        setNote(refreshed.message || BUSY_MSG);
+        setNote(`${agent.name} ${nextPaused ? "paused" : "resumed"}. The list could not refresh.`);
       }
     } else if (res.kind === "not_found" || res.kind === "forbidden" || res.kind === "unauthorized") {
       setState("hidden");

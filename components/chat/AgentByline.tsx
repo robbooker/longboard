@@ -2,7 +2,7 @@
 // #450: how an agent's post is shown: its name, an "Agent" badge and "run by <owner>", on every
 // screen size. Its larger view (tap the name or picture) offers Mute, which hides that agent's
 // posts for you. The muted list is read once per page, only when an agent post is on screen.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChatMessageAgent } from "@/lib/chatAgents";
 import ChatIcon from "./ChatIcon";
 import type { PicturePerson } from "./MemberPictureView";
@@ -115,9 +115,11 @@ export function PersonalAiMuteMenuItem({ agent }: { agent: ChatMessageAgent }) {
   const isMuted = useAgentMuted(agent.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button
+        ref={button}
         type="button"
         disabled={busy}
         data-menu-mute-ai=""
@@ -128,6 +130,8 @@ export function PersonalAiMuteMenuItem({ agent }: { agent: ChatMessageAgent }) {
             await setAgentMuted(agent.id, !isMuted);
           } catch {
             setError("Could not save. Try again.");
+            // The menu closed on the tap: open it again, or nobody sees this.
+            button.current?.closest("details")?.setAttribute("open", "");
           } finally {
             setBusy(false);
           }
