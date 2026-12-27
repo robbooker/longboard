@@ -12,7 +12,7 @@ import { CHAT_UUID } from "@/lib/chatMembers";
 import { parseChatRoom, isRecordingRoom, isWhatsNewRoom } from "@/lib/publicChat";
 
 const fields =
-  "id,room_slug,guest_id,member_id,author_label,body,bot_slug,reply_to_id,created_at,edited_at,deleted_at,removed,revision,attachment_ids,client_id,buddy_status,unread_seq";
+  "id,room_slug,guest_id,member_id,agent_id,author_label,body,bot_slug,reply_to_id,created_at,edited_at,deleted_at,removed,revision,attachment_ids,client_id,buddy_status,unread_seq";
 
 import type { ChatAuthResult } from "@/lib/chatAuth";
 export async function readThread(req: NextRequest, auth: ChatAuthResult) {

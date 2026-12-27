@@ -14,7 +14,7 @@ import { ROOM_WINDOW_LIMIT } from "@/lib/chatRoomPages";
 import type { ChatAuthResult } from "@/lib/chatAuth";
 
 const MESSAGE_COLUMNS =
-  "id,room_slug,guest_id,member_id,author_label,body,bot_slug,reply_to_id,created_at,edited_at,deleted_at,removed,revision,attachment_ids,client_id,buddy_status,unread_seq";
+  "id,room_slug,guest_id,member_id,agent_id,author_label,body,bot_slug,reply_to_id,created_at,edited_at,deleted_at,removed,revision,attachment_ids,client_id,buddy_status,unread_seq";
 // Room-level messages in the latest page of a room.
 const LATEST_PAGE = 80;
 

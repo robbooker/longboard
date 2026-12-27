@@ -1,3 +1,4 @@
+import { tokenizeChatMessage } from "@/lib/boardroomChatLinks";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import { readFile, writeFile, unlink } from "node:fs/promises";
@@ -1008,6 +1009,8 @@ scenario("4 resting connections allow protocol and rotation but return no tool d
     expect.soft(res.status).toBe(200);
   }
   const inputs: Record<string, object> = {
+    owner_posts: { limit: 10 },
+    reply_under_owner_post: { message: randomUUID(), text: "ok" },
     send_to_owner: { text: "hello" },
     catch_up: { limit: 10 },
     read_room: { room: "social", limit: 1 },
@@ -1300,9 +1303,12 @@ const saveWake = async () => {
 const vaultCount = () => scalar("(select count(*)::int from vault.secrets)");
 const ageKnock = (n: number) =>
   query("update chat_ai_threads set last_attempt=now()-$1*interval '1 second'", n);
-scenario("private tools announce the sole write and refuse unsolicited answers", async () => {
+scenario("private and public tools announce writes and refuse unsolicited answers", async () => {
   const t = await freshBob();
-  expect(tools.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name)).toEqual(["send_to_owner"]);
+  expect(tools.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name)).toEqual([
+    "send_to_owner",
+    "reply_under_owner_post",
+  ]);
   expect((await read(t, "whoami")).privateChat).toBe(true);
   expect((await answer(t, "advert")).isError).toBe(true);
   expect((await read(t, "my_messages")).messages).toEqual([]);
@@ -2067,4 +2073,505 @@ scenario("B4 a coalesced send stays recoverable even after a long idle period", 
   expect((await list()).knockIn).toBe(0);
   expect((await (await asBob({ retry: true })).json()).delivery).toBe("accepted");
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+async function replyFixture() {
+  // The mobile fixture starts with more than 30 recent posts. Exercise the
+  // real sender with a clean ten-minute window inside this test transaction.
+  await query(
+    "update longboard_chat_messages set created_at=now()-interval '2 days' where guest_id=(select id from longboard_chat_members where user_id=$1) and created_at>now()-interval '1 day'",
+    bob,
+  );
+  return freshBob();
+}
+const mode = (replies: string) => bobSettings({ replies });
+const propose = (t: string, message: string, text = "Public reply") =>
+  read(t, "reply_under_owner_post", { message, text });
+const refuseReply = async (t: string, message: string, text = "No") => {
+  const r = await (await call(t, "reply_under_owner_post", { message, text })).json();
+  expect(r.result?.isError).toBe(true);
+  return r.result.content[0].text;
+};
+const cannot = "I can only reply under your own recent posts in rooms you can write in.";
+const setupReplies = async (auto = false) => {
+  const t = await replyFixture();
+  await bobSettings({ name: "Robin" });
+  expect((await mode("ask")).status).toBe(200);
+  if (auto) expect((await mode("post")).status).toBe(200);
+  return t;
+};
+const rootPost = async (room = "social", owner = bob, parent: string | null = null, age = "2 hours") =>
+  (
+    await query(
+      "insert into longboard_chat_messages(member_id,guest_id,author_label,room_slug,body,reply_to_id,created_at) select id,id,display_name,$1,'Owner topic',$2,now()-$3::interval from longboard_chat_members where user_id=$4 returning id",
+      room,
+      parent,
+      age,
+      owner,
+    )
+  ).id as string;
+const draftAction = (id: string, action = "post") => asBob({ draft: { id, action } });
+const postedCount = () => scalar("(select count(*)::int from chat_ai_posts)");
+scenario("C positions start off, ask first, thread root and plain links", async () => {
+  const t = await replyFixture();
+  const root = await rootPost();
+  expect((await read(t, "whoami")).replies).toBe("off");
+  expect(await refuseReply(t, root)).toContain("Your AI");
+  await bobSettings({ name: "Robin" });
+  expect((await (await mode("post")).json()).replies).toBe("ask");
+  expect((await (await mode("post")).json()).replies).toBe("post");
+  const other = await rootPost("social", alice, root);
+  const posts = await read(t, "owner_posts", { limit: 20 });
+  expect(posts.posts).toContainEqual(expect.objectContaining({ id: root, remaining: 3 }));
+  const internal = issuer + "/chat?room=social#chat-message-" + root;
+  const r = await propose(t, other, "<b>no</b> https://bad.example/test www.bad.com x.org " + internal);
+  expect(r.state).toBe("posted");
+  const row = await query("select * from longboard_chat_messages where id=$1", r.message);
+  expect(row.reply_to_id).toBe(root);
+  expect(row.agent_id).toBeTruthy();
+  expect(
+    tokenizeChatMessage(row.body as string)
+      .filter((x) => x.kind === "link")
+      .map((x) => x.value),
+  ).toEqual([internal]);
+  expect(
+    (await (await call(t, "reply_under_owner_post", { message: root, text: "x".repeat(1501) })).json()).error
+      .code,
+  ).toBe(-32602);
+});
+for (const kind of [
+  "other",
+  "owner reply in other thread",
+  "bot",
+  "agent",
+  "removed",
+  "deleted",
+  "old",
+  "disabled",
+  "forged",
+  "DM",
+  "announcement",
+  "admins",
+  "mgmt",
+  "closed",
+  "read only",
+])
+  scenario("C denies " + kind, async () => {
+    const t = await setupReplies(true);
+    let id = await rootPost();
+    if (kind === "other") id = await rootPost("social", alice);
+    if (kind === "owner reply in other thread")
+      id = await rootPost("social", bob, await rootPost("social", alice));
+    if (kind === "forged") id = randomUUID();
+    if (kind === "DM") id = await scalar("(select id from longboard_chat_direct_messages limit 1)");
+    if (kind === "old") id = await rootPost("social", bob, null, "7 days 1 second");
+    if (kind === "disabled") await bobSettings({ rooms: { social: false } });
+    if (kind === "closed")
+      await query(
+        "update longboard_chat_room_state set is_open=false,paused_by=$1,paused_at=now() where room_slug='social'",
+        alice,
+      );
+    const set: Record<string, string> = {
+      removed: "removed=true",
+      deleted: "deleted_at=now()",
+      bot: "bot_slug='buddy',guest_id=null",
+      agent: "agent_id=gen_random_uuid()",
+      announcement: "room_slug='lb-announcements'",
+      admins: "room_slug='admins'",
+      mgmt: "room_slug='mgmt'",
+      "read only": "room_slug='gainers'",
+    };
+    if (set[kind]) {
+      await query("set local session_replication_role=replica");
+      await query("update longboard_chat_messages set " + set[kind] + " where id=$1", id);
+      await query("set local session_replication_role=origin");
+    }
+    expect(await refuseReply(t, id)).toBe(cannot);
+    expect(await postedCount()).toBe(0);
+  });
+for (const blocks of ["the owner blocked them", "they blocked the owner"])
+  scenario("C stays out of a reply when " + blocks, async () => {
+    const t = await setupReplies(true);
+    const root = await rootPost();
+    const theirs = await rootPost("social", alice, root);
+    const pair = blocks === "the owner blocked them" ? [bob, alice] : [alice, bob];
+    await query(
+      "insert into longboard_chat_blocks(blocker_id,blocked_id) select a.id,b.id from longboard_chat_members a,longboard_chat_members b where a.user_id=$1 and b.user_id=$2 returning blocker_id",
+      ...pair,
+    );
+    expect(await refuseReply(t, theirs)).toBe(cannot);
+    expect((await propose(t, root)).state).toBe("posted");
+  });
+scenario("C a private draft can be discarded, never rewritten, and racing approvals post once", async () => {
+  const t = await setupReplies();
+  const root = await rootPost();
+  const d = await propose(t, root, "Original");
+  expect((await list()).messages[0]).toMatchObject({
+    id: d.id,
+    text: "Original",
+    draft: { room: "social", state: "waiting", root },
+  });
+  expect((await asBob({ draft: { action: "post", id: d.id, text: "changed" } })).status).toBe(400);
+  expect((await chat({ draft: { action: "post", id: d.id } })).status).toBe(403);
+  expect((await (await draftAction(d.id, "discard")).json()).state).toBe("discarded");
+  await draftAction(d.id);
+  expect(await postedCount()).toBe(0);
+  const next = await propose(t, root);
+  const both = await Promise.all([draftAction(next.id), draftAction(next.id)]);
+  const results = await Promise.all(both.map((x) => x.json()));
+  expect(results[0].state).toBe("posted");
+  expect(results[0].message).toBe(results[1].message);
+  expect(await postedCount()).toBe(1);
+});
+for (const loss of ["room", "membership", "pause", "disconnect", "age", "root", "switch", "boardroom"])
+  scenario("C draft expires on " + loss, async () => {
+    const t = await setupReplies();
+    const root = await rootPost(loss === "boardroom" ? "main" : "social");
+    const d = await propose(t, root);
+    if (loss === "room") await bobSettings({ rooms: { social: false } });
+    if (loss === "boardroom")
+      await query("delete from user_tags where user_id=$1 and tag='boardroom-cohort-2'", bob);
+    if (loss === "membership") await query("delete from profiles where id=$1", bob);
+    if (loss === "pause") {
+      await bobSettings({ paused: true });
+      await bobSettings({ paused: false });
+    }
+    if (loss === "disconnect") await bobSettings({ disconnect: true });
+    if (loss === "age") await query("update chat_ai_messages set created_at=now()-interval '24 hours'");
+    if (loss === "root") await query("update longboard_chat_messages set removed=true where id=$1", root);
+    if (loss === "switch") await mode("off");
+    await draftAction(d.id);
+    expect((await list()).messages[0].draft.state).toBe("expired");
+    expect(await postedCount()).toBe(0);
+  });
+scenario(
+  "C personal replies notify only the owner, never tag, call Helper, or change others' unread",
+  async () => {
+    const t = await setupReplies(true);
+    const root = await rootPost("main");
+    await rootPost("main", alice, root);
+    await query("insert into chat_agents(owner_id,name) values($1,'Quill')", alice);
+    const unread = () => scalar("chat_room_unread($1,'{main}')->'roomMessageCounts'->>'main'", alice);
+    const before = await unread();
+    const r = await propose(t, root, "@Buddy @Alice @Quill hello");
+    expect(
+      await scalar("(select array_agg(account_id) from chat_room_mentions where message_id=$1)", r.message),
+    ).toEqual([bob]);
+    for (const table of [
+      "chat_agent_mentions",
+      "chat_message_tags",
+      "chat_buddy_jobs",
+      "chat_ai_insights_answers",
+    ])
+      expect(
+        await scalar(
+          "(select count(*)::int from " +
+            table +
+            " where " +
+            (table === "chat_ai_insights_answers" ? "trigger_message_id" : "message_id") +
+            "=$1)",
+          r.message,
+        ),
+      ).toBe(0);
+    expect(
+      await scalar(
+        "(select count(*)::int from chat_push_jobs j join chat_room_mentions n on n.id=j.source_id where n.message_id=$1 and n.account_id<>$2)",
+        r.message,
+        bob,
+      ),
+    ).toBe(0);
+    expect(await unread()).toBe(before);
+    expect(JSON.stringify(await scalar("chat_activity_inbox($1,'{main}')", bob))).toContain(
+      "Robin answered under your post",
+    );
+    expect(await scalar("(select count(*)::int from chat_model_room_messages where id=$1)", r.message)).toBe(
+      0,
+    );
+  },
+);
+scenario("C byline survives rename and disconnect, mute works, edits fail and owner may delete", async () => {
+  const t = await setupReplies(true);
+  const root = await rootPost();
+  const r = await propose(t, root);
+  await bobSettings({ name: "Jay" });
+  await bobSettings({ disconnect: true });
+  const label = await query("select * from chat_agent_message_identities(array[$1]::uuid[])", r.message);
+  expect(label).toMatchObject({ name: "Robin", owner_name: "Bob", kind: "personal" });
+  expect(await scalar("chat_agent_mute_set($1,$2,true)", alice, label.agent_id)).toBe(true);
+  await query("savepoint no_edit");
+  await expect(
+    query("select change_chat_message($1,$2,'social','edit','new','Public reply')", bob, r.message),
+  ).rejects.toThrow(/message_forbidden/);
+  await query("rollback to no_edit");
+  expect(await scalar("change_chat_message($1,$2,'social','delete')->>'deletedId'", bob, r.message)).toBe(
+    r.message,
+  );
+});
+scenario("C public names exclude staff, bots, members and developers on enable and rename", async () => {
+  await replyFixture();
+  await query("insert into chat_agents(owner_id,name) values($1,'Quill')", alice);
+  for (const name of ["A l i c e", "Ｂｕｄｄｙ", "Rob Booker", "Q u ill", "AI Insights"]) {
+    await bobSettings({ name });
+    expect((await mode("ask")).status).toBe(409);
+    expect((await (await bobSettings({ status: true })).json()).replies).toBe("off");
+  }
+  await bobSettings({ name: "Robin" });
+  await mode("ask");
+  expect((await bobSettings({ name: "alice" })).status).toBe(409);
+});
+scenario("C three per thread reset only after the owner writes, daily 20 and parallel sends", async () => {
+  const t = await setupReplies(true);
+  const root = await rootPost();
+  const cool = () =>
+    query(
+      "update longboard_chat_messages set created_at=now()-interval '3 minutes' where agent_id is not null",
+    );
+  for (let i = 0; i < 2; i++) {
+    await propose(t, root, "x".repeat(1500));
+    await cool();
+  }
+  const pair = await Promise.all([
+    call(t, "reply_under_owner_post", { message: root, text: "three" }),
+    call(t, "reply_under_owner_post", { message: root, text: "four" }),
+  ]);
+  expect(await postedCount()).toBe(3);
+  expect((await Promise.all(pair.map((x) => x.json()))).filter((x) => x.result.isError)).toHaveLength(1);
+  await cool();
+  await rootPost("social", alice, root);
+  expect(await refuseReply(t, root)).toContain("thread");
+  await rootPost("social", bob, root, "2 minutes");
+  await propose(t, root);
+  for (let i = 4; i < 19; i++) {
+    await cool();
+    await propose(t, await rootPost());
+  }
+  await cool();
+  const roots = [await rootPost(), await rootPost()];
+  await Promise.all(roots.map((message) => call(t, "reply_under_owner_post", { message, text: "twenty" })));
+  expect(await postedCount()).toBe(20);
+  await cool();
+  expect(await refuseReply(t, roots[1])).toContain("day");
+});
+scenario("C admin list and pause check both roles and never disclose drafts", async () => {
+  const t = await setupReplies();
+  const root = await rootPost();
+  await propose(t, root, "NOT FOR ADMIN");
+  const path = "/api/ai/admin";
+  const { POST: manageAi } = await import("@/app/api/ai/admin/route");
+  const req = (body: object) =>
+    manageAi(
+      new Request(issuer + path, { method: "POST", body: JSON.stringify(body), headers: { origin: issuer } }),
+    );
+  const login = (id = alice) =>
+    admin.user.mockResolvedValueOnce({
+      ok: true,
+      user: { id, role: "admin" },
+      access: { admin: true, longboard: true },
+    });
+  signIn(bob, true);
+  expect((await req({ list: true })).status).toBe(403);
+  login(bob);
+  expect((await req({ list: true })).status).toBe(403);
+  login();
+  const result = await (await req({ list: true })).json();
+  expect(JSON.stringify(result)).not.toContain("NOT FOR ADMIN");
+  const row = result.agents.find((r: { owner: string }) => r.owner === "Bob");
+  expect(row).toMatchObject({ name: "Robin", replies: "ask", replies7d: 0, paused: false });
+  login();
+  expect((await req({ agent: row.id, paused: true })).status).toBe(200);
+  expect((await list()).messages[0].draft.state).toBe("expired");
+  login();
+  expect((await req({ agent: row.id, paused: false })).status).toBe(200);
+  expect((await read(t, "whoami")).replies).toBe("ask");
+});
+scenario("C two different drafts race for the last daily slot, moderator can remove the winner", async () => {
+  const t = await setupReplies(true);
+  const root = await rootPost();
+  for (let i = 0; i < 2; i++) {
+    await propose(t, root);
+    await query(
+      "update longboard_chat_messages set created_at=now()-interval '2 minutes' where agent_id is not null",
+    );
+  }
+  await query(
+    "insert into chat_ai_posts(client_id,agent_id,root_id,room,name) select gen_random_uuid(),a.id,gen_random_uuid(),'social',a.name from chat_agents a,generate_series(1,17) where a.owner_id=$1 and a.kind='personal'",
+    bob,
+  );
+  await mode("ask");
+  const a = await propose(t, root, "A"),
+    b = await propose(t, await rootPost(), "B");
+  await query(
+    "update longboard_chat_messages set created_at=now()-interval '2 minutes' where agent_id is not null",
+  );
+  const both = await Promise.all([draftAction(a.id), draftAction(b.id)]);
+  expect(await postedCount()).toBe(20);
+  const results = await Promise.all(both.map((x) => x.json()));
+  const win = results.find((x) => x.state === "posted");
+  expect(
+    await scalar(
+      "change_chat_message($1,$2,'social','delete',null,null,true)->>'deletedId'",
+      alice,
+      win.message,
+    ),
+  ).toBe(win.message);
+  expect(await postedCount()).toBe(20);
+});
+scenario("C owner_posts drops stale waiting flags before any private list", async () => {
+  const t = await setupReplies();
+  const root = await rootPost();
+  const d = await propose(t, root);
+  await query("update chat_ai_messages set created_at=now()-interval '25 hours' where id=$1", d.id);
+  const posts = await read(t, "owner_posts", { limit: 200 });
+  expect(posts.posts).toContainEqual(expect.objectContaining({ id: root, waiting: false }));
+});
+scenario("C 1500 characters can include a plain external URL", async () => {
+  const t = await setupReplies(true);
+  const r = await propose(t, await rootPost(), "https://bad.example".padEnd(1500, "x"));
+  expect(r.state).toBe("posted");
+});
+scenario("C a forged personal permit cannot stamp a normal room message", async () => {
+  await setupReplies(true);
+  const root = await rootPost();
+  await query("select set_config('chat.personal_send',gen_random_uuid()::text,true)");
+  await query("savepoint forged");
+  await expect(rootPost("social", bob, root)).rejects.toThrow(/agent_send_required/);
+  await query("rollback to forged");
+  expect(await postedCount()).toBe(0);
+});
+scenario("C room burst control and account bans also apply at approval", async () => {
+  const t = await setupReplies();
+  const root = await rootPost();
+  const d = await propose(t, root);
+  await rootPost("social", bob, root, "0 seconds");
+  expect(await (await draftAction(d.id)).json()).toMatchObject({
+    error: "Please wait before posting again.",
+  });
+  await query("update auth.users set banned_until=now()+interval '1 day' where id=$1", bob);
+  expect((await draftAction(d.id)).status).toBe(403);
+  expect(await postedCount()).toBe(0);
+  await query("update auth.users set banned_until=null where id=$1", bob);
+  expect((await list()).messages[0].draft.state).toBe("expired");
+});
+for (const direct of [false, true])
+  scenario("F root hard deletion removes personal replies only " + direct, async () => {
+    const t = await setupReplies(true),
+      root = await rootPost();
+    const human = await rootPost("social", alice, root);
+    const r = await propose(t, root);
+    if (direct) await query("delete from longboard_chat_messages where id=$1", root);
+    else await scalar("change_chat_message($1,$2,'social','delete',null,null,true)", alice, root);
+    expect(await scalar("(select count(*)::int from longboard_chat_messages where id=$1)", r.message)).toBe(
+      0,
+    );
+    expect(await query("select reply_to_id from longboard_chat_messages where id=$1", human)).toEqual({
+      reply_to_id: null,
+    });
+    expect(await postedCount()).toBe(1);
+  });
+scenario("F one statement may delete a root together with its personal reply", async () => {
+  const t = await setupReplies(true),
+    root = await rootPost();
+  const human = await rootPost("social", alice, root);
+  const r = await propose(t, root);
+  // Clearing a room or removing an account hits both rows in the same command.
+  await query("delete from longboard_chat_messages where id=any($1::uuid[])", [root, r.message, human]);
+  expect(
+    await scalar("(select count(*)::int from longboard_chat_messages where id=any($1::uuid[]))", [
+      root,
+      r.message,
+      human,
+    ]),
+  ).toBe(0);
+});
+scenario("F pins keep both personal and developer names", async () => {
+  const t = await setupReplies(true),
+    root = await rootPost();
+  const r = await propose(t, root);
+  const dev = randomUUID();
+  await query("insert into chat_agents(id,owner_id,name) values($1,$2,'Quill')", dev, bob);
+  await query("select set_config('chat.agent_id',$1,true)", dev);
+  const other = await rootPost("social", bob, root);
+  for (const [id, name] of [
+    [r.message, "Robin"],
+    [other, "Quill"],
+  ]) {
+    const pin = await scalar("set_chat_room_message_pin($1,'social',$2,true)->'pins'", alice, id);
+    expect(pin).toContainEqual(
+      expect.objectContaining({
+        messageId: id,
+        authorLabel: name,
+        memberId: null,
+        agent: expect.objectContaining({
+          id: expect.any(String),
+          name,
+          owner: "Bob",
+          ...(name === "Robin" ? { kind: "personal" } : {}),
+        }),
+      }),
+    );
+  }
+});
+scenario("F thread repliers have an agent identity alone", async () => {
+  const t = await setupReplies(true),
+    root = await rootPost();
+  const r = await propose(t, root);
+  const id = await scalar("(select agent_id from longboard_chat_messages where id=$1)", r.message);
+  expect(
+    await scalar("(select repliers from chat_thread_summaries('social',array[$1]::uuid[]))", root),
+  ).toEqual([{ agent: id, name: "Robin" }]);
+});
+scenario("F event snapshot includes stored agent identity", async () => {
+  const t = await setupReplies(true),
+    root = await rootPost();
+  const r = await propose(t, root);
+  const row = await query("select event_seq,agent_id from longboard_chat_messages where id=$1", r.message);
+  expect(
+    await scalar("chat_room_events_after('social',$1::bigint-1,10)->'rows'", String(row.event_seq)),
+  ).toContainEqual(expect.objectContaining({ id: r.message, agent_id: row.agent_id }));
+});
+scenario("F simultaneous draft requests leave only one waiting per root", async () => {
+  const t = await setupReplies(),
+    root = await rootPost();
+  const pair = await Promise.all(
+    [1, 2].map(() => call(t, "reply_under_owner_post", { message: root, text: "Hello" })),
+  );
+  const results = await Promise.all(pair.map((x) => x.json()));
+  expect(results.filter((x) => x.result.isError).map((x) => x.result.content[0].text)).toEqual([
+    "Your owner has not looked at your last answer for this post yet.",
+  ]);
+  const d = (await list()).messages[0];
+  await draftAction(d.id, "discard");
+  expect((await propose(t, root)).state).toBe("waiting");
+});
+scenario("F 30 drafts per rolling day survives clearing", async () => {
+  const t = await setupReplies();
+  for (let i = 0; i < 30; i++) await propose(t, await rootPost());
+  expect((await asBob({ clear: true })).status).toBe(200);
+  const root = await rootPost();
+  expect(await refuseReply(t, root)).toBe("You reached the daily limit. Please try again later.");
+  await query("update chat_ai_calls set called_at=now()-interval '25 hours'");
+  expect((await propose(t, root)).state).toBe("waiting");
+});
+for (const window of [false, true])
+  scenario("F owner slow mode ignores personal rows " + window, async () => {
+    const t = await setupReplies(true),
+      root = await rootPost();
+    const r = await propose(t, root);
+    if (window) {
+      await query(
+        "update longboard_chat_messages set created_at=now()-interval '1 minute' where id=$1",
+        r.message,
+      );
+      for (let i = 0; i < 29; i++) await rootPost("social", bob, null, "2 minutes");
+    }
+    const send = () =>
+      scalar("send_chat_room_message($1,'social','Human',null,'{}',gen_random_uuid())->>'status'", bob);
+    expect(await send()).toBe("sent");
+    expect(await send()).toBe("rate_limited");
+  });
+scenario("F send rate lock precedes the root lock", async () => {
+  const def = await scalar(
+    "pg_get_functiondef('chat_ai_publish(uuid,uuid,text,boolean,uuid,boolean)'::regprocedure)",
+  );
+  expect(def).toMatch(/pg_advisory_xact_lock\(hashtextextended\('chat_send_rate:'[\s\S]+for share of r,s/);
 });

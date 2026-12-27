@@ -8,7 +8,7 @@ import {
   type ChatStreamEvent,
 } from "@/lib/chatEventStream";
 import { publishedRow } from "@/lib/chatRealtimePublish";
-import { chatMessageAgents } from "@/lib/chatNameProjection";
+import { chatMessageAgents, storedChatAgent } from "@/lib/chatNameProjection";
 import { parseChatRoom } from "@/lib/publicChat";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -23,7 +23,7 @@ type Snapshot = {
   state?: number;
   /** Step 3: each message whose reactions changed after the cursor, with its latest number. */
   reactions?: Array<{ id: string; event_seq: number }>;
-  rows: Array<Record<string, unknown> & { id: string; event_seq: number; attachment_ids?: string[] }>;
+  rows: Array<Record<string, unknown> & { id: string; event_seq: number; agent_id?: string | null; author_label?: string; attachment_ids?: string[] }>;
   /** `reply_to_id` (null for a top-level message) only once migration 20261017140000 ran. */
   deleted: Array<{ id: string; event_seq: number; reply_to_id?: string | null }>;
 };
@@ -93,11 +93,10 @@ export async function readEvents(req: NextRequest, auth: ChatAuthResult) {
       admin,
       shown.map((row) => row.id),
     );
-    if (agents.size)
-      shown = shown.map((row) => {
-        const agent = agents.get(row.id);
-        return agent ? { ...row, agent, author_label: agent.name } : row;
-      });
+    shown = shown.map((row) => {
+      const agent = agents.get(row.id) ?? storedChatAgent(row);
+      return agent ? { ...row, agent, author_label: agent.name } : row;
+    });
   }
   const events: ChatStreamEvent[] = [
     ...shown.map((row) => ({ seq: row.event_seq, row: publishedRow(row) })),

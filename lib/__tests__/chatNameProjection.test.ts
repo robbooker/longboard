@@ -14,3 +14,11 @@ it('resolves legacy search names only through the authorized message IDs',async(
 });
 
 it('current display labels remain available when optional badge sources fail',async()=>{const db={rpc:async()=>({error:{message:'badge source unavailable'}}),from:()=>({select:()=>({in:async()=>({data:[{id:member,display_name:'New name'}]})})})};expect(await withMessageMemberships(db as never,[{member_id:member,author_label:'Old',body:'same'}])).toEqual([{member_id:member,author_label:'New name',body:'same',memberships:[]}]);});
+it('F failed agent lookup keeps stored label and mark without member photo on history and search',async()=>{
+ const row={id:message,agent_id:foreign,member_id:member,author_label:'Robin',author_avatar:'old'};
+ const db={rpc:async()=>{throw Error('offline')},from:(table:string)=>({select:(fields:string)=>({in:async()=>({data:table==='longboard_chat_messages'?[{...row,agent_id:fields.includes('agent_id')?foreign:null}]:[{id:member,display_name:'Bob',avatar_path:'new'}]})})})};
+ for(const result of [await withCurrentChatNames(db as never,[row]),await withSearchChatNames(db as never,[{id:message,author_label:'Robin'}])]){
+ expect(result[0]).toMatchObject({author_label:'Robin',agent:{id:foreign,name:'Robin',owner:''}});
+ expect(result[0]).not.toHaveProperty('author_avatar');
+ }
+});

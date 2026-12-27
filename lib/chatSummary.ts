@@ -72,7 +72,7 @@ export async function generateChatSummary(dateKey = easternDateKey(), room: Chat
   if (!admin) throw new Error("chat_server_not_configured");
   const { start, end } = easternDayBounds(dateKey);
   const { data, error } = await admin
-    .from("longboard_chat_messages")
+    .from("chat_model_room_messages")
     .select("author_label, body, bot_slug, created_at")
     .eq("room_slug", room)
     .is("deleted_at", null)
