@@ -90,6 +90,15 @@ try {
     const r2 = await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
     assert.equal(r2.status(), 404, '/chat/your-ai/chat is 404 when off');
 
+    // Off: no row in the direct messages, and the chat does not even ask
+    const settingsCalls = [];
+    p.on('request', (r) => new URL(r.url()).pathname === '/api/ai/settings' && settingsCalls.push(r.url()));
+    await p.goto(base + '/chat?room=social', { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('textarea[aria-label="Message Social"]');
+    await pause(1500);
+    assert.equal(await p.$('[data-your-ai-dm]'), null, 'no AI row when off');
+    assert.deepEqual(settingsCalls, [], 'the chat does not ask about an AI when off');
+
     // Admin on /chat/developers: when /api/ai/admin returns 404, Personal AIs section stays hidden
     await p.goto(base + '/chat/developers', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-agent-ceiling]');
@@ -329,7 +338,11 @@ try {
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(settingsState) });
           return;
         }
-        req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(settingsState) });
+        // As strict as the real server: an empty or unknown question is refused.
+        if (body.status === true)
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(settingsState) });
+        else
+          req.respond({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Check your settings.' }) });
         return;
       }
 
@@ -1059,6 +1072,82 @@ try {
       () => document.querySelector('[data-personal-ai-toggle="Robin"]')?.textContent?.trim() === 'Pause',
     );
     assert.deepEqual(adminPauseCalls.at(-1), { agent: robinAgentId, paused: false });
+
+    // The member's own AI is the first row of the direct messages, with its unread answers
+    settingsState = { ...settingsState, name: 'Robin', paused: false, adminPaused: false, unread: 2 };
+    await p.setViewport(desktop);
+    await p.goto(base + '/chat?room=social', { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('[data-your-ai-dm-unread]', { visible: true });
+    const dmRow = await p.$eval('[data-your-ai-dm]', (el) => ({
+      text: el.innerText.replace(/\s+/g, ' ').trim(),
+      href: el.getAttribute('href'),
+      line: getComputedStyle(el).textDecorationLine,
+      first: ![...el.parentElement.querySelectorAll('section button')].some(
+        (row) => row.getBoundingClientRect().top < el.getBoundingClientRect().top,
+      ),
+    }));
+    assert.match(dmRow.text, /Robin AI 2$/, `row says who, that it is an AI, and what is unread: ${dmRow.text}`);
+    assert.equal(dmRow.href, '/chat/your-ai/chat?from=chat');
+    assert.equal(dmRow.line, 'none', 'a row, not a link');
+    assert.ok(dmRow.first, 'above the other conversations');
+    if (shots) {
+      await p.$eval('[data-your-ai-dm]', (el) => el.scrollIntoView({ block: 'center' }));
+      await pause(150);
+      await p.screenshot({ path: `${shots}/9-dm-row-desktop.png` });
+    }
+
+    // Folded, the row is gone but its unread answers still count on the heading
+    const dmHeading = '#chat-room-navigation [data-sidebar-fold="dms"]';
+    const headingCount = () =>
+      p.$eval(dmHeading, (el) => parseInt(el.querySelector('[aria-label*="unread messages"]')?.textContent ?? '0', 10));
+    const openCount = await headingCount();
+    assert.ok(openCount >= 2, `the heading counts the AI's answers: ${openCount}`);
+    await p.click(dmHeading);
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-dm]'));
+    assert.equal(await headingCount(), openCount, 'the same total folded');
+    await p.click(dmHeading);
+    await p.waitForSelector('[data-your-ai-dm]', { visible: true });
+    await p.click('[data-your-ai-dm]');
+    await p.waitForFunction(() => location.pathname === '/chat/your-ai/chat');
+    await p.waitForSelector('[data-your-ai-chat="ready"]');
+    await p.click('a[aria-label="Back to the chat"]');
+    await p.waitForFunction(() => location.pathname === '/chat');
+    await p.waitForSelector('[data-your-ai-dm]');
+
+    // A connected AI can be renamed at any time, and the row follows
+    nameTakenConflict = false;
+    await p.setViewport(phone);
+    await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('[data-your-ai-name]');
+    await clickButton(p, 'Rename', '[data-your-ai-name]');
+    await p.waitForSelector('[data-your-ai-name] input');
+    await p.focus('[data-your-ai-name] input');
+    await p.keyboard.down('Control');
+    await p.keyboard.press('a');
+    await p.keyboard.up('Control');
+    await p.keyboard.type('S');
+    await clickButton(p, 'Save name', '[data-your-ai-name]');
+    await p.waitForFunction(() =>
+      document.querySelector('[data-your-ai-name] [role="alert"]')?.textContent.includes('between 2 and 28'),
+    );
+    await p.keyboard.press('End');
+    await p.focus('[data-your-ai-name] input');
+    await p.keyboard.type('am');
+    if (shots) await p.screenshot({ path: `${shots}/10-rename-phone.png` });
+    await clickButton(p, 'Save name', '[data-your-ai-name]');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-name] strong')?.textContent === 'Sam');
+    assert.equal(settingsState.name, 'Sam');
+    await p.setViewport(desktop);
+    await p.goto(base + '/chat?room=social', { waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => /Sam\s+AI/.test(document.querySelector('[data-your-ai-dm]')?.innerText ?? ''));
+
+    // Disconnected: the row goes, the rest of the list stays
+    settingsState = { ...settingsState, connected: false };
+    const asked = p.waitForResponse((r) => new URL(r.url()).pathname === '/api/ai/settings');
+    await p.goto(base + '/chat?room=social', { waitUntil: 'domcontentloaded' });
+    await asked;
+    await pause(300);
+    assert.equal(await p.$('[data-your-ai-dm]'), null, 'no row without a connected AI');
 
     console.log('PASS chat-your-ai-replies:on');
   }

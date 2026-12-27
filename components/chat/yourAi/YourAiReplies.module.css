@@ -164,6 +164,13 @@
   flex-wrap: wrap;
 }
 
+.currentName {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--chat-text);
+}
+
 .renameInput {
   flex: 1 1 160px;
   min-width: 0;
@@ -303,4 +310,13 @@
   color: var(--chat-text);
   font-size: calc(14px * var(--chat-text-scale, 1));
   line-height: 1.42;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

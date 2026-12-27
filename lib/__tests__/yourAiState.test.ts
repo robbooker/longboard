@@ -900,3 +900,19 @@ describe("Review G: ten independent review fixes", () => {
     expect(panelSrc).toContain("data-muted-personal-ai");
   });
 });
+
+describe("The member's AI in the direct messages list", () => {
+  it("opens the private chat from every view and comes back to that view", () => {
+    for (const view of ["/chat", "/chat/dual", "/chat/quad", "/chat/six"]) {
+      const from = new URL(stateMod.yourAiChatHref(view), "https://chat.robbooker.com").searchParams.get("from");
+      expect(stateMod.yourAiBackHref(from)).toBe(view);
+    }
+    expect(stateMod.yourAiChatHref("/chat/somewhere-else")).toBe("/chat/your-ai/chat?from=chat");
+    expect(stateMod.yourAiChatHref(null)).toBe("/chat/your-ai/chat?from=chat");
+  });
+
+  it("never goes back to an address somebody put in the link", () => {
+    for (const from of [undefined, null, "", "https://bad.test", "//bad.test", "/chat", "toString", "__proto__", ["chat", "six"]])
+      expect(stateMod.yourAiBackHref(from)).toBe("/chat/your-ai");
+  });
+});

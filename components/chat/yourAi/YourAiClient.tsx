@@ -20,6 +20,7 @@ import {
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
 import { BUSY_MSG, SIGNED_OUT_MSG, postYourAi } from "./request";
+import YourAiNameCard from "./YourAiNameCard";
 import YourAiRepliesCard from "./YourAiRepliesCard";
 import styles from "./YourAi.module.css";
 
@@ -1239,6 +1240,18 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                         </p>
                       )}
                     </div>
+                  )}
+
+                  {!limitedSignIn && (
+                    <YourAiNameCard
+                      botName={botName}
+                      onStatus={(next) => applyStatus(next, "settings")}
+                      onUnauthorized={(msg) => {
+                        setSignedOutMessage(msg);
+                        setScreen("signed_out");
+                      }}
+                      onUnavailable={() => setScreen("unavailable")}
+                    />
                   )}
 
                   {!limitedSignIn && (

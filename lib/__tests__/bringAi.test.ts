@@ -406,6 +406,8 @@ it("denies browser database roles and permits service-role reads", async () => {
   await db.exec("set role service_role");
   try {
     expect((await settings({ status: true })).status).toBe(200);
+    // An empty question is refused, so every screen has to ask for the status by name.
+    expect((await settings({})).status).toBe(400);
     expect((await read(t, "read_room", { room: "social", limit: 1 })).messages).toHaveLength(1);
   } finally {
     await db.exec("reset role");
@@ -1289,7 +1291,7 @@ const answer = async (t: string, text: string, reply_to?: string) =>
 const wake = { address: "https://wake.test/private-path", key: "fake-fixture-value" };
 const allowWake = async () => {
   const mod = await import("@/lib/bringAi/wake");
-  expect(mod.wakeHosts).toEqual([]);
+  expect(mod.wakeHosts).toEqual(["api2.cursor.sh"]);
   vi.spyOn(mod.wakeHosts, "includes").mockImplementation((h) => h === "wake.test");
 };
 const saveWake = async () => {
@@ -1303,6 +1305,20 @@ const saveWake = async () => {
 const vaultCount = () => scalar("(select count(*)::int from vault.secrets)");
 const ageKnock = (n: number) =>
   query("update chat_ai_threads set last_attempt=now()-$1*interval '1 second'", n);
+it("wakes Grok Bot routines at their own address and nowhere that only looks like it", async () => {
+  const { wakeHost } = await import("@/lib/bringAi/wake");
+  expect(wakeHost("https://api2.cursor.sh/automations/webhook/abc-123")).toBe("api2.cursor.sh");
+  for (const address of [
+    "http://api2.cursor.sh/automations/webhook/abc",
+    "https://cursor.sh/automations/webhook/abc",
+    "https://evil.api2.cursor.sh/automations/webhook/abc",
+    "https://api2.cursor.sh.bad.test/automations/webhook/abc",
+    "https://api2.cursor.sh@bad.test/automations/webhook/abc",
+    "https://api2.cursor.sh:8443/automations/webhook/abc",
+    "https://api2-cursor.sh/automations/webhook/abc",
+  ])
+    expect(wakeHost(address)).toBeNull();
+});
 scenario("private and public tools announce writes and refuse unsolicited answers", async () => {
   const t = await freshBob();
   expect(tools.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name)).toEqual([
