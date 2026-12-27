@@ -444,7 +444,8 @@ export default function DirectInbox({
   );
   const badge = unreadDmsTotal(conversations);
   const aiUnread = useDirectAi(yourAiAccount)?.unread ?? 0;
-  // #453: the header's Unread DMs button shows this same total (the sidebar's inbox only).
+  // #453: the header's Unread DMs button shows this same total (the sidebar's inbox only). The answers of
+  // the member's own AI count on the heading alone: that button opens members' conversations.
   useEffect(() => {
     if (!foldable) return;
     publishUnreadDms(badge);

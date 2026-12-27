@@ -16,7 +16,7 @@ import {
   settings,
   validText,
 } from "./server";
-import { cleanAppName, displayRooms, formatConnectedApp } from "./yourAiState";
+import { cleanAppName, displayRooms, formatConnectedApp, GROK_BOT_CALLBACK } from "./yourAiState";
 
 const escape = (s: string) =>
   s
@@ -173,7 +173,9 @@ export const authorize = route(async (req) => {
       : "No rooms are switched on yet. You can turn rooms on in Your AI settings.";
   const originLine =
     app.kind === "dcr"
-      ? '<p class="warn">This app registered itself. Check its address carefully.</p>'
+      ? q.redirect_uri === GROK_BOT_CALLBACK
+        ? '<p>This is the address Grok Bot uses. It may call itself Cursor.</p><p class="warn">Choose Allow only if you just started this in your own Grok Bot.</p>'
+        : '<p class="warn">This app registered itself. Check its address carefully.</p>'
       : `<p class="muted">App from <bdi>${escape(clientHost)}</bdi></p>`;
   const rawConnectedApp =
     typeof info.connectedApp === "string" && info.connectedApp.trim() ? info.connectedApp.trim() : null;

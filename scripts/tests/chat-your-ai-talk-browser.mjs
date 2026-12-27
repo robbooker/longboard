@@ -280,6 +280,11 @@ try {
     );
     await clickButton(p, 'Set up wake-up');
     await p.waitForSelector('[data-your-ai-wake]');
+    assert.match(
+      await p.$eval('[data-grok-bot-wake]', (el) => el.innerText),
+      /webhook trigger[\s\S]*my_messages[\s\S]*send_to_owner[\s\S]*Copy message[\s\S]*Webhook[\s\S]*Wake-up address/,
+      'how to get the address and key out of Grok Bot',
+    );
     assert.equal(await p.$eval('input[name="wake-key"]', (el) => el.type), 'password');
     assert.equal(await p.$eval('input[name="wake-key"]', (el) => el.autocomplete), 'new-password');
     await p.type('input[name="wake-address"]', 'https://grokbot.example/wake/91c4');

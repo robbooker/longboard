@@ -245,6 +245,11 @@ try {
     // 2a -> 2b
     await clickButton(p, 'Continue');
     await waitScreen(p, 'waiting');
+    assert.match(
+      await p.$eval('[data-grok-bot-connect]', (el) => el.innerText),
+      /Connect apps[\s\S]*Add a custom connector[\s\S]*Remote HTTPS[\s\S]*Add plugin[\s\S]*Allow/,
+      'the clicks in Grok Bot, in order',
+    );
     if (shots) await p.screenshot({ path: `${shots}/2b-waiting-phone.png` });
 
     // 2b polls every 4s and advances to 2c automatically when connected turns true

@@ -1077,6 +1077,8 @@ try {
     settingsState = { ...settingsState, name: 'Robin', paused: false, adminPaused: false, unread: 2 };
     await p.setViewport(desktop);
     await p.goto(base + '/chat?room=social', { waitUntil: 'domcontentloaded' });
+    // The ordinary conversations come from the real test server: have them on screen before comparing
+    await p.waitForSelector('[data-dm-list] section button', { visible: true });
     await p.waitForSelector('[data-your-ai-dm-unread]', { visible: true });
     const dmRow = await p.$eval('[data-your-ai-dm]', (el) => ({
       text: el.innerText.replace(/\s+/g, ' ').trim(),

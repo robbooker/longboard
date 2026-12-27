@@ -136,6 +136,12 @@ describe("Review C point 10 & Second review point 5: formatConnectedApp and clea
     expect(typeof fn).toBe("function");
     expect(typeof clean).toBe("function");
     expect(fn!("Grok Bot")).toBe("Grok Bot");
+    // What the server sends for a real Grok Bot: the name it gave itself and the addresses it registered.
+    for (const raw of ["Cursor", "Cursor (www.cursor.com)", "Cursor (localhost:8787, www.cursor.com)"])
+      expect(fn!(raw)).toBe("Grok Bot (Cursor)");
+    for (const raw of ["Cursor (evil.test)", "Cursor (evil.test, www.cursor.com)", "Cursor (www.cursor.com.evil.test)"])
+      expect(fn!(raw)).toBe(raw);
+    expect(fn!("Cursor Pro")).toBe("Cursor Pro");
     expect(fn!("ai_FvXp1234567890 (example.test)")).toBe("an app at example.test");
     expect(fn!("ai_FvXp1234567890")).toBeNull();
     expect(fn!(null)).toBeNull();
