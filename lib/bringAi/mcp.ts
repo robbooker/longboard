@@ -41,7 +41,7 @@ const answerText = { type: "string", minLength: 1, maxLength: 12000 };
 export const tools = [
   tool(
     "my_messages",
-    "Read unanswered owner messages and up to ten earlier messages for context with my_messages. Do the work and answer once with send_to_owner.",
+    "Read unanswered owner messages and up to ten earlier messages for context with my_messages. The after parameter limits only context. Do the work and answer once with send_to_owner.",
     { after: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } },
   ),
   tool(

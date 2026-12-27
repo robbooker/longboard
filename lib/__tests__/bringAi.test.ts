@@ -773,10 +773,7 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
     JSON.stringify({ client_name: longName, redirect_uris: [redirect_uri] }),
   );
   const { client_id: evilClient } = await evilReg.json();
-  const unnamedReg = await post(
-    "/api/ai/register",
-    JSON.stringify({ redirect_uris: [redirect_uri] }),
-  );
+  const unnamedReg = await post("/api/ai/register", JSON.stringify({ redirect_uris: [redirect_uri] }));
   const { client_id: unnamedClient } = await unnamedReg.json();
   await settings({ name: "Robin" });
   try {
@@ -818,7 +815,10 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
     }
 
     // Point 10: unnamed connected app shows "an app at <host>" on "This replaces" line
-    const cCode = await post("/api/ai/authorize", new URLSearchParams({ ...approval(), client_id: unnamedClient }));
+    const cCode = await post(
+      "/api/ai/authorize",
+      new URLSearchParams({ ...approval(), client_id: unnamedClient }),
+    );
     const code = new URL(cCode.headers.get("location")!).searchParams.get("code")!;
     await post(
       "/api/ai/token",
@@ -876,7 +876,10 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
     expect(rSet503.status).toBe(503);
     expect(await rSet503.json()).toEqual({ error: "Please try again in a moment." });
     admin.client.mockReturnValueOnce(null);
-    const rAuthPost503 = await post("/api/ai/authorize", new URLSearchParams({ ...approval(), client_id: evilClient }));
+    const rAuthPost503 = await post(
+      "/api/ai/authorize",
+      new URLSearchParams({ ...approval(), client_id: evilClient }),
+    );
     expect(rAuthPost503.status).toBe(503);
     expect(rAuthPost503.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(await rAuthPost503.text()).toContain("Temporarily unavailable");
@@ -1393,12 +1396,12 @@ scenario("private unanswered messages and ten prior context rows respect after",
   expect(all).toHaveLength(12);
   expect(all[0].seq).toBe(3);
   expect((await read(t, "my_messages", { after: 13 })).messages.map((m: { text: string }) => m.text)).toEqual(
-    ["second"],
+    ["first", "second"],
   );
   await answer(t, "second answer");
   expect((await read(t, "my_messages")).messages).toEqual([]);
   expect(await list()).toMatchObject({ waiting: false, timedOut: false });
-  expect((await asBob({ retry: true })).status).toBe(400);
+  expect(await (await asBob({ retry: true })).json()).toEqual({ delivery: "none" });
   await answer(t, "first answer", a.id);
   expect((await read(t, "my_messages")).messages).toEqual([]);
 });
@@ -1719,14 +1722,15 @@ scenario("approval room labels end without a period", async () => {
 scenario("B3 implicit answers stop at the last owner message actually returned", async () => {
   const t = await freshBob();
   const first = (await (await send("A")).json()).message;
-  await read(t, "my_messages", { after: 100 });
   expect.soft((await answer(t, "before reading")).content[0].text).toBe("Read my_messages first.");
-  await read(t, "my_messages");
+  expect.soft((await read(t, "my_messages", { after: 100 })).messages[0]?.id).toBe(first.id);
   const second = (await (await send("B")).json()).message;
   await answer(t, "for A");
   expect.soft((await list()).messages.at(-1).replyTo).toBe(first.id);
   expect.soft((await list()).waiting).toBe(true);
-  expect.soft((await read(t, "my_messages")).messages.at(-1)?.id).toBe(second.id);
+  expect
+    .soft((await read(t, "my_messages", { after: 3 })).messages.map((m: { id: string }) => m.id))
+    .toEqual([second.id]);
   await answer(t, "for B");
   await answer(t, "more on A", first.id);
   expect((await list()).waiting).toBe(false);
@@ -1782,13 +1786,15 @@ scenario("B3 exhausted room quotas leave private requests and answers available"
   expect((await read(t, "my_messages")).messages[0].text).toBe("request");
   expect((await answer(t, "ok")).isError).toBe(false);
 });
-scenario("B3 private calls share a 1000 daily limit but no room budget", async () => {
+scenario("B4 1500 polls leave answers and room calls available", async () => {
   const t = await quotaFixture();
   await send("request");
-  await usage("my_messages", 999, 11);
+  await usage("my_messages", 1499, 11);
+  await usage("send_to_owner", 2);
   expect.soft((await (await call(t, "whoami")).json()).result.isError).toBe(false);
   expect.soft((await (await call(t, "my_messages")).json()).result.isError).toBe(false);
-  expect((await answer(t, "over")).isError).toBe(true);
+  expect((await (await call(t, "my_messages")).json()).result.content[0].text).toContain("daily limit");
+  expect((await answer(t, "still allowed")).isError).toBe(false);
 });
 scenario("B3 private calls leave the last daily room call available and share minute limits", async () => {
   const t = await quotaFixture();
@@ -1886,4 +1892,179 @@ scenario("B3 deleting the agent removes both sides of its chat", async () => {
   expect((await list()).messages).toHaveLength(2);
   await query("delete from chat_agents where kind='personal' and owner_id=$1", bob);
   expect(await scalar("(select count(*)::int from chat_ai_messages)")).toBe(0);
+});
+
+scenario("B4 after the AI answer still returns an intervening owner request", async () => {
+  const t = await freshBob();
+  await send("A");
+  await read(t, "my_messages");
+  await send("B");
+  await answer(t, "for A");
+  expect((await read(t, "my_messages", { after: 3 })).messages.map((m: { text: string }) => m.text)).toEqual([
+    "B",
+  ]);
+  expect(tools.find((x) => x.name === "my_messages")?.description).toMatch(/after.*context/i);
+});
+scenario("B4 list recovers a delayed knock after closing the page", async () => {
+  const t = await freshBob();
+  await saveWake();
+  const f = vi.fn(async () => new Response());
+  vi.stubGlobal("fetch", f);
+  await send("A");
+  expect(await list()).not.toHaveProperty("knockIn");
+  await read(t, "my_messages");
+  await answer(t, "answer A");
+  await send("B");
+  const later = await list(3);
+  expect(later.knockIn).toBeGreaterThan(0);
+  expect(later.knockIn).toBeLessThanOrEqual(5000);
+  await ageKnock(6);
+  expect((await list()).knockIn).toBe(0);
+  expect(f).toHaveBeenCalledTimes(1);
+  expect(await (await asBob({ retry: true })).json()).toEqual({ delivery: "accepted" });
+  expect(f).toHaveBeenCalledTimes(2);
+  expect(await list()).not.toHaveProperty("knockIn");
+});
+scenario("B4 list distinguishes an unclaimed reservation from a failed outbound knock", async () => {
+  await freshBob();
+  await saveWake();
+  const f = vi.fn(async () => new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", f);
+  await scalar("chat_ai_private($1,false,true,true,$2)", bob, {
+    send: { text: "q", clientId: randomUUID() },
+  });
+  await ageKnock(6);
+  expect((await list()).knockIn).toBe(0);
+  await asBob({ retry: true });
+  expect(await list()).not.toHaveProperty("knockIn");
+});
+scenario("B4 resending a read message avoids another knock for ten minutes", async () => {
+  const t = await freshBob();
+  await saveWake();
+  const f = vi.fn(async () => new Response());
+  vi.stubGlobal("fetch", f);
+  const id = randomUUID();
+  await send("q", id);
+  await read(t, "my_messages");
+  await ageKnock(540);
+  await query("update chat_ai_wakes set last_success=now()-interval '9 minutes'");
+  expect((await (await send("q", id)).json()).delivery).toBe("accepted");
+  expect(f).toHaveBeenCalledTimes(1);
+  await query("update chat_ai_wakes set last_success=now()-interval '10 minutes'");
+  await send("q", id);
+  expect(f).toHaveBeenCalledTimes(2);
+});
+scenario("B4 an old pending message cannot knock through a repeated client id or retry", async () => {
+  await freshBob();
+  const id = randomUUID();
+  await send("old", id);
+  await saveWake();
+  const f = vi.fn(async () => new Response());
+  vi.stubGlobal("fetch", f);
+  await query("update chat_ai_messages set created_at=now()-interval '24 hours'");
+  expect(await list()).not.toHaveProperty("knockIn");
+  await send("old", id);
+  await asBob({ retry: true });
+  expect(f).not.toHaveBeenCalled();
+});
+scenario("B4 empty retry succeeds without a knock", async () => {
+  await freshBob();
+  await saveWake();
+  const f = vi.fn();
+  vi.stubGlobal("fetch", f);
+  const res = await asBob({ retry: true });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ delivery: "none" });
+  expect(f).not.toHaveBeenCalled();
+});
+scenario("B4 two stale pages change separate rooms and last write wins on the same room", async () => {
+  const t = await freshBob();
+  await bobSettings({ disabledRooms: [] });
+  const page = async () => (await bobSettings({ status: true })).json();
+  const a = await page(),
+    b = await page();
+  expect(a.disabledRooms).toEqual(b.disabledRooms);
+  const edit = async (rooms: Record<string, boolean>) => {
+    const res = await bobSettings({ rooms });
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+  expect((await edit({ social: false })).disabledRooms).toEqual(["social"]);
+  expect((await edit({ main: false })).disabledRooms.sort()).toEqual(["main", "social"]);
+  expect((await read(t, "whoami")).rooms).not.toContain("social");
+  expect((await edit({ social: true })).disabledRooms).toEqual(["main"]);
+  expect((await edit({ social: true })).disabledRooms).toEqual(["main"]);
+  expect(await edit({ main: true, social: false })).toEqual(await page());
+  expect((await page()).disabledRooms).toEqual(["social"]);
+});
+scenario("B4 room changes ignore unavailable and unknown names and preserve hidden preferences", async () => {
+  await freshBob();
+  await query(
+    "update chat_agents set disabled_rooms='{shortscout}' where owner_id=$1 and kind='personal'",
+    bob,
+  );
+  const status = await (await bobSettings({ status: true })).json();
+  expect(status.rooms).not.toContain("shortscout");
+  const res = await bobSettings({
+    rooms: { unknown: false, admins: true, mgmt: false, shortscout: true, social: false },
+  });
+  expect(res.status).toBe(200);
+  expect((await res.json()).disabledRooms).toEqual(["social"]);
+  expect(
+    await scalar(
+      "(select 'shortscout'=any(disabled_rooms) from chat_agents where owner_id=$1 and kind='personal')",
+      bob,
+    ),
+  ).toBe(true);
+  expect((await bobSettings({ rooms: { unknown: false } })).status).toBe(200);
+});
+scenario("B4 room changes require 1 to 50 boolean entries and no other action", async () => {
+  await freshBob();
+  const entries = Object.fromEntries(
+    Array.from({ length: 50 }, (_, i) => [
+      "x".repeat(Math.floor(i / 26) + 1) + String.fromCharCode(97 + (i % 26)),
+      false,
+    ]),
+  );
+  for (const patch of [
+    { rooms: {} },
+    { rooms: [] },
+    { rooms: { social: 1 } },
+    { rooms: { social: "true" } },
+    { rooms: { "UP!": true } },
+    { rooms: { ...entries, main: false } },
+    { rooms: { main: true }, disabledRooms: [] },
+  ]) {
+    expect((await bobSettings(patch)).status).toBe(400);
+  }
+  expect((await bobSettings({ rooms: entries })).status).toBe(200);
+});
+scenario("B4 room changes match disabledRooms for limited, paused and lapsed sessions", async () => {
+  await freshBob();
+  for (const patch of [{ rooms: { social: false } }, { disabledRooms: ["social"] }]) {
+    signIn(bob, false, { shortscoutMember: true });
+    expect((await (await settings(patch)).json()).reason).toBe("full_sign_in");
+  }
+  await bobSettings({ paused: true });
+  expect((await (await bobSettings({ rooms: { social: false } })).json()).disabledRooms).toEqual(["social"]);
+  await bobSettings({ paused: false });
+  await query("delete from profiles where id=$1", bob);
+  for (const patch of [{ rooms: { main: false } }, { disabledRooms: ["main"] }])
+    expect((await bobSettings(patch)).status).toBe(403);
+});
+scenario("B4 a coalesced send stays recoverable even after a long idle period", async () => {
+  await freshBob();
+  await saveWake();
+  const fetcher = vi.fn(async () => new Response());
+  vi.stubGlobal("fetch", fetcher);
+  await send("first");
+  await send("second");
+  const status = await list();
+  expect(status.knockIn).toBeGreaterThan(5000);
+  expect(status.knockIn).toBeLessThanOrEqual(20000);
+  await ageKnock(30 * 86400);
+  await query("update chat_ai_wakes set last_success=now()-interval '30 days'");
+  expect((await list()).knockIn).toBe(0);
+  expect((await (await asBob({ retry: true })).json()).delivery).toBe("accepted");
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });

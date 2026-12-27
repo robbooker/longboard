@@ -235,7 +235,13 @@ const chatAction = z.union([
   z.object({ retry: z.literal(true) }).strict(),
   z.object({ clear: z.literal(true) }).strict(),
 ]);
+const roomSlug = z.string().regex(/^[a-z-]{1,48}$/);
+const roomChanges = z.record(roomSlug, z.boolean()).refine((rooms) => {
+ const n = Object.keys(rooms).length;
+ return n >= 1 && n <= 50;
+});
 const patch = z.union([
+  z.object({ rooms: roomChanges }).strict(),
   z
     .object({
       wake: z
@@ -246,7 +252,7 @@ const patch = z.union([
   z.object({ wakeRemove: z.literal(true) }).strict(),
   z.object({ wakeTest: z.literal(true) }).strict(),
   z.object({ name: z.string().trim().min(2).max(28).refine(validText) }).strict(),
-  z.object({ disabledRooms: z.array(z.string().regex(/^[a-z-]{1,48}$/)).max(50) }).strict(),
+  z.object({ disabledRooms: z.array(roomSlug).max(50) }).strict(),
   z.object({ paused: z.boolean() }).strict(),
   z.object({ disconnect: z.literal(true) }).strict(),
 ]);

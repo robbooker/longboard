@@ -30,6 +30,7 @@ create table public.chat_ai_messages(
 create index chat_ai_replies on public.chat_ai_messages(agent_id,reply_to) where reply_to is not null;
 create table public.chat_ai_wakes(
  agent_id uuid primary key references public.chat_agents on delete cascade,
+ last_knock_seq bigint not null default 0,
  client_id text not null, secret_id uuid not null unique, host text not null, set_at timestamptz not null default now(),
  last_success timestamptz, last_failure text check(last_failure in ('timeout','refused','unreachable'))
 );
@@ -53,7 +54,7 @@ begin
  else
   if not exists(select from vault.secrets where id=sid and name=label) then raise exception 'wake unavailable'; end if;
   perform vault.update_secret(sid,value::text);
-  update public.chat_ai_wakes set client_id=cid,host=host_name,set_at=now(),last_success=null,last_failure=null where agent_id=aid;
+  update public.chat_ai_wakes set client_id=cid,last_knock_seq=0,host=host_name,set_at=now(),last_success=null,last_failure=null where agent_id=aid;
  end if;
  update public.chat_ai_threads set ticket=null where agent_id=aid;
 end $$;
@@ -61,15 +62,17 @@ end $$;
 -- Only a one-use reservation made by the signed-in owner can fetch this secret.
 create function public.chat_ai_wake_claim(actor uuid, admins boolean, attempt uuid) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare aid uuid;
+declare aid uuid; covered bigint;
 begin
  select id into aid from public.chat_agents where owner_id=actor and kind='personal' and deleted_at is null for update;
  if aid is null or public.chat_ai_state(actor,admins,aid,null)<>'works'
   or not exists(select from public.chat_ai_tokens where agent_id=aid and revoked_at is null and expires_at>clock_timestamp())
  then return null; end if;
  update public.chat_ai_threads set claimed=true where agent_id=aid and ticket=attempt and not claimed
-  and last_attempt>clock_timestamp()-interval '5 seconds';
+  and last_attempt>clock_timestamp()-interval '5 seconds' returning last_seq into covered;
  if not found then return null; end if;
+ -- A reservation alone does not mean the server got as far as knocking.
+ update public.chat_ai_wakes set last_knock_seq=covered where agent_id=aid;
  return (select s.decrypted_secret::jsonb from public.chat_ai_wakes w join vault.decrypted_secrets s
   on s.id=w.secret_id and s.name='chat-ai-wake:'||aid where w.agent_id=aid);
 end $$;
@@ -139,8 +142,19 @@ $$;
 alter function public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb) rename to chat_ai_connection_settings;
 create function public.chat_ai_settings(actor uuid,admins boolean,session_longboard boolean,session_eligible boolean,patch jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare result jsonb; aid uuid;
+declare result jsonb; aid uuid; disabled text[];
 begin
+ if patch ? 'rooms' then
+  -- Match Part A's account then agent lock order. It preserves disabled
+  -- preferences outside the current room set when applying the list.
+  perform 1 from public.chat_accounts where id=actor for update;
+  select disabled_rooms into disabled from public.chat_agents
+   where owner_id=actor and kind='personal' and deleted_at is null for update;
+  patch:=jsonb_build_object('disabledRooms',array(
+   select slug from unnest(public.chat_ai_rooms(actor,'{}')) slug
+    where coalesce((patch->'rooms'->>slug)::boolean,not (slug=any(disabled))) is false
+  ));
+ end if;
  result:=public.chat_ai_connection_settings(actor,admins,session_longboard,session_eligible,
    case when patch ?| array['wake','wakeRemove'] then '{"status":true}'::jsonb else patch end);
  if result ? 'reason' or patch ? 'consent' then return result; end if;
@@ -168,7 +182,7 @@ end $$;
 create function public.chat_ai_private(actor uuid,admins boolean,session_longboard boolean,session_eligible boolean,action jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare aid uuid; state text; t public.chat_ai_threads; w public.chat_ai_wakes; msg public.chat_ai_messages;
- pending timestamptz; result jsonb:='{}'; attempt uuid; times timestamptz[]; active boolean;
+ pending timestamptz; pending_seq bigint; delay_ms int; result jsonb:='{}'; attempt uuid; times timestamptz[]; active boolean;
 begin
  if session_longboard is not true and exists(select from public.profiles where id=actor) then return null; end if;
  select id into aid from public.chat_agents where owner_id=actor and kind='personal' and deleted_at is null for update;
@@ -196,14 +210,22 @@ begin
   update public.chat_ai_threads set read_seq=greatest(read_seq,least(last_seq,(action->>'read')::bigint)) where agent_id=aid;
   return public.chat_ai_summary(aid);
  end if;
+ select * into w from public.chat_ai_wakes where agent_id=aid;
+ delay_ms:=greatest(0,ceil(extract(epoch from t.last_attempt+interval '5 seconds'-clock_timestamp())*1000));
  if action ?| array['list','retry'] then
-  select max(m.created_at) into pending from public.chat_ai_messages m where m.agent_id=aid and m.author='owner'
-   and m.seq>t.answered_seq;
+  select m.created_at,m.seq into pending,pending_seq from public.chat_ai_messages m
+   where m.agent_id=aid and m.author='owner' and m.seq>t.answered_seq order by m.seq desc limit 1;
  end if;
  if action ? 'list' then
-  return public.chat_ai_summary(aid)||jsonb_build_object('open',active,'waiting',pending is not null,
-   'timedOut',pending is not null and greatest(pending,
-    (select last_success from public.chat_ai_wakes where agent_id=aid))<=now()-interval '10 minutes',
+  if active and pending>now()-interval '24 hours' and pending_seq>w.last_knock_seq then
+   -- One retry must also respect the coalescing window after an accepted knock.
+   if not t.read_since_attempt and w.last_failure is null then
+    delay_ms:=greatest(delay_ms,ceil(extract(epoch from w.last_success+interval '20 seconds'-clock_timestamp())*1000));
+   end if;
+   result:=jsonb_build_object('knockIn',delay_ms);
+  end if;
+  return result||public.chat_ai_summary(aid)||jsonb_build_object('open',active,'waiting',pending is not null,
+   'timedOut',pending is not null and greatest(pending,w.last_success)<=now()-interval '10 minutes',
    'messages',coalesce((select jsonb_agg(public.chat_ai_message(p) order by p.seq) from
     (select * from public.chat_ai_messages where agent_id=aid and seq>coalesce((action#>>'{list,after}')::bigint,0)
      order by seq limit 50) p),'[]'::jsonb));
@@ -212,8 +234,11 @@ begin
  if action ? 'send' then
   select * into msg from public.chat_ai_messages where agent_id=aid and client_id=(action#>>'{send,clientId}')::uuid;
   if found then
-   if msg.seq<=t.answered_seq then
+   if msg.seq<=t.answered_seq or msg.created_at<=now()-interval '24 hours' then
     return jsonb_build_object('message',public.chat_ai_message(msg),'delivery','duplicate');
+   end if;
+   if msg.seq<=t.ai_read_seq and w.last_success>now()-interval '10 minutes' then
+    return jsonb_build_object('message',public.chat_ai_message(msg),'delivery','accepted');
    end if;
   else
    times:=array(select x from unnest(t.owner_times) x where x>now()-interval '24 hours');
@@ -223,17 +248,17 @@ begin
    update public.chat_ai_threads set last_seq=msg.seq,owner_times=array_append(times,now()) where agent_id=aid;
   end if;
   result:=jsonb_build_object('message',public.chat_ai_message(msg));
- elsif pending is null or pending<=now()-interval '24 hours' or not action ? 'retry' then
+ elsif action ? 'retry' and pending is null then
+  return '{"delivery":"none"}';
+ elsif pending<=now()-interval '24 hours' or not action ? 'retry' then
   return '{"error":"Send a new message to your AI."}';
  end if;
- select * into w from public.chat_ai_wakes where agent_id=aid;
- if not found then return result||'{"delivery":"waiting"}'::jsonb; end if;
+ if w.agent_id is null then return result||'{"delivery":"waiting"}'::jsonb; end if;
  if w.last_success>now()-interval '20 seconds' and not t.read_since_attempt and w.last_failure is null then
   return result||'{"delivery":"accepted"}'::jsonb;
  end if;
- if t.last_attempt>clock_timestamp()-interval '5 seconds' then
-  return result||jsonb_build_object('delivery','waiting','knockIn',
-   greatest(1,ceil(extract(epoch from t.last_attempt+interval '5 seconds'-clock_timestamp())*1000)::int));
+ if delay_ms>0 then
+  return result||jsonb_build_object('delivery','waiting','knockIn',delay_ms);
  end if;
  attempt:=gen_random_uuid();
  update public.chat_ai_threads set ticket=attempt,last_attempt=clock_timestamp(),claimed=false,read_since_attempt=false where agent_id=aid;
@@ -268,15 +293,14 @@ begin
  state:=public.chat_ai_state(ag.owner_id,admins,ag.id,bearer_hash);
  if state='ended' then return null; end if;
  if state<>'works' then return public.chat_ai_room_call(bearer_hash,admins,'whoami','{}'); end if;
- select count(*) filter(where called_at>=now()-interval '1 minute'),count(*) filter(where tool in ('my_messages','send_to_owner'))
+ select count(*) filter(where called_at>=now()-interval '1 minute'),count(*) filter(where tool='my_messages')
   into recent,daily from public.chat_ai_calls where agent_id=ag.id and called_at>=now()-interval '1 day';
  if recent>=60 then return '{"error":"Please wait a minute before asking again."}'; end if;
- if daily>=1000 then return '{"error":"You reached the daily limit. Please try again later."}'; end if;
+ if tool_name='my_messages' and daily>=1500 then return '{"error":"You reached the daily limit. Please try again later."}'; end if;
  select * into thread from public.chat_ai_threads where agent_id=ag.id;
  if tool_name='my_messages' then
   with unanswered as (
    select m.* from public.chat_ai_messages m where m.agent_id=ag.id and m.author='owner'
-    and m.seq>coalesce((args->>'after')::bigint,0)
     and m.seq>thread.answered_seq
   ), context_rows as (
    select * from public.chat_ai_messages where agent_id=ag.id and seq<(select min(seq) from unanswered)
