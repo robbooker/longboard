@@ -580,3 +580,75 @@ export function formatDraftExpiry(createdAt: string): string {
   return expires.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+/** Off stays tappable while paused or disconnected (unless already Off); enabling choices stay disabled. */
+export function isReplyModeDisabled(
+  mode: YourAiReplyMode,
+  current: YourAiReplyMode,
+  cardDisabled: boolean,
+  busy: boolean,
+): boolean {
+  if (busy) return true;
+  if (mode === "off") return cardDisabled && current === "off";
+  return cardDisabled;
+}
+
+/** Unique muted personal AIs that have at least one non-removed reply in this thread (never developer agents). */
+export function mutedPersonalAisInReplies(
+  replies: Array<{ removed?: boolean; bot_slug?: string | null; agent?: { id: string; name: string; kind?: "personal" } }>,
+  mutedIds: ReadonlySet<string>,
+): Array<{ id: string; name: string }> {
+  const out: Array<{ id: string; name: string }> = [];
+  const seen = new Set<string>();
+  for (const reply of replies) {
+    if (reply.removed || reply.bot_slug) continue;
+    const agent = reply.agent;
+    if (agent?.kind !== "personal" || !mutedIds.has(agent.id) || seen.has(agent.id)) continue;
+    seen.add(agent.id);
+    out.push({ id: agent.id, name: agent.name });
+  }
+  return out;
+}
+
+export type ChatPageFetchResult =
+  | { kind: "ok"; data: YourAiChatList }
+  | { kind: "unauthorized"; message: string }
+  | { kind: "forbidden"; message: string; step?: boolean }
+  | { kind: "not_found" }
+  | { kind: "error"; message: string };
+
+/** Fetches consecutive full chat list pages (up to maxPages, default 10), stopping on any error. */
+export async function fetchChatPagesFrom(
+  startAfter: number,
+  fetchPage: (after: number) => Promise<ChatPageFetchResult>,
+  maxPages = 10,
+): Promise<ChatPageFetchResult> {
+  let cursor = startAfter;
+  let merged: YourAiChatMessage[] = [];
+  let lastData: YourAiChatList | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const res = await fetchPage(cursor);
+    if (res.kind !== "ok") return res;
+    lastData = res.data;
+    merged = mergeChatMessages(merged, res.data.messages);
+    if (res.data.messages.length < 50) break;
+    const highest = nextListCursor(cursor, res.data.messages);
+    if (highest <= cursor) break;
+    cursor = highest;
+  }
+  if (!lastData) return { kind: "error", message: "" };
+  return { kind: "ok", data: { ...lastData, messages: merged } };
+}
+
+/** Updates one admin row from a successful pause/resume response when the follow-up list reload fails. */
+export function applyAdminPauseFallback(
+  agents: YourAiAdminAgent[],
+  agentId: string,
+  adminPaused: boolean,
+): YourAiAdminAgent[] {
+  return agents.map((a) =>
+    a.id === agentId
+      ? { ...a, adminPaused, paused: adminPaused ? true : a.adminPaused ? false : a.paused }
+      : a,
+  );
+}
+

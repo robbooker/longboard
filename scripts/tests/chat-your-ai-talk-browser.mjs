@@ -514,6 +514,14 @@ try {
       await p.setViewport(phone);
     }
 
+    // A new message after a timeout is looked after every 4 s again, not after the 30 s of the timeout
+    await p.type('textarea', 'Anything new on SMCI?');
+    await clickButton(p, 'Send');
+    await p.waitForSelector('[data-chat-waiting]');
+    const listsAfterResend = listAfterCalls.length;
+    for (let i = 0; i < 40 && listAfterCalls.length === listsAfterResend; i += 1) await pause(250);
+    assert.ok(listAfterCalls.length > listsAfterResend, 'polling is quick again after a new message');
+
     // 8. Paused / closed state with waiting:true (Review E Point 2): no waiting card, no Try again, only history + sentence
     chatOpen = false;
     chatWaiting = true;

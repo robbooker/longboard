@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useId, useState } from "react";
 import {
+  applyAdminPauseFallback,
   formatConnectedApp,
   formatLastSeen,
   normalizeReplyMode,
@@ -17,20 +18,22 @@ export default function ChatPersonalAisAdmin() {
   const [note, setNote] = useState("");
   const headingId = useId();
 
-  const loadList = useCallback(async (signal?: AbortSignal) => {
+  const loadList = useCallback(async (signal?: AbortSignal, preserveOnError = false) => {
     const res = await postYourAi<{ agents: YourAiAdminAgent[] }>("/api/ai/admin", { list: true }, signal);
-    if (signal?.aborted) return;
+    if (signal?.aborted) return { ok: false as const, message: "" };
     if (res.kind === "not_found" || res.kind === "forbidden" || res.kind === "unauthorized") {
       setState("hidden");
-      return;
+      return { ok: false as const, message: "" };
     }
     if (res.kind === "ok") {
       setAgents(Array.isArray(res.data.agents) ? res.data.agents : []);
       setState("ready");
-      return;
+      return { ok: true as const };
     }
-    setNote(res.message || BUSY_MSG);
-    setState("error");
+    const msg = res.message || BUSY_MSG;
+    setNote(msg);
+    if (!preserveOnError) setState("error");
+    return { ok: false as const, message: msg };
   }, []);
 
   useEffect(() => {
@@ -49,8 +52,13 @@ export default function ChatPersonalAisAdmin() {
       paused: nextPaused,
     });
     if (res.kind === "ok") {
-      await loadList();
-      setNote(nextPaused ? `${agent.name} paused.` : `${agent.name} resumed.`);
+      const refreshed = await loadList(undefined, true);
+      if (refreshed.ok) {
+        setNote(nextPaused ? `${agent.name} paused.` : `${agent.name} resumed.`);
+      } else {
+        setAgents((cur) => applyAdminPauseFallback(cur, agent.id, nextPaused));
+        setNote(refreshed.message || BUSY_MSG);
+      }
     } else if (res.kind === "not_found" || res.kind === "forbidden" || res.kind === "unauthorized") {
       setState("hidden");
     } else {

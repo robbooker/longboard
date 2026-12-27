@@ -11,7 +11,7 @@ type Props = {
   messageId: string;
   createdAt: string;
   draft: YourAiChatDraft;
-  busy: boolean;
+  busyAction: "post" | "discard" | null;
   note: string;
   onAction: (messageId: string, action: "post" | "discard") => void;
 };
@@ -20,7 +20,7 @@ export default function YourAiDraftCard({
   messageId,
   createdAt,
   draft,
-  busy,
+  busyAction,
   note,
   onAction,
 }: Props) {
@@ -28,6 +28,7 @@ export default function YourAiDraftCard({
   const postHref = safeRoomHref(draft.link);
   const replyHref = safeRoomHref(draft.replyLink ?? draft.link);
   const expiresLabel = draft.state === "waiting" ? formatDraftExpiry(createdAt) : "";
+  const busy = busyAction !== null;
 
   if (draft.state === "waiting") {
     return (
@@ -54,7 +55,7 @@ export default function YourAiDraftCard({
             disabled={busy}
             onClick={() => onAction(messageId, "post")}
           >
-            {busy ? "Posting..." : "Post"}
+            {busyAction === "post" ? "Posting..." : "Post"}
           </button>
           <button
             type="button"
@@ -62,7 +63,7 @@ export default function YourAiDraftCard({
             disabled={busy}
             onClick={() => onAction(messageId, "discard")}
           >
-            Discard
+            {busyAction === "discard" ? "Discarding..." : "Discard"}
           </button>
         </div>
       </div>
@@ -89,7 +90,7 @@ export default function YourAiDraftCard({
   return (
     <div className={`${styles.draftCard} ${styles.draftCardSettled}`} data-chat-draft={draft.state}>
       <p className={styles.draftStatus}>
-        {draft.state === "discarded" ? "Discarded. Not posted." : "Expired after a day. Not posted."}
+        {draft.state === "discarded" ? "Discarded. Not posted." : "Expired. Not posted."}
       </p>
     </div>
   );

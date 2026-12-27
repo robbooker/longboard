@@ -505,6 +505,34 @@ try {
                   },
                 };
               }
+              if (mid === replyPostId) {
+                return {
+                  ...item,
+                  status: 200,
+                  data: {
+                    parent: robinReplyMsg,
+                    replies: [],
+                    hasMore: false,
+                    hasNewer: false,
+                    path: [replyPostId],
+                    pathComplete: true,
+                  },
+                };
+              }
+              if (mid === bobReplyId) {
+                return {
+                  ...item,
+                  status: 200,
+                  data: {
+                    parent: scoutReplyMsg,
+                    replies: [],
+                    hasMore: false,
+                    hasNewer: false,
+                    path: [bobReplyId],
+                    pathComplete: true,
+                  },
+                };
+              }
             }
             return item;
           });
@@ -555,7 +583,7 @@ try {
 
       if (interceptRoom && url.pathname === '/api/chat/opening') {
         const tid = url.searchParams.get('thread');
-        if (tid === rootPostId || tid === bobRootId) {
+        if (tid === rootPostId || tid === bobRootId || tid === replyPostId || tid === bobReplyId) {
           req.respond({
             status: 200,
             contentType: 'application/json',
@@ -592,6 +620,36 @@ try {
               hasMore: false,
               hasNewer: false,
               path: [bobRootId],
+              pathComplete: true,
+            }),
+          });
+          return;
+        }
+        if (mid === replyPostId) {
+          req.respond({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              parent: robinReplyMsg,
+              replies: [],
+              hasMore: false,
+              hasNewer: false,
+              path: [replyPostId],
+              pathComplete: true,
+            }),
+          });
+          return;
+        }
+        if (mid === bobReplyId) {
+          req.respond({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              parent: scoutReplyMsg,
+              replies: [],
+              hasMore: false,
+              hasNewer: false,
+              path: [bobReplyId],
               pathComplete: true,
             }),
           });
@@ -674,6 +732,22 @@ try {
       () => document.querySelector('[data-reply-mode="post"]')?.getAttribute('aria-checked') === 'true',
     );
 
+    // Review G Point 2: while paused, Show me first and Post right away are disabled, but Off stays tappable
+    settingsState = { ...settingsState, paused: true };
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('[data-your-ai-replies]');
+    const pausedDisabled = await p.evaluate(() => ({
+      off: document.querySelector('[data-reply-mode="off"]')?.disabled,
+      ask: document.querySelector('[data-reply-mode="ask"]')?.disabled,
+      post: document.querySelector('[data-reply-mode="post"]')?.disabled,
+    }));
+    assert.deepEqual(pausedDisabled, { off: false, ask: true, post: true }, 'Review G Point 2: Off stays tappable while paused');
+    await p.click('[data-reply-mode="off"]');
+    await p.waitForFunction(
+      () => document.querySelector('[data-reply-mode="off"]')?.getAttribute('aria-checked') === 'true',
+    );
+    settingsState = { ...settingsState, paused: false };
+
     // 2. Private chat drafts: waiting, double-tap guard, refusal note, Post (exact reply link), Discard, Expired, visibilitychange
     settingsState = { ...settingsState, name: 'Robin' };
     await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
@@ -754,10 +828,33 @@ try {
     );
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-chat-draft="waiting"]');
+    // Review G Point 4: tapping Discard shows "Discarding..." on Discard and keeps "Post" on Post while both are disabled
+    holdNextDraft = true;
     await clickButton(p, 'Discard', '[data-chat-draft="waiting"]');
+    for (let i = 0; i < 40 && !heldDraftReq; i += 1) await pause(50);
+    assert.ok(heldDraftReq, 'discard request in flight');
+    const discardBtns = await p.$$eval('[data-chat-draft="waiting"] button', (els) =>
+      els.map((b) => ({ text: b.textContent.trim(), disabled: b.disabled })),
+    );
+    assert.deepEqual(
+      discardBtns,
+      [
+        { text: 'Post', disabled: true },
+        { text: 'Discarding...', disabled: true },
+      ],
+      'Review G Point 4: Discard shows Discarding... and does not turn Post into Posting...',
+    );
+    const targetDraft = chatMessages.find((m) => m.id === heldDraftReq.draft.id);
+    targetDraft.draft = { ...targetDraft.draft, state: 'discarded' };
+    await heldDraftReq.req.respond({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(targetDraft.draft),
+    });
+    heldDraftReq = null;
     await p.waitForSelector('[data-chat-draft="discarded"]');
     assert.ok((await p.$eval('[data-chat-draft="discarded"]', (el) => el.innerText)).includes('Discarded. Not posted.'));
-    assert.ok((await p.$eval('[data-chat-draft="expired"]', (el) => el.innerText)).includes('Expired after a day. Not posted.'));
+    assert.ok((await p.$eval('[data-chat-draft="expired"]', (el) => el.innerText)).includes('Expired. Not posted.'));
     if (shots) await p.screenshot({ path: `${shots}/2b-draft-states-phone.png` });
 
     // Other device: open draft changed remotely updates in place on visibilitychange
@@ -872,7 +969,7 @@ try {
       await p.waitForSelector('[data-pinned-message-id] [data-membership="ai"]');
     }
 
-    // Clicking Mute this AI posts to /api/chat/agents/mutes and hides Scout's reply
+    // Clicking Mute this AI posts to /api/chat/agents/mutes, hides Scout's reply, and shows muted unmute bar (Review G Point 3)
     const muteOpen = await p.$eval(`[data-thread-message-id="${bobReplyId}"] details`, (el) => el.open);
     if (!muteOpen) {
       await p.click(`[data-thread-message-id="${bobReplyId}"] summary`);
@@ -881,6 +978,35 @@ try {
     await p.click(`[data-thread-message-id="${bobReplyId}"] [data-menu-mute-ai]`);
     await p.waitForFunction((id) => !document.querySelector(`[data-thread-message-id="${id}"]`), {}, bobReplyId);
     assert.deepEqual(mutePosts.at(-1), { agentId: scoutAgentId, muted: true });
+    await p.waitForSelector(`[data-muted-personal-ai="${scoutAgentId}"]`);
+    const mutedLineText = await p.$eval(`[data-muted-personal-ai="${scoutAgentId}"]`, (el) => el.innerText);
+    assert.ok(mutedLineText.includes('Replies from Scout are hidden.') && mutedLineText.includes('Unmute'), `Review G Point 3: ${mutedLineText}`);
+    if (shots) {
+      await p.setViewport(phone);
+      await p.waitForSelector(`[data-muted-personal-ai="${scoutAgentId}"]`);
+      await pause(120);
+      await p.screenshot({ path: `${shots}/8-muted-line-phone.png` });
+      await p.setViewport(desktop);
+      await p.waitForSelector(`[data-muted-personal-ai="${scoutAgentId}"] button`);
+    }
+    // Tapping Unmute brings Scout's reply right back
+    await clickButton(p, 'Unmute', `[data-muted-personal-ai="${scoutAgentId}"]`);
+    await p.waitForSelector(`[data-thread-message-id="${bobReplyId}"]`);
+    assert.equal(await p.$(`[data-muted-personal-ai="${scoutAgentId}"]`), null, 'muted bar disappears after unmute');
+
+    // Review G Point 8: pinned AI reply opened as "original comment" gives owner Delete (no Edit)
+    await p.click('[data-pinned-message-id] [data-pin-jump]');
+    await p.waitForFunction(() => {
+      const orig = document.querySelector('[aria-label="Original comment"]');
+      return Boolean(orig && orig.innerText.includes('NVDA held 138 twice'));
+    });
+    await p.click('[aria-label="Original comment"] summary');
+    await pause(120);
+    const pinnedOrigItems = await p.$$eval('[aria-label="Original comment"] details button', (els) =>
+      els.map((e) => e.textContent.trim()),
+    );
+    assert.ok(pinnedOrigItems.includes('Delete'), `Review G Point 8: pinned AI original comment has Delete: ${pinnedOrigItems}`);
+    assert.ok(!pinnedOrigItems.includes('Edit'), `Review G Point 8: pinned AI original comment has no Edit: ${pinnedOrigItems}`);
 
     // 4. Admin list of personal AIs on /chat/developers (desktop)
     interceptRoom = false;

@@ -745,3 +745,154 @@ describe("Review E: nine independent review fixes", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Review G: ten independent review fixes", () => {
+  it("Point 1: RoomMessagePins shows AgentByline only for personal AIs and notes AI in aria-label", async () => {
+    const src = await readFile("components/chat/RoomMessagePins.tsx", "utf8");
+    expect(src).toContain('pin.agent?.kind === "personal"');
+    expect(src).toContain("Go to pinned message by ${author}, AI:");
+  });
+
+  it("Point 2: Off stays tappable while paused or disconnected unless Off is already selected", () => {
+    const fn = (stateMod as Record<string, unknown>).isReplyModeDisabled as
+      | ((mode: "off" | "ask" | "post", current: "off" | "ask" | "post", cardDisabled: boolean, busy: boolean) => boolean)
+      | undefined;
+    expect(typeof fn).toBe("function");
+    // Paused while currently on "ask": ask and post disabled, Off tappable
+    expect(fn!("off", "ask", true, false)).toBe(false);
+    expect(fn!("ask", "ask", true, false)).toBe(true);
+    expect(fn!("post", "ask", true, false)).toBe(true);
+    // Paused while already on "off": Off disabled too
+    expect(fn!("off", "off", true, false)).toBe(true);
+    // Busy: all disabled
+    expect(fn!("off", "ask", false, true)).toBe(true);
+    // Active & connected: none disabled
+    expect(fn!("ask", "off", false, false)).toBe(false);
+    expect(fn!("post", "ask", false, false)).toBe(false);
+  });
+
+  it("Point 3: mutedPersonalAisInReplies lists unique muted personal AIs only, and mute failures show error copy", async () => {
+    const fn = (stateMod as Record<string, unknown>).mutedPersonalAisInReplies as
+      | ((
+          replies: Array<{ removed?: boolean; bot_slug?: string | null; agent?: { id: string; name: string; kind?: "personal" } }>,
+          mutedIds: ReadonlySet<string>,
+        ) => Array<{ id: string; name: string }>)
+      | undefined;
+    expect(typeof fn).toBe("function");
+    const muted = new Set(["p1", "dev1", "p2"]);
+    const list = fn!(
+      [
+        { removed: false, agent: { id: "p1", name: "Robin", kind: "personal" } },
+        { removed: false, agent: { id: "p1", name: "Robin", kind: "personal" } },
+        { removed: false, agent: { id: "dev1", name: "Desk Helper" } },
+        { removed: true, agent: { id: "p2", name: "Removed AI", kind: "personal" } },
+      ],
+      muted,
+    );
+    expect(list).toEqual([{ id: "p1", name: "Robin" }]);
+
+    const bylineSrc = await readFile("components/chat/AgentByline.tsx", "utf8");
+    expect(bylineSrc).toContain("Could not save. Try again.");
+  });
+
+  it("Point 4: YourAiDraftCard distinguishes Posting... vs Discarding... and uses Expired. Not posted.", async () => {
+    const src = await readFile("components/chat/yourAi/YourAiDraftCard.tsx", "utf8");
+    expect(src).toContain("Discarding...");
+    expect(src).toContain("Expired. Not posted.");
+    expect(src).not.toContain("Expired after a day. Not posted.");
+  });
+
+  it("Point 5: fetchChatPagesFrom pages up to 10 full pages, merges all messages with last page state, and stops on error", async () => {
+    const fn = (stateMod as Record<string, unknown>).fetchChatPagesFrom as
+      | ((
+          startAfter: number,
+          fetchPage: (after: number) => Promise<{ kind: string; data?: stateMod.YourAiChatList; message?: string }>,
+          maxPages?: number,
+        ) => Promise<{ kind: string; data?: stateMod.YourAiChatList; message?: string }>)
+      | undefined;
+    expect(typeof fn).toBe("function");
+
+    const makePage = (startSeq: number, count: number, waiting: boolean): stateMod.YourAiChatList => ({
+      messages: Array.from({ length: count }, (_, i) => ({
+        id: `m-${startSeq + i}`,
+        seq: startSeq + i,
+        author: "ai" as const,
+        text: `msg ${startSeq + i}`,
+        replyTo: null,
+        createdAt: "2026-12-27T15:00:00Z",
+      })),
+      unread: 0,
+      wake: null,
+      open: true,
+      waiting,
+      timedOut: false,
+    });
+
+    const cursors: number[] = [];
+    const res = await fn!(10, async (after) => {
+      cursors.push(after);
+      if (after === 10) return { kind: "ok", data: makePage(11, 50, true) };
+      return { kind: "ok", data: makePage(61, 5, false) };
+    });
+    expect(cursors).toEqual([10, 60]);
+    expect(res.kind).toBe("ok");
+    expect(res.data?.messages).toHaveLength(55);
+    expect(res.data?.waiting).toBe(false);
+
+    // Caps at maxPages (10)
+    let pageCalls = 0;
+    const capped = await fn!(0, async (after) => {
+      pageCalls += 1;
+      return { kind: "ok", data: makePage(after + 1, 50, true) };
+    });
+    expect(pageCalls).toBe(10);
+    expect(capped.kind).toBe("ok");
+    expect(capped.data?.messages).toHaveLength(500);
+
+    // Stops on error
+    const errRes = await fn!(0, async (after) => {
+      if (after === 0) return { kind: "ok", data: makePage(1, 50, true) };
+      return { kind: "error", message: "Please try again in a moment." };
+    });
+    expect(errRes.kind).toBe("error");
+  });
+
+  it("Points 6, 7, 8, 9, 10: stale retry, search agent byline, pinned parent actions, admin pause fallback, draft SR announcements", async () => {
+    const fallbackFn = (stateMod as Record<string, unknown>).applyAdminPauseFallback as
+      | ((agents: stateMod.YourAiAdminAgent[], agentId: string, adminPaused: boolean) => stateMod.YourAiAdminAgent[])
+      | undefined;
+    expect(typeof fallbackFn).toBe("function");
+    const sample: stateMod.YourAiAdminAgent[] = [
+      {
+        id: "a1",
+        owner: "Dana",
+        name: "Robin",
+        connectedApp: "Claude",
+        replies: "ask",
+        replies7d: 4,
+        lastSeen: null,
+        paused: false,
+        adminPaused: false,
+      },
+    ];
+    const paused = fallbackFn!(sample, "a1", true);
+    expect(paused[0].adminPaused).toBe(true);
+    expect(paused[0].paused).toBe(true);
+    const resumed = fallbackFn!(paused, "a1", false);
+    expect(resumed[0].adminPaused).toBe(false);
+
+    const searchSrc = await readFile("components/chat/ChatSearch.tsx", "utf8");
+    expect(searchSrc).toContain("agentPerson");
+    expect(searchSrc).toContain("AgentByline");
+
+    const chatSrc = await readFile("components/chat/yourAi/YourAiChatClient.tsx", "utf8");
+    expect(chatSrc).toContain("fetchChatPagesFrom");
+    expect(chatSrc).not.toContain("let again = false");
+    expect(chatSrc).toContain('setAnnouncement("Posted under your post.")');
+    expect(chatSrc).toContain('setAnnouncement("Discarded.")');
+
+    const panelSrc = await readFile("components/chat/ChatReplyPanel.tsx", "utf8");
+    expect(panelSrc).toContain("mutedPersonalAisInReplies");
+    expect(panelSrc).toContain("data-muted-personal-ai");
+  });
+});

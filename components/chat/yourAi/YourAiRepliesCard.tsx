@@ -1,6 +1,7 @@
 "use client";
 import { useId, useState, type FormEvent } from "react";
 import {
+  isReplyModeDisabled,
   normalizeReplyMode,
   type YourAiReplyMode,
   type YourAiStatus,
@@ -33,7 +34,7 @@ export default function YourAiRepliesCard({
   const current = normalizeReplyMode(replies);
 
   async function selectMode(nextMode: YourAiReplyMode) {
-    if (busy || disabled || nextMode === current) return;
+    if (isReplyModeDisabled(nextMode, current, disabled, busy) || nextMode === current) return;
     setBusy(true);
     setNote("");
     const res = await postYourAi<YourAiStatus>("/api/ai/settings", { replies: nextMode });
@@ -116,13 +117,14 @@ export default function YourAiRepliesCard({
       <div className={styles.choiceList} role="radiogroup" aria-label="Replies under your posts">
         {options.map((opt) => {
           const selected = current === opt.mode;
+          const optDisabled = isReplyModeDisabled(opt.mode, current, disabled, busy);
           return (
             <button
               key={opt.mode}
               type="button"
               role="radio"
               aria-checked={selected}
-              disabled={disabled || busy}
+              disabled={optDisabled}
               data-reply-mode={opt.mode}
               className={`${styles.choiceBtn} ${selected ? styles.choiceBtnSelected : ""}`}
               onClick={() => void selectMode(opt.mode)}

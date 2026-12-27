@@ -13,8 +13,9 @@
   gap: 12px;
 }
 
-.repliesCardDimmed {
-  opacity: 0.65;
+.repliesCardDimmed .repliesTitle,
+.repliesCardDimmed .repliesSub {
+  opacity: 0.72;
 }
 
 .repliesTitle {

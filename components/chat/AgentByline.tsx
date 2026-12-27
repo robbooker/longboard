@@ -114,25 +114,34 @@ export function AgentByline({ agent }: { agent?: ChatMessageAgent }) {
 export function PersonalAiMuteMenuItem({ agent }: { agent: ChatMessageAgent }) {
   const isMuted = useAgentMuted(agent.id);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   return (
-    <button
-      type="button"
-      disabled={busy}
-      data-menu-mute-ai=""
-      onClick={async () => {
-        setBusy(true);
-        try {
-          await setAgentMuted(agent.id, !isMuted);
-        } catch {
-          // ignore; user can retry from the menu or the AI's larger view
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <ChatIcon name="bellOff" />
-      {isMuted ? "Unmute this AI" : "Mute this AI"}
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        data-menu-mute-ai=""
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            await setAgentMuted(agent.id, !isMuted);
+          } catch {
+            setError("Could not save. Try again.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <ChatIcon name="bellOff" />
+        {isMuted ? "Unmute this AI" : "Mute this AI"}
+      </button>
+      {error && (
+        <span className={styles.runBy} role="alert" data-mute-error="">
+          {error}
+        </span>
+      )}
+    </>
   );
 }
 
