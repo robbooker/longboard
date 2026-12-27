@@ -6,11 +6,19 @@ import {
   UNREAD_STORAGE_PREFIX,
   chatPollDelayMs,
   chatWaitingMode,
+  draftAfterSend,
+  draftStorageKey,
+  isOpenMessageExpired,
   mergeChatMessages,
   nextListCursor,
   nextSendClientId,
   parseAiMessageText,
+  parseStoredDraft,
   shouldScheduleKnock,
+  storedDraftArrived,
+  storedDraftValue,
+  type ChatWaitingMode,
+  type StoredDraft,
   type YourAiChatList,
   type YourAiChatMessage,
   type YourAiDelivery,
@@ -19,10 +27,9 @@ import {
 } from "@/lib/bringAi/yourAiState";
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
-import { BUSY_MSG, postYourAi } from "./request";
+import { BUSY_MSG, SEND_TIMEOUT_MS, postYourAi } from "./request";
 import styles from "./YourAiChat.module.css";
 
-const POLL_TIMEOUT_MS = 15_000;
 const RETRY_COOLDOWN_MS = 5_000;
 const CHAT_FORBIDDEN = "Your AI is unavailable right now.";
 
@@ -40,6 +47,24 @@ function storeUnread(accountId: string, unread: number) {
   }
 }
 
+function readStoredDraft(accountId: string): StoredDraft | null {
+  try {
+    return parseStoredDraft(window.sessionStorage.getItem(draftStorageKey(accountId)));
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDraft(accountId: string, value: string) {
+  try {
+    const key = draftStorageKey(accountId);
+    if (value) window.sessionStorage.setItem(key, value);
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function formatClock(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -49,9 +74,12 @@ function formatClock(iso: string): string {
 export default function YourAiChatClient({ initialTheme, accountId, fontVariableClass }: Props) {
   const { theme, palette } = useChatTheme(initialTheme, accountId);
   const [loaded, setLoaded] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [fatal, setFatal] = useState<{ kind: "signed_out" | "forbidden" | "unavailable" | "error"; message: string } | null>(null);
   const [status, setStatus] = useState<YourAiStatus | null>(null);
   const [messages, setMessages] = useState<YourAiChatMessage[]>([]);
+  const [historyIncomplete, setHistoryIncomplete] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [wake, setWake] = useState<YourAiWake | null>(null);
   const [open, setOpen] = useState(true);
   const [closedOverride, setClosedOverride] = useState("");
@@ -69,13 +97,17 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   const [announcement, setAnnouncement] = useState("");
 
   const mountedRef = useRef(true);
-  const pendingSendRef = useRef<{ text: string; id: string } | null>(null);
+  const draftHydratedRef = useRef(false);
+  const draftRef = useRef("");
+  const pendingSendRef = useRef<{ text: string; id: string; after: number } | null>(null);
+  const restoredDraftRef = useRef<StoredDraft | null>(null);
   const messagesRef = useRef<YourAiChatMessage[]>([]);
   const listCursorRef = useRef(0);
   // Counts sends, retries and clears: a list asked for before one of them no longer says who is waiting.
   const actionRef = useRef(0);
   const lastReadSeqRef = useRef(0);
   const lastAnnouncedSeqRef = useRef<number | null>(null);
+  const lastAnnouncedModeRef = useRef<ChatWaitingMode>("none");
   const botNameRef = useRef("Your AI");
   const openRef = useRef(true);
   const knockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -90,6 +122,28 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   const confirmHeadingId = useId();
 
   botNameRef.current = status?.name?.trim() || "Your AI";
+  draftRef.current = draft;
+
+  // An unsent message survives signing in again: kept per account in this tab only.
+  useEffect(() => {
+    const saved = readStoredDraft(accountId);
+    draftHydratedRef.current = true;
+    if (saved) {
+      // Left while sending: the same text keeps its clientId, so it can never arrive twice.
+      if (saved.id && saved.after !== undefined) {
+        pendingSendRef.current = { text: saved.text.trim(), id: saved.id, after: saved.after };
+      }
+      restoredDraftRef.current = saved;
+      setDraft(saved.text);
+      requestAnimationFrame(() => resizeTextarea(textareaRef.current));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId]);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    writeStoredDraft(accountId, storedDraftValue(draft, pendingSendRef.current));
+  }, [accountId, draft]);
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => {
@@ -172,20 +226,29 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       setTimedOut(data.timedOut);
       if (data.open) setClosedOverride("");
       else if (wasOpen) refreshStatusOnce();
-      if (!data.waiting) {
-        cancelKnock();
-        setLastDelivery(null);
-      } else if (shouldScheduleKnock(data.knockIn)) {
-        scheduleKnock(data.knockIn);
-      }
-
       // Compute outside setMessages so React Strict Mode double-invocations never double-post or double-announce.
       const merged = initial
         ? mergeChatMessages([], data.messages)
         : mergeChatMessages(messagesRef.current, data.messages);
       messagesRef.current = merged;
       listCursorRef.current = nextListCursor(listCursorRef.current, data.messages);
+
+      if (!data.open || !data.waiting) {
+        cancelKnock();
+        if (!data.waiting) setLastDelivery(null);
+      } else if (shouldScheduleKnock(data.knockIn)) {
+        scheduleKnock(data.knockIn);
+      }
+
       const maxSeq = merged.reduce((m, item) => (item.seq > m ? item.seq : m), 0);
+      // Every later list starts at the cursor: a page that is not full means nothing is missing any more.
+      if (!initial && data.messages.length < 50) setHistoryIncomplete(false);
+      const restored = restoredDraftRef.current;
+      if (restored && storedDraftArrived(restored, merged)) {
+        restoredDraftRef.current = null;
+        pendingSendRef.current = null;
+        setDraft((cur) => draftAfterSend(cur, restored.text));
+      }
       if (initial) {
         lastAnnouncedSeqRef.current = maxSeq;
       } else {
@@ -207,6 +270,9 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   useEffect(() => {
     mountedRef.current = true;
     const controller = new AbortController();
+    setLoaded(false);
+    setFatal(null);
+    setHistoryIncomplete(false);
     (async () => {
       const [statusRes, firstList] = await Promise.all([
         postYourAi<YourAiStatus>("/api/ai/settings", { status: true }, controller.signal),
@@ -238,15 +304,35 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
 
       let combined = firstList.data;
       let page = firstList.data;
+      let incomplete = false;
       while (page.messages.length === 50 && !controller.signal.aborted) {
         const lastSeq = page.messages[page.messages.length - 1].seq;
-        const nextRes = await postYourAi<YourAiChatList>(
+        let nextRes = await postYourAi<YourAiChatList>(
           "/api/ai/chat",
           { list: { after: lastSeq } },
           controller.signal,
           CHAT_FORBIDDEN,
         );
-        if (nextRes.kind !== "ok" || nextRes.data.messages.length === 0) break;
+        if (nextRes.kind !== "ok" && !controller.signal.aborted) {
+          // Try once more if a later page fails.
+          nextRes = await postYourAi<YourAiChatList>(
+            "/api/ai/chat",
+            { list: { after: lastSeq } },
+            controller.signal,
+            CHAT_FORBIDDEN,
+          );
+        }
+        if (controller.signal.aborted || !mountedRef.current) return;
+        if (nextRes.kind === "unauthorized") {
+          setFatal({ kind: "signed_out", message: nextRes.message });
+          setLoaded(true);
+          return;
+        }
+        if (nextRes.kind !== "ok") {
+          incomplete = true;
+          break;
+        }
+        if (nextRes.data.messages.length === 0) break;
         page = nextRes.data;
         combined = {
           ...page,
@@ -254,6 +340,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
         };
       }
       if (controller.signal.aborted || !mountedRef.current) return;
+      setHistoryIncomplete(incomplete);
       applyList(combined, true);
       setLoaded(true);
     })();
@@ -264,15 +351,19 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       clearTimeout(retryCoolTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadAttempt]);
 
-  // Poll while visible and waiting (4s normally, 30s after timeout).
-  // Also refresh once on visibilitychange even when not waiting (second device / late second answer).
+  // With part of the history missing the newest message may be missing too: then nothing is called expired.
+  const expired = !historyIncomplete && isOpenMessageExpired(messages, waiting);
+  const shouldPoll = open && waiting && !expired;
+
+  // Poll while visible, open, waiting, and not expired (4s normally, 30s after timeout).
+  // Also ask once when the page becomes visible, even when not waiting (second device, late second answer)
+  // or closed (resumed somewhere else).
   useEffect(() => {
     if (!loaded || fatal) return;
     let cancelled = false;
     let nextTimer: ReturnType<typeof setTimeout> | undefined;
-    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | null = null;
     let inFlight = false;
 
@@ -281,14 +372,10 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
         clearTimeout(nextTimer);
         nextTimer = undefined;
       }
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = undefined;
-      }
     };
 
     const scheduleNext = () => {
-      if (cancelled || !waiting || document.visibilityState !== "visible") return;
+      if (cancelled || !shouldPoll || document.visibilityState !== "visible") return;
       if (nextTimer !== undefined) return;
       nextTimer = setTimeout(() => {
         nextTimer = undefined;
@@ -302,7 +389,6 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       const action = actionRef.current;
       const reqController = new AbortController();
       controller = reqController;
-      timeoutTimer = setTimeout(() => reqController.abort(), POLL_TIMEOUT_MS);
       try {
         const res = await postYourAi<YourAiChatList>(
           "/api/ai/chat",
@@ -315,7 +401,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
           // Asked before the last send or clear: ask again instead of believing it.
         } else if (res.kind === "ok") {
           applyList(res.data, false);
-          if (!res.data.waiting) return;
+          if (!res.data.open || !res.data.waiting) return;
         } else if (res.kind === "unauthorized") {
           setFatal({ kind: "signed_out", message: res.message });
           return;
@@ -333,10 +419,6 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
           return;
         }
       } finally {
-        if (timeoutTimer !== undefined) {
-          clearTimeout(timeoutTimer);
-          timeoutTimer = undefined;
-        }
         if (controller === reqController) controller = null;
         inFlight = false;
       }
@@ -352,7 +434,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       }
     };
 
-    if (waiting && document.visibilityState === "visible") scheduleNext();
+    if (shouldPoll && document.visibilityState === "visible") scheduleNext();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
@@ -360,7 +442,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [loaded, fatal, waiting, timedOut, applyList, cancelKnock, refreshStatusOnce]);
+  }, [loaded, fatal, shouldPoll, timedOut, applyList, cancelKnock, refreshStatusOnce]);
 
   // Keep newest message/card in view on load, new content, text scale changes, or composer growth
   useEffect(() => {
@@ -418,25 +500,83 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
     if (before !== next) scrollToBottom();
   };
 
+  async function handleLoadRemaining() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    const action = actionRef.current;
+    let cursor = listCursorRef.current;
+    let incomplete = false;
+    while (mountedRef.current) {
+      let nextRes = await postYourAi<YourAiChatList>(
+        "/api/ai/chat",
+        { list: { after: cursor } },
+        undefined,
+        CHAT_FORBIDDEN,
+      );
+      if (nextRes.kind !== "ok" && mountedRef.current) {
+        nextRes = await postYourAi<YourAiChatList>(
+          "/api/ai/chat",
+          { list: { after: cursor } },
+          undefined,
+          CHAT_FORBIDDEN,
+        );
+      }
+      if (!mountedRef.current) return;
+      if (action !== actionRef.current) {
+        // Sent or cleared meanwhile: the list is asked for again by that action or by the next tap.
+        setLoadingMore(false);
+        return;
+      }
+      if (nextRes.kind === "unauthorized") {
+        setLoadingMore(false);
+        setFatal({ kind: "signed_out", message: nextRes.message });
+        return;
+      }
+      if (nextRes.kind !== "ok") {
+        incomplete = true;
+        break;
+      }
+      applyList(nextRes.data, false);
+      if (nextRes.data.messages.length < 50) break;
+      cursor = nextRes.data.messages[nextRes.data.messages.length - 1].seq;
+    }
+    if (mountedRef.current) {
+      setHistoryIncomplete(incomplete);
+      setLoadingMore(false);
+    }
+  }
+
   async function sendText(raw: string, fromSuggestion = false) {
     const trimmed = raw.trim();
     if (!trimmed || sending || !open) return;
-    const pair = nextSendClientId(pendingSendRef.current, trimmed, () => crypto.randomUUID());
-    pendingSendRef.current = pair;
+    // The Send button is disabled while sending, so the box takes the focus for every kind of send.
+    textareaRef.current?.focus();
+    const previous = pendingSendRef.current;
+    const pair = nextSendClientId(previous, trimmed, () => crypto.randomUUID());
+    const after = previous && previous.id === pair.id ? previous.after : nextListCursor(listCursorRef.current, messagesRef.current);
+    pendingSendRef.current = { ...pair, after };
+    restoredDraftRef.current = null;
+    writeStoredDraft(accountId, storedDraftValue(draftRef.current, pendingSendRef.current));
     setSending(true);
     setSendError("");
     const res = await postYourAi<{
       message?: YourAiChatMessage;
       delivery?: YourAiDelivery;
       knockIn?: number;
-    }>("/api/ai/chat", { send: { text: trimmed, clientId: pair.id } }, undefined, CHAT_FORBIDDEN);
+    }>("/api/ai/chat", { send: { text: trimmed, clientId: pair.id } }, undefined, CHAT_FORBIDDEN, SEND_TIMEOUT_MS);
     actionRef.current += 1;
     if (!mountedRef.current) return;
     setSending(false);
     if (res.kind === "ok") {
       pendingSendRef.current = null;
-      setDraft("");
-      if (textareaRef.current) textareaRef.current.style.height = "44px";
+      setDraft((cur) => {
+        const next = draftAfterSend(cur, trimmed);
+        if (!next) {
+          writeStoredDraft(accountId, "");
+          if (textareaRef.current) textareaRef.current.style.height = "44px";
+        }
+        return next;
+      });
       if (res.data.message) {
         // Never move listCursorRef here: only list responses advance it so an answer arriving between sends is never skipped.
         const merged = mergeChatMessages(messagesRef.current, [res.data.message]);
@@ -445,7 +585,18 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       }
       if (res.data.delivery) setLastDelivery(res.data.delivery);
       setTimedOut(false);
-      if (res.data.delivery !== "duplicate") {
+      if (res.data.delivery === "duplicate") {
+        // The message had arrived before: ask for the list at once, the answer may be there already.
+        const action = actionRef.current;
+        void postYourAi<YourAiChatList>(
+          "/api/ai/chat",
+          { list: { after: listCursorRef.current } },
+          undefined,
+          CHAT_FORBIDDEN,
+        ).then((r) => {
+          if (mountedRef.current && action === actionRef.current && r.kind === "ok") applyList(r.data, false);
+        });
+      } else {
         setWaiting(true);
       }
       if (shouldScheduleKnock(res.data.knockIn)) {
@@ -456,8 +607,11 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
     } else if (res.kind === "not_found") {
       setFatal({ kind: "unavailable", message: "This page is not available right now." });
     } else {
-      // Keep draft and pendingSendRef intact so member can retry without losing text or double-sending
-      if (fromSuggestion) {
+      // Keep draft and pendingSendRef intact so member can retry without losing text or double-sending.
+      // It may have arrived all the same: then the next list empties the box.
+      restoredDraftRef.current = { text: trimmed, id: pair.id, after };
+      // A tapped suggestion never overwrites text the member already typed.
+      if (fromSuggestion && draftRef.current.trim() === "") {
         setDraft(trimmed);
         requestAnimationFrame(() => resizeTextarea(textareaRef.current));
       }
@@ -531,6 +685,10 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       setConfirmClear(false);
       messagesRef.current = [];
       setMessages([]);
+      setHistoryIncomplete(false);
+      setDraft("");
+      writeStoredDraft(accountId, "");
+      if (textareaRef.current) textareaRef.current.style.height = "44px";
       setWaiting(false);
       setTimedOut(false);
       setLastDelivery(null);
@@ -551,7 +709,31 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   const botInitial = botName.charAt(0).toUpperCase() || "A";
   const ownerName = status?.owner?.trim() || "You";
   const ownerInitial = ownerName.charAt(0).toUpperCase() || "Y";
-  const waitMode = chatWaitingMode({ waiting, timedOut, hasWake: Boolean(wake), lastDelivery });
+  const waitMode = chatWaitingMode({
+    open,
+    waiting,
+    timedOut,
+    expired,
+    hasWake: Boolean(wake),
+    wakeOk: wake?.ok ?? null,
+    lastDelivery,
+  });
+
+  // One polite announcement each when the waiting state changes, not on every check.
+  useEffect(() => {
+    if (!loaded || fatal) return;
+    if (waitMode === lastAnnouncedModeRef.current) return;
+    lastAnnouncedModeRef.current = waitMode;
+    if (waitMode === "reading") {
+      setAnnouncement(`${botName} is reading.`);
+    } else if (waitMode === "no_wake") {
+      setAnnouncement(`${botName} will see this the next time it checks the Booker App.`);
+    } else if (waitMode === "wake_failed") {
+      setAnnouncement(`Could not wake ${botName}.`);
+    } else if (waitMode === "timeout") {
+      setAnnouncement(`${botName} did not answer after ten minutes.`);
+    }
+  }, [loaded, fatal, waitMode, botName]);
   const closedNote =
     closedOverride ||
     (status?.lapsed
@@ -654,10 +836,35 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
               <p className={styles.text} role="alert">
                 {fatal.message}
               </p>
+              {fatal.kind === "signed_out" && draft.trim().length > 0 && (
+                <>
+                  <p className={styles.muted}>Your unsent message is saved here so you can copy it or send it after signing in:</p>
+                  <textarea
+                    readOnly
+                    className={styles.savedDraft}
+                    value={draft}
+                    aria-label="Your unsent message"
+                    data-saved-draft
+                  />
+                </>
+              )}
               {fatal.kind === "signed_out" ? (
                 <a href="/chat/login" className={`${styles.btn} ${styles.btnPrimary}`}>
                   Sign in to chat
                 </a>
+              ) : fatal.kind === "error" ? (
+                <div className={styles.btnRow}>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={() => setLoadAttempt((n) => n + 1)}
+                  >
+                    Try again
+                  </button>
+                  <a href="/chat/your-ai" className={styles.btn}>
+                    Back to Your AI
+                  </a>
+                </div>
               ) : (
                 <a href="/chat/your-ai" className={styles.btn}>
                   Back to Your AI
@@ -695,7 +902,9 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
                       className={styles.suggestionBtn}
                       disabled={sending}
                       onClick={() => {
-                        setDraft("What did the rooms say about ");
+                        if (draftRef.current.trim() === "") {
+                          setDraft("What did the rooms say about ");
+                        }
                         requestAnimationFrame(() => {
                           textareaRef.current?.focus();
                           resizeTextarea(textareaRef.current);
@@ -805,6 +1014,32 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
             </div>
           )}
 
+          {loaded && !fatal && historyIncomplete && (
+            <div className={styles.statusCard} data-history-incomplete>
+              <p className={styles.text} role="alert">
+                Some newer messages could not be loaded.
+              </p>
+              <div className={styles.btnRow}>
+                <button
+                  type="button"
+                  className={styles.btn}
+                  disabled={loadingMore}
+                  onClick={handleLoadRemaining}
+                >
+                  {loadingMore ? "Loading..." : "Try again"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {loaded && !fatal && waitMode === "expired" && (
+            <div className={styles.statusCard} data-chat-expired>
+              <p className={styles.text}>
+                {botName} did not answer. Send a new message to ask again.
+              </p>
+            </div>
+          )}
+
           {loaded && !fatal && waitMode === "timeout" && (
             <div className={styles.statusCard} data-chat-timeout>
               <p className={styles.text}>
@@ -890,13 +1125,17 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
                   placeholder={`Message ${botName}...`}
                   aria-label={`Message ${botName}`}
                   maxLength={4000}
-                  disabled={sending}
+                  readOnly={sending}
                   onChange={(e) => {
+                    if (sending) return;
                     setDraft(e.target.value);
                     if (sendError) setSendError("");
                     resizeTextarea(e.target);
                   }}
-                  onKeyDown={handleChatKeyDown}
+                  onKeyDown={(e) => {
+                    if (sending) return;
+                    handleChatKeyDown(e);
+                  }}
                 />
                 <button
                   type="submit"

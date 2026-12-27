@@ -456,3 +456,182 @@ describe("Review D: chat cursor, clientId pairing, waiting mode, poll delay, and
     expect(profileSrc).not.toContain("{showYourAi && (() =>");
   });
 });
+
+describe("Review E: nine independent review fixes", () => {
+  it("Point 1: chatWaitingMode treats wake.ok === false as wake_failed until a newer delivery is accepted", () => {
+    const fn = (stateMod as Record<string, unknown>).chatWaitingMode as (input: {
+      waiting: boolean;
+      timedOut: boolean;
+      hasWake: boolean;
+      wakeOk?: boolean | null;
+      lastDelivery: string | null;
+      open?: boolean;
+      expired?: boolean;
+    }) => string;
+    expect(fn({ waiting: true, timedOut: false, hasWake: true, wakeOk: false, lastDelivery: null })).toBe("wake_failed");
+    expect(fn({ waiting: true, timedOut: false, hasWake: true, wakeOk: false, lastDelivery: "waiting" })).toBe("wake_failed");
+    expect(fn({ waiting: true, timedOut: false, hasWake: true, wakeOk: false, lastDelivery: "accepted" })).toBe("reading");
+    expect(fn({ waiting: true, timedOut: false, hasWake: true, wakeOk: true, lastDelivery: "failed" })).toBe("wake_failed");
+  });
+
+  it("Point 2: open:false hides waiting mode; no answer for 24h is expired until a new message is sent", () => {
+    const modeFn = (stateMod as Record<string, unknown>).chatWaitingMode as (input: {
+      waiting: boolean;
+      timedOut: boolean;
+      hasWake: boolean;
+      wakeOk?: boolean | null;
+      lastDelivery: string | null;
+      open?: boolean;
+      expired?: boolean;
+    }) => string;
+    expect(modeFn({ open: false, waiting: true, timedOut: true, hasWake: true, lastDelivery: null })).toBe("none");
+    expect(modeFn({ open: true, waiting: true, timedOut: true, expired: true, hasWake: true, lastDelivery: null })).toBe(
+      "expired",
+    );
+
+    const expiredFn = (stateMod as Record<string, unknown>).isOpenMessageExpired as
+      | ((messages: Array<{ author: "owner" | "ai"; createdAt: string }>, waiting: boolean, now?: number) => boolean)
+      | undefined;
+    expect(typeof expiredFn).toBe("function");
+    const now = Date.parse("2026-12-27T18:00:00Z");
+    const old25h = "2026-12-26T16:59:00Z";
+    const fresh1h = "2026-12-27T17:00:00Z";
+    // Unanswered for 25h
+    expect(expiredFn!([{ author: "owner", createdAt: old25h }], true, now)).toBe(true);
+    // A late answer to the message before it does not hide that the newest one is old
+    expect(
+      expiredFn!(
+        [
+          { author: "owner", createdAt: "2026-12-26T16:00:00Z" },
+          { author: "owner", createdAt: old25h },
+          { author: "ai", createdAt: "2026-12-26T17:05:00Z" },
+        ],
+        true,
+        now,
+      ),
+    ).toBe(true);
+    // A new message starts the wait again, exactly as the server decides it
+    expect(
+      expiredFn!(
+        [
+          { author: "owner", createdAt: old25h },
+          { author: "owner", createdAt: fresh1h },
+        ],
+        true,
+        now,
+      ),
+    ).toBe(false);
+    // Answered before the fresh message -> oldest open is only 1h old
+    expect(
+      expiredFn!(
+        [
+          { author: "owner", createdAt: old25h },
+          { author: "ai", createdAt: "2026-12-26T17:05:00Z" },
+          { author: "owner", createdAt: fresh1h },
+        ],
+        true,
+        now,
+      ),
+    ).toBe(false);
+    // Not waiting -> false
+    expect(expiredFn!([{ author: "owner", createdAt: old25h }], false, now)).toBe(false);
+  });
+
+  it("Point 4: draftAfterSend clears only matching text and draftStorageKey scopes per account", () => {
+    const afterSend = (stateMod as Record<string, unknown>).draftAfterSend as
+      | ((currentDraft: string, sentText: string) => string)
+      | undefined;
+    const keyFn = (stateMod as Record<string, unknown>).draftStorageKey as
+      | ((accountId: string) => string)
+      | undefined;
+    expect(typeof afterSend).toBe("function");
+    expect(typeof keyFn).toBe("function");
+    expect(afterSend!("Catch me up", "Catch me up")).toBe("");
+    expect(afterSend!("  Catch me up  ", "Catch me up")).toBe("");
+    expect(afterSend!("My typed question about NVDA", "Catch me up")).toBe("My typed question about NVDA");
+    expect(keyFn!("acct-1")).not.toBe(keyFn!("acct-2"));
+  });
+
+  it("Point 4: a page left while sending keeps the clientId and knows when the message arrived", () => {
+    const pending = { text: "Catch me up", id: "c-1", after: 7 };
+    const { storedDraftValue, parseStoredDraft, storedDraftArrived } = stateMod;
+    expect(storedDraftValue("", pending)).toBe("");
+    expect(parseStoredDraft(storedDraftValue(" Catch me up ", pending))).toEqual({ text: " Catch me up ", id: "c-1", after: 7 });
+    // Edited since: a new text, so never the old id
+    expect(parseStoredDraft(storedDraftValue("Catch me up on AAPL", pending))).toEqual({ text: "Catch me up on AAPL" });
+    for (const bad of [null, "", "plain text", "null", "[]", '{"text":5}', '{"id":"c-1"}']) expect(parseStoredDraft(bad)).toBeNull();
+
+    const saved = { text: "Catch me up", id: "c-1", after: 7 };
+    const mine = (seq: number, text = "Catch me up") => ({ author: "owner" as const, seq, text });
+    expect(storedDraftArrived(saved, [mine(8)])).toBe(true);
+    // The same words sent earlier are another message
+    expect(storedDraftArrived(saved, [mine(7)])).toBe(false);
+    expect(storedDraftArrived(saved, [mine(8, "Something else")])).toBe(false);
+    expect(storedDraftArrived(saved, [{ ...mine(8), author: "ai" as const }])).toBe(false);
+    // Never sent, only typed
+    expect(storedDraftArrived({ text: "Catch me up" }, [mine(8)])).toBe(false);
+  });
+
+  it("Point 5: postYourAi ends after timeoutMs and returns an error instead of hanging", async () => {
+    const { postYourAi } = await import("@/components/chat/yourAi/request");
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn((_url, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    }) as typeof fetch;
+    try {
+      const res = await (postYourAi as (
+        p: "/api/ai/chat",
+        b: Record<string, unknown>,
+        s?: AbortSignal,
+        f?: string,
+        t?: number,
+      ) => Promise<{ kind: string; message?: string }>)("/api/ai/chat", { list: { after: 0 } }, undefined, undefined, 40);
+      expect(res.kind).toBe("error");
+      expect(res.message).toBeTruthy();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("Point 7: failed recovery forgets waiting changes and sends nothing on unload", async () => {
+    let resolveFirst!: (v: { ok: false; error: string }) => void;
+    let resolveTruth!: (v: { ok: false; error: string }) => void;
+    const send = vi.fn(
+      () =>
+        new Promise<{ ok: false; error: string }>((r) => {
+          resolveFirst = r;
+        }),
+    );
+    const fetchStatus = vi.fn(
+      () =>
+        new Promise<{ ok: false; error: string }>((r) => {
+          resolveTruth = r;
+        }),
+    );
+    const updates: Array<{ uncertain?: boolean }> = [];
+    const queue = createRoomSwitchQueue([], { fetchStatus, send }, (u) => updates.push(u));
+
+    // First tap starts saving; second tap arrives while recovery is in flight
+    queue.set("social", false);
+    resolveFirst({ ok: false, error: "Please try again in a moment." });
+    await Promise.resolve();
+    await Promise.resolve();
+    // Tap another room while truth check is in flight
+    queue.set("gainers", false);
+    resolveTruth({ ok: false, error: "network" });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(queue.isUncertain()).toBe(true);
+    expect(queue.isBusy()).toBe(false);
+    // Nothing sent on unload
+    const keepalive = vi.fn();
+    queue.flushOnUnload(keepalive);
+    expect(keepalive).not.toHaveBeenCalled();
+    // Still only 1 send call (the failed first one); queued gainers tap was forgotten
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});

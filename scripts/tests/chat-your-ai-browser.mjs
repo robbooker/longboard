@@ -108,6 +108,7 @@ try {
     };
     let statusPolls = 0;
     let failNextRoomSave = false;
+    let failNextWakeRemove = false;
     let return403 = null;
     let return401 = false;
     let failLoad = false;
@@ -145,6 +146,20 @@ try {
         if (typeof body.name === 'string') {
           state = { ...state, name: body.name };
           statusPolls = 0;
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+          return;
+        }
+        if (body.wakeRemove) {
+          if (failNextWakeRemove) {
+            failNextWakeRemove = false;
+            req.respond({
+              status: 500,
+              contentType: 'application/json',
+              body: JSON.stringify({ error: 'Could not remove wake-up address.' }),
+            });
+            return;
+          }
+          state = { ...state, wake: null };
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
           return;
         }
@@ -356,15 +371,21 @@ try {
     await clickButton(p, 'Try again');
     await waitScreen(p, 'settings');
 
-    // Review C point 4: limited sign-in (connected, not lapsed, empty rooms)
+    // Review C point 4 & Review E point 8: limited sign-in (connected, not lapsed, empty rooms) + always offers wake-up removal
     const savedRooms = state.rooms;
-    state = { ...state, rooms: [], connected: true, paused: false, adminPaused: false, lapsed: false };
+    state = { ...state, rooms: [], connected: true, paused: false, adminPaused: false, lapsed: false, wake: null };
     await p.reload({ waitUntil: 'domcontentloaded' });
     await waitScreen(p, 'settings');
     const limitedText = await p.evaluate(() => document.body.innerText);
     assert.ok(limitedText.includes('To see and change the rooms, sign in with your Rob Booker email and password.'), 'limited sign-in note shown');
+    assert.ok(limitedText.includes('Remove the saved wake-up address, if there is one.'), 'Review E Point 8: limited sign-in offers wake-up removal');
     assert.ok(!limitedText.includes('Rooms Robin may read'), 'no empty room card on limited sign-in');
     assert.ok(limitedText.includes('Pause') && limitedText.includes('Disconnect'), 'Pause and Disconnect stay on limited sign-in');
+    failNextWakeRemove = true;
+    await clickButton(p, 'Remove wake-up address');
+    await p.waitForFunction(() => document.body.innerText.includes('Could not remove wake-up address.'));
+    await clickButton(p, 'Remove wake-up address');
+    await p.waitForFunction(() => document.body.innerText.includes('Wake-up address removed.'));
     if (shots) await p.screenshot({ path: `${shots}/4-limited-signin-phone.png` });
     state = { ...state, rooms: savedRooms };
 
@@ -389,15 +410,21 @@ try {
     const hasResume = await p.evaluate(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Resume'));
     assert.equal(hasResume, false, 'no Resume button when adminPaused');
 
-    // lapsed state: shows connectedApp, lapsed message, and only Disconnect button
-    state = { ...state, name: 'Robin', connected: true, paused: false, adminPaused: false, lapsed: true, connectedApp: 'Grok Bot' };
+    // lapsed state: shows connectedApp, lapsed message, Remove wake-up address (Review E Point 8), and Disconnect button
+    state = { ...state, name: 'Robin', connected: true, paused: false, adminPaused: false, lapsed: true, connectedApp: 'Grok Bot', wake: null };
     await p.reload({ waitUntil: 'domcontentloaded' });
     await waitScreen(p, 'settings');
     const lapsedText = await p.evaluate(() => document.body.innerText);
     assert.ok(lapsedText.includes('Grok Bot'), 'lapsed shows connectedApp');
     assert.ok(lapsedText.includes("Your access is not active right now, so your AI can't read anything."), 'lapsed message shown');
+    assert.ok(lapsedText.includes('Remove the saved wake-up address, if there is one.'), 'Review E Point 8: lapsed offers wake-up removal');
     const lapsedButtons = await p.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.checkVisibility()).map((b) => b.textContent.trim()));
-    assert.deepEqual(lapsedButtons, ['Disconnect'], 'lapsed shows only Disconnect button');
+    assert.deepEqual(lapsedButtons, ['Remove wake-up address', 'Disconnect'], 'lapsed shows Remove wake-up address and Disconnect');
+    failNextWakeRemove = true;
+    await clickButton(p, 'Remove wake-up address');
+    await p.waitForFunction(() => document.body.innerText.includes('Could not remove wake-up address.'));
+    await clickButton(p, 'Remove wake-up address');
+    await p.waitForFunction(() => document.body.innerText.includes('Wake-up address removed.'));
     state = { ...state, lapsed: false };
 
     // Screen 8: 403 ineligible sentence shown verbatim

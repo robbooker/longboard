@@ -605,6 +605,20 @@
   flex-shrink: 0;
 }
 
+.savedDraft {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel-raised);
+  color: var(--chat-text);
+  font-family: inherit;
+  font-size: calc(14px * var(--chat-text-scale, 1));
+  line-height: 1.45;
+  resize: vertical;
+}
+
 .srOnly {
   position: absolute;
   width: 1px;
