@@ -299,8 +299,8 @@ try {
     );
     assert.equal(new URL(p.url()).pathname, '/chat/your-ai', 'Review E Point 1: stayed on settings page on failed wake test');
     assert.ok(
-      (await p.evaluate(() => document.body.innerText)).includes('Last test did not reach your AI.'),
-      'the line about the address says the same as the sentence below',
+      (await p.evaluate(() => document.body.innerText)).includes('(last test did not reach your AI)'),
+      'the line about the address says the same as the error',
     );
     settingsState = { ...settingsState, wake: { ...settingsState.wake, ok: null } };
 
