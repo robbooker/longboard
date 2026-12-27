@@ -6,12 +6,12 @@ export type YourAiApiResult<T> =
   | { kind: "unauthorized"; message: string }
   | { kind: "forbidden"; message: string; step: boolean }
   | { kind: "not_found" }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; status?: number; reason?: string };
 
 const DEFAULT_FORBIDDEN = "Your current membership does not include this feature.";
 
 export async function postYourAi<T>(
-  path: "/api/ai/settings" | "/api/ai/chat",
+  path: "/api/ai/settings" | "/api/ai/chat" | "/api/ai/admin",
   body: Record<string, unknown>,
   signal?: AbortSignal,
   fallbackForbidden = DEFAULT_FORBIDDEN,
@@ -38,7 +38,13 @@ export async function postYourAi<T>(
     }
     if (!res.ok || !data || typeof data !== "object") {
       const raw = typeof data?.error === "string" ? data.error.trim() : "";
-      return { kind: "error", message: !raw || raw === "temporarily_unavailable" ? BUSY_MSG : raw };
+      const reason = typeof data?.reason === "string" ? data.reason : undefined;
+      return {
+        kind: "error",
+        message: !raw || raw === "temporarily_unavailable" ? BUSY_MSG : raw,
+        status: res.status,
+        reason,
+      };
     }
     return { kind: "ok", data: data as T };
   } catch (err) {

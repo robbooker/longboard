@@ -2,7 +2,7 @@
 import UnreadStart from "./UnreadStart";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
 import { BotBadge } from "./MembershipBadges";
-import { AgentByline, agentPerson, useMutedAgents } from "./AgentByline";
+import { AgentByline, PersonalAiMuteMenuItem, agentPerson, useMutedAgents } from "./AgentByline";
 import { flashChatMessage } from "@/lib/chatJumpHighlight";
 import {
   revealPinnedMessage,
@@ -781,7 +781,12 @@ export default function ChatReplyPanel({
   // #331: in a group of replies, the first has one Reply and one reaction button, for the group's
   // most recent reply. Every reply's ••• menu can still answer or react to that reply itself.
   function replyMeta(reply: PublicChatMessage, group: GroupActions, target?: PublicChatMessage) {
-    const own = reply.member_id === memberId && !!memberId && !readOnly && !reply.agent;
+    const replyAgent = reply.bot_slug ? undefined : reply.agent;
+    const own = reply.member_id === memberId && !!memberId && !readOnly && !replyAgent;
+    const ownPersonalAi =
+      reply.member_id === memberId && !!memberId && !readOnly && replyAgent?.kind === "personal";
+    const canMutePersonalAi =
+      reply.member_id !== memberId && !!memberId && replyAgent?.kind === "personal";
     const canAnswer = canReplyToReplies && !reply.deleted_at;
     const groupButtons = group.inGroup && group.head && !!target;
     const canReact = group.inGroup && !reply.deleted_at && !paused && !!memberId;
@@ -837,7 +842,7 @@ export default function ChatReplyPanel({
         <MessageActions
           message={reply}
           room={room}
-          own={own}
+          own={own || ownPersonalAi}
           admin={false}
           paused={paused}
           onEdited={edited}
@@ -845,7 +850,7 @@ export default function ChatReplyPanel({
             if (changed) edited(changed);
           }}
           extra={
-            canAnswer || copy || pin ? (
+            canAnswer || copy || pin || canMutePersonalAi ? (
               <>
                 {canAnswer && (
                   <button
@@ -874,6 +879,7 @@ export default function ChatReplyPanel({
                     Copy text
                   </button>
                 )}
+                {canMutePersonalAi && replyAgent && <PersonalAiMuteMenuItem agent={replyAgent} />}
                 {pin && <MessagePinButton message={reply} controls={pinControls} />}
               </>
             ) : undefined
@@ -1162,7 +1168,7 @@ export default function ChatReplyPanel({
                 disabled={paused || !memberId}
                 fallback={
                   <p>
-                    <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} />
+                    <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} noMentions={parent.agent?.kind === "personal"} />
                   </p>
                 }
               />
@@ -1175,7 +1181,7 @@ export default function ChatReplyPanel({
                 ) : parent.bot_slug === AI_INSIGHTS_BOT ? (
                   <AiInsightsText text={parent.body} messageId={parent.id} />
                 ) : (
-                  <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} />
+                  <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} noMentions={parent.agent?.kind === "personal"} />
                 )}
               </p>
             )}
@@ -1274,7 +1280,7 @@ export default function ChatReplyPanel({
                       disabled={paused || !memberId}
                       fallback={
                         <p>
-                          <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} />
+                          <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} noMentions={reply.agent?.kind === "personal"} />
                         </p>
                       }
                     />
@@ -1287,7 +1293,7 @@ export default function ChatReplyPanel({
                       ) : reply.bot_slug === AI_INSIGHTS_BOT ? (
                         <AiInsightsText text={reply.body} messageId={reply.id} />
                       ) : (
-                        <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} />
+                        <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} noMentions={reply.agent?.kind === "personal"} />
                       )}
                     </p>
                   )}

@@ -9,7 +9,12 @@ import styles from "./ThreadLink.module.css";
 function Tile({ person }: { person: ReplyPerson }) {
   const name = useChatDisplayName(person.member, person.name);
   return (
-    <span className={styles.tile} data-bot={person.bot || undefined} style={{ background: chatAvatarColor(person.key) }}>
+    <span
+      className={styles.tile}
+      data-bot={person.bot || undefined}
+      data-ai={person.ai || undefined}
+      style={{ background: chatAvatarColor(person.key) }}
+    >
       {chatInitials(name)}
     </span>
   );
@@ -59,6 +64,11 @@ const ThreadLink = memo(function ThreadLink({
       <span className={styles.count} data-reply-count>
         {label}
       </span>
+      {thread?.people.some((person) => person.ai) && (
+        <span className={styles.aiMark} data-thread-ai="" aria-label="Includes AI reply">
+          AI
+        </span>
+      )}
       {age && <span className={styles.age}> · {age === "just now" ? "last reply just now" : `last ${age}`}</span>}
     </button>
   );

@@ -22,7 +22,7 @@ import MessageActions from "./MessageActions";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import ChatIcon from "./ChatIcon";
 import { BotBadge } from "./MembershipBadges";
-import { AgentByline, agentPerson, useAgentMuted } from "./AgentByline";
+import { AgentByline, PersonalAiMuteMenuItem, agentPerson, useAgentMuted } from "./AgentByline";
 import { canPinMessage, MessagePinButton, type MessagePinControls } from "./RoomMessagePins";
 import MessageReactions, { openRowReactionPicker } from "./MessageReactions";
 import { ChatPollCard } from "./ChatPoll";
@@ -249,6 +249,8 @@ function RoomMessageRowContent({
   // #450: a member who muted this agent doesn't see its posts.
   if (agentMuted) return null;
   const own = !!memberId && message.member_id === memberId && !agent;
+  const ownPersonalAi = !!memberId && message.member_id === memberId && agent?.kind === "personal";
+  const canMutePersonalAi = !!memberId && message.member_id !== memberId && agent?.kind === "personal";
   const canReply =
     !messageRepliesOff(room, message) &&
     !!memberId &&
@@ -427,7 +429,7 @@ function RoomMessageRowContent({
         <MessageActions
           message={message}
           room={room}
-          own={own}
+          own={own || ownPersonalAi}
           // #457: in Booker Stock Club a stock-pick card (any bot post) never changes. #562: members
           // chat there during a webinar, so an admin can remove a person's post, as in any room.
           admin={isAdmin && room !== "gainers" && (room !== "club" || !message.bot_slug)}
@@ -470,6 +472,7 @@ function RoomMessageRowContent({
                   Copy text
                 </button>
               )}
+              {canMutePersonalAi && agent && <PersonalAiMuteMenuItem agent={agent} />}
               {canPinMessage(message, pinControls) && (
                 <MessagePinButton message={message} controls={pinControls} />
               )}
@@ -532,6 +535,7 @@ function RoomMessageRowContent({
           body={message.body}
           names={mentionNames}
           plain={message.bot_slug === CHAT_IMPROVEMENTS_BOT || message.bot_slug === REQUEST_UPDATES_BOT}
+          noMentions={agent?.kind === "personal"}
           botSlug={message.bot_slug}
           lead={bodyStamp}
           messageId={tagMessageId}

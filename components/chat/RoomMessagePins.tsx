@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { RoomMessagePin } from "@/lib/chatRoomMessagePins";
 import type { PublicChatMessage } from "@/lib/publicChat";
 import { useChatDisplayName } from "./ChatUpdates";
+import { AgentByline } from "./AgentByline";
 import styles from "./RoomMessagePins.module.css";
 import ChatIcon from "./ChatIcon";
 export type MessagePinControls = {
@@ -46,7 +47,7 @@ function Pin({
   onOpen: (pin: RoomMessagePin, trigger: HTMLButtonElement) => void;
   controls: MessagePinControls;
 }) {
-  const author = useChatDisplayName(pin.memberId, pin.authorLabel);
+  const author = useChatDisplayName(pin.agent ? null : pin.memberId, pin.agent?.name ?? pin.authorLabel);
   return (
     <li data-pinned-message-id={pin.messageId}>
       <button
@@ -56,8 +57,11 @@ function Pin({
         onClick={(event) => onOpen(pin, event.currentTarget)}
         aria-label={`Go to pinned message by ${author}: ${pin.preview}`}
       >
-        <strong>{author}</strong>
-        <span>{pin.preview}</span>
+        <div className={styles.authorLine}>
+          <strong>{author}</strong>
+          <AgentByline agent={pin.agent} />
+        </div>
+        <span className={styles.preview}>{pin.preview}</span>
       </button>
       {controls.canManagePins && (
         <button

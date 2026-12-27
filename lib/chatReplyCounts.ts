@@ -1,6 +1,6 @@
 export type ReplyCounts = Record<string, number>;
 /** Who replied most recently (newest first, up to three people) and when the last reply came. */
-export type ReplyPerson = { key: string; name: string; member?: string; bot?: boolean };
+export type ReplyPerson = { key: string; name: string; member?: string; bot?: boolean; ai?: boolean };
 export type ReplyThread = { last: string; people: ReplyPerson[] };
 export type ReplyThreads = Record<string, ReplyThread>;
 export const REPLY_COUNT_BATCH_SIZE = 80;
@@ -30,11 +30,25 @@ export function replyThreadSummary(last: unknown, repliers: unknown): ReplyThrea
     const name = text(row.name, 200);
     if (!name) continue;
     const bot = row.bot === "buddy";
-    const member = bot ? undefined : text(row.member, 64);
-    const key = bot ? "bot:buddy" : (member ?? text(row.guest, 200) ?? name);
+    const agentObj =
+      row.agent && typeof row.agent === "object" ? (row.agent as Record<string, unknown>) : null;
+    const ai = row.ai === true || row.kind === "personal" || agentObj?.kind === "personal";
+    const member = bot || ai ? undefined : text(row.member, 64);
+    const agentId = typeof agentObj?.id === "string" ? agentObj.id : undefined;
+    const key = bot
+      ? "bot:buddy"
+      : ai
+        ? `ai:${agentId ?? name}`
+        : (member ?? text(row.guest, 200) ?? name);
     if (seen.has(key)) continue;
     seen.add(key);
-    people.push({ key, name: bot ? "Buddy" : name, ...(member ? { member } : {}), ...(bot ? { bot } : {}) });
+    people.push({
+      key,
+      name: bot ? "Buddy" : name,
+      ...(member ? { member } : {}),
+      ...(bot ? { bot } : {}),
+      ...(ai ? { ai: true } : {}),
+    });
   }
   return { last: at, people };
 }
@@ -45,16 +59,20 @@ function validThread(value: unknown): ReplyThread | null {
   if (typeof last !== "string" || Number.isNaN(Date.parse(last)) || !Array.isArray(people)) return null;
   const valid = people
     .filter(
-      (person): person is ReplyPerson =>
+      (person): person is ReplyPerson & { kind?: unknown; agent?: { kind?: unknown } } =>
         !!person && typeof person.key === "string" && typeof person.name === "string",
     )
     .slice(0, REPLY_THREAD_PEOPLE)
-    .map(({ key, name, member, bot }) => ({
-      key,
-      name,
-      ...(typeof member === "string" ? { member } : {}),
-      ...(bot === true ? { bot } : {}),
-    }));
+    .map(({ key, name, member, bot, ai, kind, agent }) => {
+      const isAi = ai === true || kind === "personal" || agent?.kind === "personal";
+      return {
+        key,
+        name,
+        ...(typeof member === "string" ? { member } : {}),
+        ...(bot === true ? { bot } : {}),
+        ...(isAi ? { ai: true } : {}),
+      };
+    });
   return { last, people: valid };
 }
 
@@ -127,7 +145,8 @@ export function shareReplyThreads(previous: ReplyThreads, next: ReplyThreads): R
           person.key === thread.people[index].key &&
           person.name === thread.people[index].name &&
           person.member === thread.people[index].member &&
-          person.bot === thread.people[index].bot,
+          person.bot === thread.people[index].bot &&
+          person.ai === thread.people[index].ai,
       );
     shared[id] = equal ? old : thread;
     if (!equal) same = false;

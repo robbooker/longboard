@@ -9,8 +9,11 @@ import {
   mergeChatMessages,
   nextListCursor,
   nextSendClientId,
+  oldestWaitingDraftAfter,
   parseAiMessageText,
+  replaceMessageDraft,
   shouldScheduleKnock,
+  type YourAiChatDraft,
   type YourAiChatList,
   type YourAiChatMessage,
   type YourAiDelivery,
@@ -20,6 +23,7 @@ import {
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
 import { BUSY_MSG, postYourAi } from "./request";
+import YourAiDraftCard from "./YourAiDraftCard";
 import styles from "./YourAiChat.module.css";
 
 const POLL_TIMEOUT_MS = 15_000;
@@ -67,8 +71,11 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const [draftBusyIds, setDraftBusyIds] = useState<Record<string, boolean>>({});
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
 
   const mountedRef = useRef(true);
+  const draftBusyRef = useRef(new Set<string>());
   const pendingSendRef = useRef<{ text: string; id: string } | null>(null);
   const messagesRef = useRef<YourAiChatMessage[]>([]);
   const listCursorRef = useRef(0);
@@ -296,17 +303,19 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       }, chatPollDelayMs(timedOut));
     };
 
-    const runOnce = async () => {
+    const runOnce = async (refreshOpenDrafts = false) => {
       if (cancelled || inFlight || document.visibilityState !== "visible") return;
       inFlight = true;
       const action = actionRef.current;
       const reqController = new AbortController();
       controller = reqController;
       timeoutTimer = setTimeout(() => reqController.abort(), POLL_TIMEOUT_MS);
+      const draftAfter = refreshOpenDrafts ? oldestWaitingDraftAfter(messagesRef.current) : null;
+      const after = draftAfter !== null ? Math.min(listCursorRef.current, draftAfter) : listCursorRef.current;
       try {
         const res = await postYourAi<YourAiChatList>(
           "/api/ai/chat",
-          { list: { after: listCursorRef.current } },
+          { list: { after } },
           reqController.signal,
           CHAT_FORBIDDEN,
         );
@@ -345,7 +354,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
 
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        void runOnce();
+        void runOnce(true);
       } else {
         clearTimers();
         controller?.abort();
@@ -510,6 +519,42 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       setFatal({ kind: "unavailable", message: "This page is not available right now." });
     } else {
       setSendError(res.message || BUSY_MSG);
+    }
+  }
+
+  async function handleDraftAction(messageId: string, action: "post" | "discard") {
+    if (draftBusyRef.current.has(messageId)) return;
+    draftBusyRef.current.add(messageId);
+    setDraftBusyIds((cur) => ({ ...cur, [messageId]: true }));
+    setDraftNotes((cur) => {
+      if (!cur[messageId]) return cur;
+      const next = { ...cur };
+      delete next[messageId];
+      return next;
+    });
+    const res = await postYourAi<YourAiChatDraft>(
+      "/api/ai/chat",
+      { draft: { id: messageId, action } },
+      undefined,
+      CHAT_FORBIDDEN,
+    );
+    draftBusyRef.current.delete(messageId);
+    if (!mountedRef.current) return;
+    setDraftBusyIds((cur) => {
+      const next = { ...cur };
+      delete next[messageId];
+      return next;
+    });
+    if (res.kind === "ok") {
+      const updated = replaceMessageDraft(messagesRef.current, messageId, res.data);
+      messagesRef.current = updated;
+      setMessages(updated);
+    } else if (res.kind === "unauthorized") {
+      setFatal({ kind: "signed_out", message: res.message });
+    } else if (res.kind === "not_found") {
+      setFatal({ kind: "unavailable", message: "This page is not available right now." });
+    } else {
+      setDraftNotes((cur) => ({ ...cur, [messageId]: res.message || BUSY_MSG }));
     }
   }
 
@@ -756,6 +801,16 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
                       ),
                     )}
                   </p>
+                  {isAi && msg.draft && (
+                    <YourAiDraftCard
+                      messageId={msg.id}
+                      createdAt={msg.createdAt}
+                      draft={msg.draft}
+                      busy={Boolean(draftBusyIds[msg.id])}
+                      note={draftNotes[msg.id] ?? ""}
+                      onAction={(id, action) => void handleDraftAction(id, action)}
+                    />
+                  )}
                 </article>
               );
             })}

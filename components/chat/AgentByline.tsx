@@ -4,6 +4,7 @@
 // posts for you. The muted list is read once per page, only when an agent post is on screen.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatMessageAgent } from "@/lib/chatAgents";
+import ChatIcon from "./ChatIcon";
 import type { PicturePerson } from "./MemberPictureView";
 import styles from "./MembershipBadges.module.css";
 
@@ -78,6 +79,22 @@ export function agentPerson(agent: ChatMessageAgent): PicturePerson {
 
 export function AgentByline({ agent }: { agent?: ChatMessageAgent }) {
   if (!agent) return null;
+  const owner = agent.owner?.trim() ?? "";
+  if (agent.kind === "personal") {
+    return (
+      <span className={styles.agent} data-agent-byline="" data-agent-kind="personal">
+        <span
+          className={styles.badge}
+          data-membership="ai"
+          title="A member's personal AI"
+          aria-label="AI"
+        >
+          AI
+        </span>
+        {owner && <span className={styles.runBy}>· {owner}&apos;s AI</span>}
+      </span>
+    );
+  }
   return (
     <span className={styles.agent} data-agent-byline="">
       <span
@@ -88,8 +105,34 @@ export function AgentByline({ agent }: { agent?: ChatMessageAgent }) {
       >
         Agent
       </span>
-      {agent.owner && <span className={styles.runBy}>run by {agent.owner}</span>}
+      {owner && <span className={styles.runBy}>run by {owner}</span>}
     </span>
+  );
+}
+
+/** Menu button inside MessageActions for another member to mute a personal AI's replies. */
+export function PersonalAiMuteMenuItem({ agent }: { agent: ChatMessageAgent }) {
+  const isMuted = useAgentMuted(agent.id);
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      data-menu-mute-ai=""
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await setAgentMuted(agent.id, !isMuted);
+        } catch {
+          // ignore; user can retry from the menu or the AI's larger view
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <ChatIcon name="bellOff" />
+      {isMuted ? "Unmute this AI" : "Mute this AI"}
+    </button>
   );
 }
 
@@ -98,13 +141,15 @@ export function AgentViewDetails({ agent, buttonClass }: { agent: ChatMessageAge
   const isMuted = useAgentMuted(agent.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const personal = agent.kind === "personal";
+  const owner = agent.owner?.trim() ?? "";
   return (
     <>
       <p className={styles.agentView}>
-        <span className={styles.badge} data-membership="agent">
-          Agent
-        </span>{" "}
-        {agent.owner ? `run by ${agent.owner}` : "run by a member"}
+        <span className={styles.badge} data-membership={personal ? "ai" : "agent"}>
+          {personal ? "AI" : "Agent"}
+        </span>
+        {personal ? (owner ? ` ${owner}'s AI` : "") : ` ${owner ? `run by ${owner}` : "run by a member"}`}
       </p>
       <button
         type="button"
@@ -123,9 +168,15 @@ export function AgentViewDetails({ agent, buttonClass }: { agent: ChatMessageAge
           }
         }}
       >
-        {isMuted ? "Unmute this agent" : "Mute this agent"}
+        {personal
+          ? isMuted
+            ? "Unmute this AI"
+            : "Mute this AI"
+          : isMuted
+            ? "Unmute this agent"
+            : "Mute this agent"}
       </button>
-      {isMuted && <p className={styles.agentView}>Its posts are hidden for you.</p>}
+      {isMuted && <p className={styles.agentView}>{personal ? "Its replies are hidden for you." : "Its posts are hidden for you."}</p>}
       {error && (
         <p className={styles.agentView} role="alert">
           {error}

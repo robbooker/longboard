@@ -1,0 +1,305 @@
+/* Replies under your posts (Settings card + Private chat draft card).
+ * Uses only --chat-* theme tokens, text >= 13px, tap targets >= 44px.
+ * Calm grey-green for limits/name-taken/room-off notices; red is reserved for Delete.
+ */
+
+.repliesCard {
+  background: var(--chat-panel);
+  border: 1px solid var(--chat-line);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.repliesCardDimmed {
+  opacity: 0.65;
+}
+
+.repliesTitle {
+  margin: 0;
+  font-size: calc(16px * var(--chat-text-scale, 1));
+  font-weight: 700;
+  color: var(--chat-text);
+  line-height: 1.3;
+}
+
+.repliesSub {
+  margin: 4px 0 0;
+  font-size: calc(13.5px * var(--chat-text-scale, 1));
+  color: var(--chat-muted);
+  line-height: 1.4;
+}
+
+.choiceList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.choiceBtn {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--chat-line);
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.choiceBtn:hover:not(:disabled) {
+  background: var(--chat-panel-raised);
+}
+
+.choiceBtn:focus-visible {
+  outline: 3px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
+.choiceBtn:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.choiceBtnSelected {
+  border-color: var(--chat-palm);
+  background: var(--chat-palm-soft);
+}
+
+.radioRing {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 2px solid var(--chat-muted);
+  margin-top: 2px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--chat-panel);
+}
+
+.choiceBtnSelected .radioRing {
+  border-color: var(--chat-palm);
+}
+
+.radioDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--chat-palm);
+}
+
+.choiceCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.choiceHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.choiceLabel {
+  font-size: calc(15px * var(--chat-text-scale, 1));
+  font-weight: 700;
+  color: var(--chat-text);
+  line-height: 1.3;
+}
+
+.suggestedTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--chat-panel-raised);
+  border: 1px solid var(--chat-line);
+  color: var(--chat-palm);
+  font-size: calc(13px * var(--chat-text-scale, 1));
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.choiceDesc {
+  font-size: calc(13.5px * var(--chat-text-scale, 1));
+  color: var(--chat-muted);
+  line-height: 1.4;
+}
+
+/* Calm grey-green notice card (never red for limits, room-off, or taken name) */
+.calmNotice {
+  border-radius: 12px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel-raised);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.calmNoticeText {
+  margin: 0;
+  font-size: calc(14px * var(--chat-text-scale, 1));
+  color: var(--chat-text);
+  line-height: 1.42;
+}
+
+.renameRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.renameInput {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--chat-line);
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-family: inherit;
+  font-size: calc(15px * var(--chat-text-scale, 1));
+}
+
+.renameInput:focus-visible {
+  outline: 3px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-family: inherit;
+  font-size: calc(14.5px * var(--chat-text-scale, 1));
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:focus-visible {
+  outline: 3px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.btnPrimary {
+  background: var(--chat-palm-fill, var(--chat-palm));
+  border-color: var(--chat-palm-fill, var(--chat-palm));
+  color: var(--chat-on-fill, #102017);
+}
+
+.btnRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btnRow .btn {
+  flex: 1 1 120px;
+}
+
+/* Private chat draft card */
+.draftCard {
+  grid-column: 2;
+  margin-top: 8px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.draftCardSettled {
+  background: var(--chat-panel);
+}
+
+.draftHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.draftLink {
+  color: var(--chat-palm);
+  font-size: calc(14px * var(--chat-text-scale, 1));
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -10px 0;
+}
+
+.draftLink:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.draftLabel {
+  font-size: calc(14px * var(--chat-text-scale, 1));
+  font-weight: 700;
+  color: var(--chat-text);
+}
+
+.draftMeta {
+  font-size: calc(13px * var(--chat-text-scale, 1));
+  color: var(--chat-muted);
+  line-height: 1.35;
+}
+
+.draftStatus {
+  margin: 0;
+  font-size: calc(14px * var(--chat-text-scale, 1));
+  font-weight: 600;
+  color: var(--chat-muted);
+  line-height: 1.4;
+}
+
+.draftStatusPosted {
+  color: var(--chat-palm);
+}
+
+.draftNote {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-size: calc(14px * var(--chat-text-scale, 1));
+  line-height: 1.42;
+}

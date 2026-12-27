@@ -1,3 +1,5 @@
+import type { ChatMessageAgent } from "./chatAgents";
+
 export type RoomMessagePin = {
   messageId: string;
   replyToId: string | null;
@@ -6,6 +8,7 @@ export type RoomMessagePin = {
   preview: string;
   pinnedAt: string;
   createdAt: string;
+  agent?: ChatMessageAgent;
 };
 export type RoomMessagePins = { pins: RoomMessagePin[]; canManagePins: boolean };
 export const ROOM_MESSAGE_PIN_LIMIT = 10;
@@ -26,6 +29,21 @@ export function projectRoomMessagePins(value: unknown, admin: boolean): RoomMess
       typeof item.createdAt !== "string"
     )
       continue;
+    const rawAgent = item.agent as Partial<ChatMessageAgent> | undefined;
+    const agent: ChatMessageAgent | undefined =
+      rawAgent &&
+      typeof rawAgent === "object" &&
+      typeof rawAgent.id === "string" &&
+      uuid.test(rawAgent.id) &&
+      typeof rawAgent.name === "string" &&
+      rawAgent.name.trim()
+        ? {
+            id: rawAgent.id,
+            name: rawAgent.name.slice(0, 100),
+            owner: typeof rawAgent.owner === "string" ? rawAgent.owner.slice(0, 100) : "",
+            ...(rawAgent.kind === "personal" ? { kind: "personal" as const } : {}),
+          }
+        : undefined;
     pins.push({
       messageId: item.messageId,
       replyToId: typeof item.replyToId === "string" && uuid.test(item.replyToId) ? item.replyToId : null,
@@ -34,6 +52,7 @@ export function projectRoomMessagePins(value: unknown, admin: boolean): RoomMess
       preview: item.preview.slice(0, 240),
       pinnedAt: item.pinnedAt.slice(0, 40),
       createdAt: item.createdAt.slice(0, 40),
+      ...(agent ? { agent } : {}),
     });
     if (pins.length === ROOM_MESSAGE_PIN_LIMIT) break;
   }

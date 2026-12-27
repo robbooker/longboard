@@ -6,6 +6,31 @@ export type YourAiWake = {
   ok: boolean | null;
 };
 
+export type YourAiReplyMode = "off" | "ask" | "post";
+
+export type YourAiDraftState = "waiting" | "posted" | "discarded" | "expired";
+
+export type YourAiChatDraft = {
+  root: string;
+  room: string;
+  link: string;
+  state: YourAiDraftState;
+  message?: string;
+  replyLink?: string;
+};
+
+export type YourAiAdminAgent = {
+  id: string;
+  owner: string;
+  name: string;
+  connectedApp: string | null;
+  replies: YourAiReplyMode;
+  replies7d: number;
+  lastSeen: string | null;
+  paused: boolean;
+  adminPaused: boolean;
+};
+
 export type YourAiStatus = {
   name: string | null;
   owner: string | null;
@@ -19,6 +44,7 @@ export type YourAiStatus = {
   lapsed?: boolean;
   unread?: number;
   wake?: YourAiWake | null;
+  replies?: YourAiReplyMode;
 };
 
 export type YourAiScreen =
@@ -314,6 +340,7 @@ export type YourAiChatMessage = {
   text: string;
   replyTo: string | null;
   createdAt: string;
+  draft?: YourAiChatDraft | null;
 };
 
 export type YourAiDelivery = "accepted" | "waiting" | "failed" | "duplicate" | "none";
@@ -424,5 +451,64 @@ export function chatWaitingMode(input: {
 
 export function chatPollDelayMs(timedOut: boolean): number {
   return timedOut ? 30_000 : 4_000;
+}
+
+export function normalizeReplyMode(raw: unknown): YourAiReplyMode {
+  return raw === "ask" || raw === "post" ? raw : "off";
+}
+
+export function replyModeLabel(mode: YourAiReplyMode): string {
+  if (mode === "ask") return "Show me first";
+  if (mode === "post") return "Post right away";
+  return "Off";
+}
+
+const SAFE_ROOM_URL_RE =
+  /^https:\/\/chat\.robbooker\.com\/chat\?room=([a-z-]{1,48})(?:#chat-message-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?$/i;
+
+/** Converts a canonical Booker App room/message URL into a safe relative href, or null for anything else. */
+export function safeRoomHref(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const match = SAFE_ROOM_URL_RE.exec(raw.trim());
+  if (!match) return null;
+  const slug = match[1];
+  if (!ROOM_LABELS.has(slug)) return null;
+  return match[2] ? `/chat?room=${slug}#chat-message-${match[2]}` : `/chat?room=${slug}`;
+}
+
+/** Replaces a draft in place by private message ID without changing message order. */
+export function replaceMessageDraft<T extends { id: string; draft?: YourAiChatDraft | null }>(
+  messages: T[],
+  messageId: string,
+  draft: YourAiChatDraft,
+): T[] {
+  let changed = false;
+  const next = messages.map((m) => {
+    if (m.id !== messageId) return m;
+    changed = true;
+    return { ...m, draft };
+  });
+  return changed ? next : messages;
+}
+
+/** Returns the list `after` cursor needed to refresh the earliest open draft, or null when none are waiting. */
+export function oldestWaitingDraftAfter(
+  messages: Array<{ seq: number; draft?: { state: YourAiDraftState } | null }>,
+): number | null {
+  let minSeq: number | null = null;
+  for (const m of messages) {
+    if (m.draft?.state === "waiting") {
+      if (minSeq === null || m.seq < minSeq) minSeq = m.seq;
+    }
+  }
+  return minSeq === null ? null : Math.max(0, minSeq - 1);
+}
+
+/** Formats createdAt + 24 hours for a waiting draft's expiry note. */
+export function formatDraftExpiry(createdAt: string): string {
+  const ts = Date.parse(createdAt);
+  if (Number.isNaN(ts)) return "";
+  const expires = new Date(ts + 24 * 60 * 60 * 1000);
+  return expires.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 

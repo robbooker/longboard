@@ -456,3 +456,112 @@ describe("Review D: chat cursor, clientId pairing, waiting mode, poll delay, and
     expect(profileSrc).not.toContain("{showYourAi && (() =>");
   });
 });
+
+describe("Part C: replies under your posts helpers and developer-agent invariance", () => {
+  it("normalizes reply mode and labels cleanly", () => {
+    expect(stateMod.normalizeReplyMode("ask")).toBe("ask");
+    expect(stateMod.normalizeReplyMode("post")).toBe("post");
+    expect(stateMod.normalizeReplyMode("off")).toBe("off");
+    expect(stateMod.normalizeReplyMode("unknown")).toBe("off");
+    expect(stateMod.normalizeReplyMode(undefined)).toBe("off");
+    expect(stateMod.replyModeLabel("off")).toBe("Off");
+    expect(stateMod.replyModeLabel("ask")).toBe("Show me first");
+    expect(stateMod.replyModeLabel("post")).toBe("Post right away");
+  });
+
+  it("converts only canonical Booker App room/message URLs via safeRoomHref", () => {
+    const id = "22222222-2222-4222-8222-222222222222";
+    expect(stateMod.safeRoomHref(`https://chat.robbooker.com/chat?room=social#chat-message-${id}`)).toBe(
+      `/chat?room=social#chat-message-${id}`,
+    );
+    expect(stateMod.safeRoomHref("https://chat.robbooker.com/chat?room=social")).toBe("/chat?room=social");
+    expect(stateMod.safeRoomHref(`https://chat.robbooker.com.evil.test/chat?room=social#chat-message-${id}`)).toBeNull();
+    expect(stateMod.safeRoomHref("javascript:alert(1)")).toBeNull();
+    expect(stateMod.safeRoomHref("https://chat.robbooker.com/chat?room=unknown-room")).toBeNull();
+  });
+
+  it("replaces a draft in place by private message ID and computes oldestWaitingDraftAfter", () => {
+    const d1: stateMod.YourAiChatDraft = {
+      root: "22222222-2222-4222-8222-222222222222",
+      room: "social",
+      link: "https://chat.robbooker.com/chat?room=social#chat-message-22222222-2222-4222-8222-222222222222",
+      state: "waiting",
+    };
+    const msgs = [
+      { id: "m1", seq: 10, draft: null },
+      { id: "m2", seq: 13, draft: d1 },
+      { id: "m3", seq: 14, draft: { ...d1, state: "discarded" as const } },
+    ];
+    expect(stateMod.oldestWaitingDraftAfter(msgs)).toBe(12);
+    const posted: stateMod.YourAiChatDraft = {
+      ...d1,
+      state: "posted",
+      message: "33333333-3333-4333-8333-333333333333",
+      replyLink: "https://chat.robbooker.com/chat?room=social#chat-message-33333333-3333-4333-8333-333333333333",
+    };
+    const updated = stateMod.replaceMessageDraft(msgs, "m2", posted);
+    expect(updated.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+    expect(updated[1].draft?.state).toBe("posted");
+    expect(updated[1].draft?.replyLink).toBe(posted.replyLink);
+    expect(stateMod.oldestWaitingDraftAfter(updated)).toBeNull();
+  });
+
+  it("keeps developer AgentByline output unchanged when kind is omitted, and handles empty owner + icon on personal AI", async () => {
+    const bylineSrc = await readFile("components/chat/AgentByline.tsx", "utf8");
+    expect(bylineSrc).toContain('data-membership="agent"');
+    expect(bylineSrc).toContain("run by {owner}");
+    expect(bylineSrc).toContain('agent.kind === "personal"');
+    expect(bylineSrc).toContain('const owner = agent.owner?.trim() ?? ""');
+    expect(bylineSrc).toContain('{owner && <span className={styles.runBy}>· {owner}&apos;s AI</span>}');
+    expect(bylineSrc).toContain('<ChatIcon name="bellOff" />');
+  });
+
+  it("suppresses @name member tags for personal AIs while keeping links clickable", async () => {
+    const bodySrc = await readFile("components/chat/ChatMessageBody.tsx", "utf8");
+    const rowSrc = await readFile("components/chat/RoomMessageRow.tsx", "utf8");
+    const panelSrc = await readFile("components/chat/ChatReplyPanel.tsx", "utf8");
+    expect(bodySrc).toContain("noMentions = false");
+    expect(bodySrc).toContain("noMentions ? part.value : renderMentions(part.value, members, highlight)");
+    expect(rowSrc).toContain('noMentions={agent?.kind === "personal"}');
+    expect(panelSrc).toContain('noMentions={reply.agent?.kind === "personal"}');
+  });
+
+  it("preserves personal AI agent metadata in pinned messages and thread reply links", async () => {
+    const { projectRoomMessagePins } = await import("@/lib/chatRoomMessagePins");
+    const { parseReplyThreads, replyThreadSummary } = await import("@/lib/chatReplyCounts");
+    const msgId = "33333333-3333-4333-8333-333333333333";
+    const rootId = "22222222-2222-4222-8222-222222222222";
+    const agentId = "44444444-4444-4444-8444-444444444444";
+    const pinned = projectRoomMessagePins(
+      {
+        canManagePins: false,
+        pins: [
+          {
+            messageId: msgId,
+            replyToId: rootId,
+            memberId: null,
+            authorLabel: "Robin",
+            preview: "NVDA held 138 twice.",
+            pinnedAt: "2026-12-27T15:00:00Z",
+            createdAt: "2026-12-27T15:00:00Z",
+            agent: { id: agentId, name: "Robin", owner: "", kind: "personal" },
+          },
+        ],
+      },
+      false,
+    );
+    expect(pinned.pins).toHaveLength(1);
+    expect(pinned.pins[0].agent).toEqual({ id: agentId, name: "Robin", owner: "", kind: "personal" });
+
+    const summary = replyThreadSummary("2026-12-27T15:00:00Z", [
+      { name: "Robin", agent: { id: agentId, name: "Robin", owner: "Dana", kind: "personal" } },
+    ]);
+    expect(summary?.people[0]).toEqual({ key: `ai:${agentId}`, name: "Robin", ai: true });
+
+    const parsed = parseReplyThreads([rootId], {
+      counts: { [rootId]: 1 },
+      threads: { [rootId]: summary },
+    });
+    expect(parsed.threads[rootId]?.people[0]?.ai).toBe(true);
+  });
+});

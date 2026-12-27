@@ -46,7 +46,7 @@ export default function MessageActions({
   // #302: admins may also edit the automatic What's New notes.
   // #328: a poll's question and answers can't be edited (delete it and ask again).
   const editable =
-    (own && !message.bot_slug && !isPollBody(message.body)) ||
+    (own && !message.bot_slug && !message.agent && !isPollBody(message.body)) ||
     (admin && room === "whats-new" && message.bot_slug === "whats-new");
   const canEdit = permitted && editable && !paused;
   const canDelete = permitted && !editOnly && !message.deleted_at;

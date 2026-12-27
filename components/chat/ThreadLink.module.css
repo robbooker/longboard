@@ -4,6 +4,8 @@
 .tile { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; box-shadow: 0 0 0 2px var(--chat-bg, #fff); color: #fff; font: 700 calc(9px * var(--chat-text-scale, 1))/1 var(--chat-font-ui, system-ui); letter-spacing: .02em; user-select: none; }
 .tile + .tile { margin-left: -3px; }
 .tile[data-bot] { background: var(--ui-accent, var(--chat-palm)) !important; color: var(--chat-bg, #fff); }
+.tile[data-ai] { background: var(--chat-palm-soft, #e1f0e6) !important; color: var(--chat-palm, #1d7142); box-shadow: 0 0 0 1px var(--chat-line, #cfded4), 0 0 0 2px var(--chat-bg, #fff); }
+.aiMark { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 6px; font-size: calc(13px * var(--chat-text-scale, 1)); font-weight: 700; line-height: 1.2; background: var(--chat-palm-soft, rgba(45,151,84,0.13)); color: var(--chat-palm, #1d7142); box-shadow: inset 0 0 0 1px var(--chat-line, #cfded4); }
 .count { color: var(--ui-accent, var(--chat-palm)); }
 .age { font-weight: 400; color: var(--chat-muted); }
 .link:hover .count { text-decoration: underline; }
