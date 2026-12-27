@@ -911,7 +911,7 @@ describe("The member's AI in the direct messages list", () => {
   it("opens inside the chat screen, under the name the chat screen knows", async () => {
     expect(stateMod.YOUR_AI_CHAT_HREF).toBe("/chat?page=your-ai");
     const chat = await readFile("components/chat/PublicChat.tsx", "utf8");
-    expect(chat).toContain("id === YOUR_AI_PAGE ? yourAiAllowed");
+    expect(chat).toContain("id === YOUR_AI_PAGE || id === GROK_BOT_GUIDE_PAGE ? yourAiAllowed");
   });
 });
 

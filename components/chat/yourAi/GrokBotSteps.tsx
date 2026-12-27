@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { GROK_BOT_GUIDE_HREF } from "@/lib/bringAi/yourAiState";
 import styles from "./YourAi.module.css";
 
 /** What a member says to Grok Bot to get a wake-up address and key. */
@@ -30,6 +31,9 @@ export function GrokBotConnectSteps() {
           Sign in to the Booker App and choose <strong>Allow</strong>. Grok Bot may call itself Cursor there.
         </li>
       </ol>
+      <a href={GROK_BOT_GUIDE_HREF} className={`${styles.btn} ${styles.btnSoft}`} data-grok-bot-guide-link="">
+        See each step in pictures
+      </a>
     </div>
   );
 }

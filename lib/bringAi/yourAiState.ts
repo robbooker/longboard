@@ -434,6 +434,10 @@ export function unreadBadgeText(unread: number | undefined | null): string | nul
 export const YOUR_AI_PAGE = "your-ai";
 export const YOUR_AI_CHAT_HREF = `/chat?page=${YOUR_AI_PAGE}`;
 
+/** The guide to connecting a Grok Bot: also a page of the chat, for the same accounts. */
+export const GROK_BOT_GUIDE_PAGE = "grok-bot";
+export const GROK_BOT_GUIDE_HREF = `/chat?page=${GROK_BOT_GUIDE_PAGE}`;
+
 export const UNREAD_STORAGE_PREFIX = "your-ai-unread:";
 export const DRAFT_STORAGE_PREFIX = "your-ai-draft:";
 export const OPEN_MESSAGE_EXPIRE_MS = 24 * 60 * 60 * 1000;

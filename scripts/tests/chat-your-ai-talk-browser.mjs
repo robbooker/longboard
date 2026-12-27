@@ -84,6 +84,10 @@ try {
   if (mode === 'off') {
     const res = await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
     assert.equal(res.status(), 404, '/chat/your-ai/chat is 404 when off');
+    await p.goto(base + '/chat?page=grok-bot', { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('textarea[aria-label="Message Social"]');
+    await pause(500);
+    assert.equal(await p.$('[data-grok-bot-guide]'), null, 'the guide does not open when Your AI is off');
     console.log('PASS chat-your-ai-talk:off');
   } else {
     let settingsState = {
@@ -734,6 +738,35 @@ try {
     await p.waitForSelector('[data-clear-confirm]');
     await clickButton(p, 'Clear');
     await p.waitForSelector('[data-chat-suggestions]');
+
+    // 10. The guide to connecting a Grok Bot is a page of the chat
+    const guideFits = () =>
+      p.evaluate(() => {
+        const page = document.querySelector('[data-grok-bot-guide]');
+        return page.scrollWidth <= page.clientWidth && document.documentElement.scrollWidth <= window.innerWidth;
+      });
+    for (const [name, viewport, theme] of [['desktop', desktop, 'light'], ['phone', phone, 'dark'], ['narrow', narrow, 'light']]) {
+      await p.setViewport(viewport);
+      await setTheme(p, theme);
+      await p.goto(base + '/chat?page=grok-bot', { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-grok-bot-guide] [data-grok-video-spot]');
+      await pause(400);
+      assert.ok(await guideFits(), `the guide does not scroll sideways: ${name}`);
+      if (shots) await p.screenshot({ path: `${shots}/6-guide-${name}.png` });
+      if (name !== 'narrow') {
+        await p.$$eval('[data-grok-bot-guide] li img', (els) => els[6].scrollIntoView({ block: 'center' }));
+        await p.waitForFunction(() => [...document.querySelectorAll('[data-grok-bot-guide] li img')].slice(6, 8).every((i) => i.complete && i.naturalWidth > 0));
+        await pause(200);
+        if (shots) await p.screenshot({ path: `${shots}/6-guide-${name}-step.png` });
+      }
+    }
+    await p.setViewport(phone);
+    await p.$$eval('[data-grok-bot-guide] li img', (els) => els[7].closest('button').click());
+    await p.waitForSelector('[data-grok-bot-guide] dialog[open] img');
+    await pause(300);
+    if (shots) await p.screenshot({ path: `${shots}/6-guide-larger-phone.png` });
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('[data-grok-bot-guide] dialog[open]'));
 
     console.log('PASS chat-your-ai-talk:on');
   }
