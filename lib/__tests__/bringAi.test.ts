@@ -791,6 +791,24 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
     // Point 11: valid CSS font declaration (no "font: ... inherit")
     expect(h1).not.toMatch(/font\s*:[^;]+\s+inherit\b/);
 
+    // Grok Bot comes back at one known address. Only that exact address gets its name; the caution stays.
+    const callback = "https://www.cursor.com/agents/mcp/oauth/callback";
+    const lookalike = "https://www.cursor.com.bad.test/agents/mcp/oauth/callback";
+    const grokReg = await post(
+      "/api/ai/register",
+      JSON.stringify({ client_name: "Cursor", redirect_uris: [callback, lookalike] }),
+    );
+    const { client_id: grokClient } = await grokReg.json();
+    for (const uri of [callback, lookalike]) {
+      const q = new URLSearchParams({ ...approval(), client_id: grokClient, redirect_uri: uri });
+      q.delete("answer");
+      const html = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q))).text();
+      expect(html).toContain("An app calling itself <bdi>Cursor</bdi> wants to connect as Robin.");
+      expect(html.includes("This is the address Grok Bot uses.")).toBe(uri === callback);
+      expect(html.includes("This app registered itself.")).toBe(uri !== callback);
+      expect(html).toContain("Only allow an app you trust and an account you control.");
+    }
+
     const q2 = new URLSearchParams({ ...approval(), client_id: unnamedClient });
     q2.delete("answer");
     const h2 = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q2))).text();

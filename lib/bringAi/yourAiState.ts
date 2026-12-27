@@ -100,8 +100,12 @@ export function isLimitedSignIn(status: YourAiStatus): boolean {
   return Boolean(status.connected && !status.lapsed && displayRooms(status.rooms).length === 0);
 }
 
+/** Where Grok Bot sends a member back after signing in. It registers itself under the name Cursor. */
+export const GROK_BOT_CALLBACK = "https://www.cursor.com/agents/mcp/oauth/callback";
+
 /**
  * Formats connectedApp for members:
+ * - "Cursor" -> "Grok Bot (Cursor)", the name members know with the name it gave itself
  * - "ai_... (<host>)" with no nested parens -> "an app at <host>"
  * - bare "ai_..." -> null
  * - full https:// URL -> host only
@@ -128,7 +132,7 @@ export function formatConnectedApp(raw: string | null | undefined): string | nul
     }
   }
   const cleaned = cleanAppName(trimmed);
-  return cleaned || null;
+  return cleaned === "Cursor" ? "Grok Bot (Cursor)" : cleaned || null;
 }
 
 const hasSettings = (status: YourAiStatus) =>

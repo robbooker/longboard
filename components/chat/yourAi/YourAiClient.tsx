@@ -20,6 +20,7 @@ import {
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
 import { BUSY_MSG, SIGNED_OUT_MSG, postYourAi } from "./request";
+import { GrokBotConnectSteps, GrokBotWakeSteps } from "./GrokBotSteps";
 import YourAiNameCard from "./YourAiNameCard";
 import YourAiRepliesCard from "./YourAiRepliesCard";
 import styles from "./YourAi.module.css";
@@ -853,6 +854,8 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </p>
               </div>
 
+              <GrokBotConnectSteps />
+
               <div className={styles.spacer} />
               <button
                 type="button"
@@ -973,10 +976,11 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
 
               {wakeOpen ? (
                 <form onSubmit={handleSaveWake} style={{ display: "contents" }} data-your-ai-wake>
+                  <GrokBotWakeSteps />
                   <div className={styles.card}>
                     <h3>Let the Booker App wake {botName}</h3>
                     <p className={styles.muted}>
-                      Catching up inside your AI app already works. Ask your AI for a wake-up address and key, then paste both below.
+                      Catching up inside your AI app already works. With a wake-up address, {botName} also answers here when you write.
                     </p>
                     {wake && (
                       <p className={styles.text}>

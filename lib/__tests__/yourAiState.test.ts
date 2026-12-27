@@ -136,6 +136,8 @@ describe("Review C point 10 & Second review point 5: formatConnectedApp and clea
     expect(typeof fn).toBe("function");
     expect(typeof clean).toBe("function");
     expect(fn!("Grok Bot")).toBe("Grok Bot");
+    expect(fn!("Cursor")).toBe("Grok Bot (Cursor)");
+    expect(fn!("Cursor Pro")).toBe("Cursor Pro");
     expect(fn!("ai_FvXp1234567890 (example.test)")).toBe("an app at example.test");
     expect(fn!("ai_FvXp1234567890")).toBeNull();
     expect(fn!(null)).toBeNull();
