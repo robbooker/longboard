@@ -9,7 +9,7 @@ import { ChatActivityProvider } from "./ChatActivityContext";
 import { DMS_QUAD_KEY, quadChoices, quadLayoutStorageKey, quadStacksFromSaved, quadStacksStorageKey, quadStacksToSaved, validateQuadStacks, type QuadChoice, type QuadStack } from "@/lib/chatQuad";
 import { STACK_FULL_NOTE, emptyStack, onNewCardPage, stackAdd, stackGo, stackIsFull, stackRemove, stackPlace, stackReplace, visibleCard } from "@/lib/chatCardStacks";
 import CardStackFrame from "./cards/CardStackFrame";
-import stackStyles from "./cards/CardStackFrame.module.css";
+import QuadChoiceOptions from "./cards/QuadChoiceOptions";
 import { type DirectConversation } from "@/lib/chatDirectMessages";
 import type { ChatRoom } from "@/lib/publicChat";
 import { useDmSound } from "./hooks/useDmSound";
@@ -22,6 +22,8 @@ import ChatProfileSettings from "./ChatProfileSettings";
 import ChatAppControls from "./ChatAppControls";
 import MultiViewHelp from "./MultiViewHelp";
 const LiveVideoCard = dynamic(() => import("./cards/LiveVideoCard"), { ssr: false });
+// Card stacks: the "What do you want here?" box, fetched when a pane first shows its new card page.
+const NewCardBox = dynamic(() => import("./cards/QuadNewCardBox"), { ssr: false });
 import ChatRadio from "./ChatRadio";
 import StageWatchLive from "./StageWatchLive";
 import { APP_COMPONENTS } from "./cards/cardComponents";
@@ -35,89 +37,6 @@ import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms"
 import publicStyles from "./PublicChat.module.css";
 import styles from "./QuadChat.module.css";
 const sameKey = (key: string) => key;
-/**
- * The pane's choices as <option>s: rooms, Direct messages and DMs, then apps, then live video.
- * The same room, DM or app may be on more than one pane. A conversation open inside a Direct
- * messages pane is still offered there only (#660).
- */
-function ChoiceOptions({ choices, openDms }: { choices: QuadChoice[]; openDms: Array<string | null> }) {
-  return (
-    <>
-      {choices.map((c) =>
-        c.app || c.video ? null : (
-          <option key={c.key} value={c.key} disabled={!!c.conversationId && openDms.includes(c.conversationId)}>
-            {c.room ? "# " : ""}
-            {c.label}
-          </option>
-        ),
-      )}
-      {/* #406: apps from the sidebar's Apps section (the Reader). */}
-      {choices.some((c) => c.app) && (
-        <optgroup label="Apps">
-          {choices.map((c) =>
-            c.app ? (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ) : null,
-          )}
-        </optgroup>
-      )}
-      {/* #506: just a room's live video (the webinar), with no chat. */}
-      {choices.some((c) => c.video) && (
-        <optgroup label="Live video only">
-          {choices.map((c) =>
-            c.video ? (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ) : null,
-          )}
-        </optgroup>
-      )}
-    </>
-  );
-}
-/** The new card page: the box that asks what goes here. The same choices as the pane's own picker. */
-function NewCardBox({ pane, choices, openDms, empty, full, onAdd }: { pane: number; choices: QuadChoice[]; openDms: Array<string | null>; empty: boolean; full: boolean; onAdd: (key: string) => void }) {
-  const [key, setKey] = useState("");
-  if (full)
-    return (
-      <div className={stackStyles.newCard} data-new-card="full">
-        <h3>This pane is full</h3>
-        <p role="status">{STACK_FULL_NOTE}</p>
-      </div>
-    );
-  return (
-    <form
-      className={stackStyles.newCard}
-      data-new-card
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (key) onAdd(key);
-      }}
-    >
-      <h3>What do you want here?</h3>
-      <label>
-        {empty ? `Pane ${pane + 1} shows` : `Add a card to pane ${pane + 1}`}
-        <select value={key} onChange={(event) => setKey(event.target.value)} data-new-card-select>
-          <option value="">Choose…</option>
-          <ChoiceOptions choices={choices} openDms={openDms} />
-        </select>
-      </label>
-      <div className={stackStyles.newCardActions}>
-        <button type="submit" data-primary disabled={!key}>
-          {empty ? "Show it" : "Add card"}
-        </button>
-      </div>
-      <p>
-        {choices.some((c) => c.app) ? "Choose a room, an existing DM or an app." : "Choose a room or an existing DM."} Only
-        conversations you can access appear here.
-        {!empty && " Swipe the top of the pane, or use its arrows, to move between your cards."}
-      </p>
-    </form>
-  );
-}
 // #492: Dual view is this page with two panes side by side.
 function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) {
   const panes = dual ? 2 : 4;
@@ -529,7 +448,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                     <span className={styles.srOnly}>Conversation in pane {index + 1}</span>
                     <select value={key} onChange={(e) => change(index, e.target.value)}>
                       <option value="">Choose a conversation</option>
-                      <ChoiceOptions choices={choices} openDms={dms.open} />
+                      <QuadChoiceOptions choices={choices} openDms={dms.open} />
                     </select>
                   </label>
                   {/* #505: this pane's room is live: Watch live opens the stage in a tab of its own. */}

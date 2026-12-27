@@ -272,6 +272,7 @@ try{
  await p.reload();await p.waitForSelector('select');await p.waitForSelector(`${pane(1)} ${off}`,{visible:true,...T});
  // (Card stacks: an empty pane also shows the "What do you want here?" box, with a choice list of its own.)
  assert.deepEqual(await p.$$eval('section[aria-label^="Pane "] header select',s=>s.map(e=>e.value)),['room:main','video:main','','room:gainers']);
+ await p.waitForSelector('section[aria-label^="Pane "] [data-new-card]',T);
  assert.deepEqual(await p.$$eval('section[aria-label^="Pane "]',s=>s.map(e=>!!e.querySelector('[data-new-card]'))),[false,false,true,false]);
  assert.equal(await p.$('[data-card-live-video="social"]'),null);assert(!statusReads.includes('social'),'nothing is asked about a room she cannot read');
  console.log('PASS Quad: remembered across a reload; dropped or ended = not live again and the connection closed; an unreadable room is never shown');
