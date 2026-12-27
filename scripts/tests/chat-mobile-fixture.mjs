@@ -70,6 +70,14 @@ await db.exec(await readFile(`${root}/supabase/migrations/20260917202524_chat_bo
 await db.exec(`alter table auth.users add column if not exists deleted_at timestamptz,add column if not exists banned_until timestamptz;
 create table if not exists auth.sessions(id uuid primary key,user_id uuid references auth.users on delete cascade,not_after timestamptz);`);
 for(const p of people)await db.query('insert into auth.sessions(id,user_id) values($1,$2)',[p.session,p.id]);
+// Synthetic Vault interface for the private AI fixture. No external services.
+await db.exec(`create schema vault;
+create table vault.secrets(id uuid primary key default gen_random_uuid(), name text unique, secret text);
+create view vault.decrypted_secrets as select id,name,secret as decrypted_secret from vault.secrets;
+create function vault.create_secret(v text,n text) returns uuid language sql as $$
+ insert into vault.secrets(name,secret) values(n,v) returning id $$;
+create function vault.update_secret(i uuid,v text) returns void language sql as $$
+ update vault.secrets set secret=v where id=i $$;`);
 // Then every later migration, so the fixture keeps up with the app.
 const {readdir}=await import('node:fs/promises');
 // Skipped: promotes one production account, which doesn't exist here.
