@@ -2,7 +2,7 @@ import { z } from "zod";
 import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
 import { back, client, registeredRedirect, validRequest } from "./oauth";
 import { browser, form, json, missing, params, resource, route, sameOrigin, settings } from "./server";
-import { displayRooms } from "./yourAiState";
+import { displayRooms, formatConnectedApp } from "./yourAiState";
 
 const escape = (s: string) =>
   s
@@ -38,7 +38,7 @@ li{display:flex;align-items:flex-start;gap:9px}
 code{display:block;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:12.5px/1.4 ui-monospace,"SFMono-Regular",Menlo,monospace;overflow-wrap:anywhere}
 .warn{color:var(--err);font-weight:600;font-size:13.5px}
 form{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
-button,a.btn{min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:600 14px/1.25 inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;flex:1 1 130px}
+button,a.btn{min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-family:inherit;font-weight:600;font-size:14px;line-height:1.25;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;flex:1 1 130px}
 button.primary,a.btn.primary{background:var(--fill);border-color:var(--fill);color:var(--on-fill);font-weight:700}
 button:focus-visible,a.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}`;
 
@@ -87,7 +87,7 @@ export const authorize = route(async (req) => {
       "Sign in to chat",
     );
   if (actor === 404) return missing();
-  if (actor === 503) return page(noticeCard("Temporarily unavailable", busy), 503);
+  if (actor === 503) return page(noticeCard("Temporarily unavailable", busy), 503, "", "Temporarily unavailable");
   if (typeof actor === "number") return refused();
   const q = post ? await form(req) : params(new URL(req.url).searchParams);
   if (!q || !q.client_id || !q.redirect_uri || (!post && "answer" in q))
@@ -116,7 +116,9 @@ export const authorize = route(async (req) => {
   const info = await settings(actor, {});
   if (!info) return refused();
   if (info.reason) return page(noticeCard("Cannot connect yet", guidance(info.reason)!), 403);
-  if (info.paused || info.adminPaused)
+  if (info.adminPaused)
+    return page(noticeCard("Your AI is paused", "An admin paused your AI. Please ask in the app."), 403);
+  if (info.paused)
     return page(noticeCard("Your AI is paused", "Your AI is paused. Resume it before connecting."), 403);
   const hidden = [
     "client_id",
@@ -134,6 +136,15 @@ export const authorize = route(async (req) => {
   const ownerName = typeof info.owner === "string" && info.owner.trim() ? info.owner.trim() : "a chat member";
   const botName = typeof info.name === "string" && info.name.trim() ? info.name.trim() : "Your AI";
   const botInitial = escape(botName.charAt(0).toUpperCase() || "A");
+  const rawAppName = typeof app.name === "string" ? app.name.trim().slice(0, 60) : "";
+  const requestLine =
+    app.kind === "dcr"
+      ? rawAppName
+        ? `An app calling itself ${escape(rawAppName)} wants to connect as ${escape(botName)}.`
+        : `An app without a name wants to connect as ${escape(botName)}.`
+      : rawAppName
+        ? `${escape(rawAppName)} wants to connect as ${escape(botName)}.`
+        : `An app from ${escape(new URL(q.client_id).hostname)} wants to connect as ${escape(botName)}.`;
   const allRooms: string[] = Array.isArray(info.rooms) ? info.rooms : [];
   const disabledSet = new Set<string>(Array.isArray(info.disabledRooms) ? info.disabledRooms : []);
   const enabledRoomLabels = displayRooms(allRooms.filter((slug) => !disabledSet.has(slug))).map((r) => r.label);
@@ -145,10 +156,11 @@ export const authorize = route(async (req) => {
     app.kind === "dcr"
       ? '<p class="warn">This app registered itself. Check its address carefully.</p>'
       : `<p class="muted">App from ${escape(new URL(q.client_id).hostname)}</p>`;
-  const connectedApp =
+  const rawConnectedApp =
     typeof info.connectedApp === "string" && info.connectedApp.trim() ? info.connectedApp.trim() : null;
-  const replaceLine = connectedApp
-    ? `<p class="card raised">This replaces ${escape(connectedApp)}, which will be disconnected.</p>`
+  const formattedConnectedApp = formatConnectedApp(rawConnectedApp);
+  const replaceLine = rawConnectedApp
+    ? `<p class="card raised">This replaces ${escape(formattedConnectedApp ?? "your current app")}, which will be disconnected.</p>`
     : "";
   return page(
     `<section class="card">
@@ -159,13 +171,14 @@ export const authorize = route(async (req) => {
           <p class="muted">Connecting for ${escape(ownerName)}</p>
         </div>
       </div>
-      <p>${escape(botName)} is asking to connect to your Booker App account.</p>
+      <p>${requestLine}</p>
       <p>What ${escape(botName)} reads goes to the company that runs your AI. It can keep reading until you pause or disconnect it.</p>
     </section>
     <section class="card raised">
       <h2>Goes back to</h2>
       ${originLine}
       <code>${escape(q.redirect_uri)}</code>
+      <p class="muted">Only allow an app you trust and an account you control.</p>
     </section>
     <section class="card raised">
       <h2>What ${escape(botName)} may read</h2>
@@ -186,7 +199,7 @@ export const authorize = route(async (req) => {
     200,
     `Signed in as ${escape(ownerName)}`,
   );
-});
+}, () => page(noticeCard("Temporarily unavailable", busy), 503, "", "Temporarily unavailable"));
 
 const patch = z.union([
   z.object({ name: z.string().trim().min(2).max(28) }).strict(),
@@ -211,4 +224,4 @@ export const manage = route(async (req) => {
   const result = await settings(actor, parsed.success ? parsed.data : { status: true });
   if (result?.reason) return json({ error: guidance(result.reason), reason: result.reason }, 403);
   return result ? json(result) : json({ error: noMembership }, 403);
-});
+}, () => json({ error: busy }, 503));

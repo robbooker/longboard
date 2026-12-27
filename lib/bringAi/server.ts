@@ -11,13 +11,16 @@ export const missing = () => new Response(null, { status: 404 });
 export const json = (value: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store", ...headers } });
 export const bad = (error = "invalid_request", status = 400) => json({ error }, status);
-export function route(fn: (req: Request) => Promise<Response> | Response) {
+export function route(
+  fn: (req: Request) => Promise<Response> | Response,
+  failed = () => bad("temporarily_unavailable", 503),
+) {
   return async (req: Request) => {
     if (cold()) return missing();
     try {
       return await fn(req);
     } catch {
-      return bad("temporarily_unavailable", 503);
+      return failed();
     }
   };
 }

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import YourAiClient from "@/components/chat/yourAi/YourAiClient";
 import { bookerTitle } from "@/lib/bookerTitle";
-import { canOpenYourAiPage } from "@/lib/bringAi/access";
-import { resource } from "@/lib/bringAi/server";
+import { canOpenYourAiPage, yourAiCanonicalRedirect } from "@/lib/bringAi/access";
+import { cold, resource } from "@/lib/bringAi/server";
 import { requireChatUser } from "@/lib/chatAuth";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { michroma } from "@/lib/fonts/chatBladeFont";
@@ -19,6 +19,10 @@ export const metadata: Metadata = {
 };
 
 export default async function YourAiPage() {
+  if (cold()) notFound();
+  const h = await headers();
+  const target = yourAiCanonicalRedirect(h.get("x-forwarded-host") ?? h.get("host"));
+  if (target) redirect(target);
   const auth = await requireChatUser();
   if (!auth.ok) redirect(auth.status === 401 ? "/chat/login" : "/chat");
   if (!canOpenYourAiPage(auth)) notFound();
