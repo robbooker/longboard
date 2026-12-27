@@ -7,6 +7,7 @@ import {
   agentRoomLabel as roomLabel,
   type AgentCeiling,
 } from "@/lib/chatAgents";
+import ChatPersonalAisAdmin from "./ChatPersonalAisAdmin";
 import styles from "./ChatAgents.module.css";
 
 // #450: admins only: the limits every agent works within (owners can only narrow them), and a
@@ -214,6 +215,7 @@ export default function ChatAgentCeiling() {
       <p className={styles.saved} role="status">
         {saved}
       </p>
+      <ChatPersonalAisAdmin />
     </section>
   );
 }

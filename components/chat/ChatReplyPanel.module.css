@@ -93,3 +93,49 @@ article.row.reply[data-continued] > .replyMeta:has(details[open], dialog[open]) 
 
 /* #363: the "new replies" pill for a thread without a reply box (it sits over the composer otherwise). */
 .newRepliesDock { position: sticky; bottom: 0; height: 0; z-index: 3; }
+
+.mutedAiNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel-raised);
+  color: var(--chat-muted);
+  font-size: calc(13.5px * var(--chat-text-scale, 1));
+  line-height: 1.4;
+}
+
+.mutedAiBtn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-family: inherit;
+  font-size: calc(13.5px * var(--chat-text-scale, 1));
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mutedAiBtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.mutedAiBtn:focus-visible {
+  outline: 3px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
+.mutedAiError {
+  margin: 0;
+  width: 100%;
+  color: var(--chat-text);
+  font-size: calc(13px * var(--chat-text-scale, 1));
+}

@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { RoomMessagePin } from "@/lib/chatRoomMessagePins";
 import type { PublicChatMessage } from "@/lib/publicChat";
 import { useChatDisplayName } from "./ChatUpdates";
+import { AgentByline } from "./AgentByline";
 import styles from "./RoomMessagePins.module.css";
 import ChatIcon from "./ChatIcon";
 export type MessagePinControls = {
@@ -46,7 +47,11 @@ function Pin({
   onOpen: (pin: RoomMessagePin, trigger: HTMLButtonElement) => void;
   controls: MessagePinControls;
 }) {
-  const author = useChatDisplayName(pin.memberId, pin.authorLabel);
+  const personalAi = pin.agent?.kind === "personal" ? pin.agent : undefined;
+  const author = useChatDisplayName(pin.agent ? null : pin.memberId, pin.agent?.name ?? pin.authorLabel);
+  const jumpLabel = personalAi
+    ? `Go to pinned message by ${author}, AI: ${pin.preview}`
+    : `Go to pinned message by ${author}: ${pin.preview}`;
   return (
     <li data-pinned-message-id={pin.messageId}>
       <button
@@ -54,10 +59,13 @@ function Pin({
         data-pin-jump
         className={styles.open}
         onClick={(event) => onOpen(pin, event.currentTarget)}
-        aria-label={`Go to pinned message by ${author}: ${pin.preview}`}
+        aria-label={jumpLabel}
       >
-        <strong>{author}</strong>
-        <span>{pin.preview}</span>
+        <div className={styles.authorLine}>
+          <strong>{author}</strong>
+          {personalAi && <AgentByline agent={personalAi} />}
+        </div>
+        <span className={styles.preview}>{pin.preview}</span>
       </button>
       {controls.canManagePins && (
         <button

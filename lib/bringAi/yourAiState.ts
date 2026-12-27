@@ -6,6 +6,31 @@ export type YourAiWake = {
   ok: boolean | null;
 };
 
+export type YourAiReplyMode = "off" | "ask" | "post";
+
+export type YourAiDraftState = "waiting" | "posted" | "discarded" | "expired";
+
+export type YourAiChatDraft = {
+  root: string;
+  room: string;
+  link: string;
+  state: YourAiDraftState;
+  message?: string;
+  replyLink?: string;
+};
+
+export type YourAiAdminAgent = {
+  id: string;
+  owner: string;
+  name: string;
+  connectedApp: string | null;
+  replies: YourAiReplyMode;
+  replies7d: number;
+  lastSeen: string | null;
+  paused: boolean;
+  adminPaused: boolean;
+};
+
 export type YourAiStatus = {
   name: string | null;
   owner: string | null;
@@ -19,6 +44,7 @@ export type YourAiStatus = {
   lapsed?: boolean;
   unread?: number;
   wake?: YourAiWake | null;
+  replies?: YourAiReplyMode;
 };
 
 export type YourAiScreen =
@@ -317,6 +343,7 @@ export type YourAiChatMessage = {
   text: string;
   replyTo: string | null;
   createdAt: string;
+  draft?: YourAiChatDraft | null;
 };
 
 export type YourAiDelivery = "accepted" | "waiting" | "failed" | "duplicate" | "none";
@@ -492,5 +519,136 @@ export function chatWaitingMode(input: {
 
 export function chatPollDelayMs(timedOut: boolean): number {
   return timedOut ? 30_000 : 4_000;
+}
+
+export function normalizeReplyMode(raw: unknown): YourAiReplyMode {
+  return raw === "ask" || raw === "post" ? raw : "off";
+}
+
+export function replyModeLabel(mode: YourAiReplyMode): string {
+  if (mode === "ask") return "Show me first";
+  if (mode === "post") return "Post right away";
+  return "Off";
+}
+
+const SAFE_ROOM_URL_RE =
+  /^https:\/\/chat\.robbooker\.com\/chat\?room=([a-z-]{1,48})(?:#chat-message-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?$/i;
+
+/** Converts a canonical Booker App room/message URL into a safe relative href, or null for anything else. */
+export function safeRoomHref(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const match = SAFE_ROOM_URL_RE.exec(raw.trim());
+  if (!match) return null;
+  const slug = match[1];
+  if (!ROOM_LABELS.has(slug)) return null;
+  return match[2] ? `/chat?room=${slug}#chat-message-${match[2]}` : `/chat?room=${slug}`;
+}
+
+/** Replaces a draft in place by private message ID without changing message order. */
+export function replaceMessageDraft<T extends { id: string; draft?: YourAiChatDraft | null }>(
+  messages: T[],
+  messageId: string,
+  draft: YourAiChatDraft,
+): T[] {
+  let changed = false;
+  const next = messages.map((m) => {
+    if (m.id !== messageId) return m;
+    changed = true;
+    return { ...m, draft };
+  });
+  return changed ? next : messages;
+}
+
+/** Returns the list `after` cursor needed to refresh the earliest open draft, or null when none are waiting. */
+export function oldestWaitingDraftAfter(
+  messages: Array<{ seq: number; draft?: { state: YourAiDraftState } | null }>,
+): number | null {
+  let minSeq: number | null = null;
+  for (const m of messages) {
+    if (m.draft?.state === "waiting") {
+      if (minSeq === null || m.seq < minSeq) minSeq = m.seq;
+    }
+  }
+  return minSeq === null ? null : Math.max(0, minSeq - 1);
+}
+
+/** Formats createdAt + 24 hours for a waiting draft's expiry note. */
+export function formatDraftExpiry(createdAt: string): string {
+  const ts = Date.parse(createdAt);
+  if (Number.isNaN(ts)) return "";
+  const expires = new Date(ts + 24 * 60 * 60 * 1000);
+  return expires.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** Off stays tappable while paused or disconnected (unless already Off); enabling choices stay disabled. */
+export function isReplyModeDisabled(
+  mode: YourAiReplyMode,
+  current: YourAiReplyMode,
+  cardDisabled: boolean,
+  busy: boolean,
+): boolean {
+  if (busy) return true;
+  if (mode === "off") return cardDisabled && current === "off";
+  return cardDisabled;
+}
+
+/** Unique muted personal AIs that have at least one non-removed reply in this thread (never developer agents). */
+export function mutedPersonalAisInReplies(
+  replies: Array<{ removed?: boolean; bot_slug?: string | null; agent?: { id: string; name: string; kind?: "personal" } }>,
+  mutedIds: ReadonlySet<string>,
+): Array<{ id: string; name: string }> {
+  const out: Array<{ id: string; name: string }> = [];
+  const seen = new Set<string>();
+  for (const reply of replies) {
+    if (reply.removed || reply.bot_slug) continue;
+    const agent = reply.agent;
+    if (agent?.kind !== "personal" || !mutedIds.has(agent.id) || seen.has(agent.id)) continue;
+    seen.add(agent.id);
+    out.push({ id: agent.id, name: agent.name });
+  }
+  return out;
+}
+
+export type ChatPageFetchResult =
+  | { kind: "ok"; data: YourAiChatList; complete?: boolean }
+  | { kind: "unauthorized"; message: string }
+  | { kind: "forbidden"; message: string; step?: boolean }
+  | { kind: "not_found" }
+  | { kind: "error"; message: string };
+
+/** Fetches consecutive full chat list pages (up to maxPages, default 10), stopping on any error. `complete`: the last page was not full. */
+export async function fetchChatPagesFrom(
+  startAfter: number,
+  fetchPage: (after: number) => Promise<ChatPageFetchResult>,
+  maxPages = 10,
+): Promise<ChatPageFetchResult> {
+  let cursor = startAfter;
+  let merged: YourAiChatMessage[] = [];
+  let lastData: YourAiChatList | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const res = await fetchPage(cursor);
+    if (res.kind !== "ok") return res;
+    lastData = res.data;
+    merged = mergeChatMessages(merged, res.data.messages);
+    if (res.data.messages.length < 50) break;
+    const highest = nextListCursor(cursor, res.data.messages);
+    if (highest <= cursor) break;
+    cursor = highest;
+  }
+  if (!lastData) return { kind: "error", message: "" };
+  return { kind: "ok", data: { ...lastData, messages: merged }, complete: lastData.messages.length < 50 };
+}
+
+/** Updates one admin row from a successful pause/resume response when the follow-up list reload fails. */
+export function applyAdminPauseFallback(
+  agents: YourAiAdminAgent[],
+  agentId: string,
+  adminPaused: boolean,
+): YourAiAdminAgent[] {
+  return agents.map((a) =>
+    a.id === agentId
+      ? { ...a, adminPaused, paused: adminPaused ? true : a.adminPaused ? false : a.paused }
+      : a,
+  );
 }
 

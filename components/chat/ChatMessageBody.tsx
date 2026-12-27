@@ -60,14 +60,17 @@ export function LinkedText({
   highlight = [],
   linkLabel,
   messageId,
+  noMentions = false,
 }: {
   text: string;
   highlight?: string[];
   linkLabel?: (href: string) => string | null;
   /** #439: a room message's id, so its stored tags (the person, not the name) are used. */
   messageId?: string;
+  /** Personal AI replies never draw @names as member tags; links still render as links. */
+  noMentions?: boolean;
 }) {
-  const members = useMentionMembers(text, messageId);
+  const members = useMentionMembers(noMentions ? "" : text, noMentions ? undefined : messageId);
   return (
     <>
       {tokenizeChatMessage(text).map((part, index) =>
@@ -82,7 +85,9 @@ export function LinkedText({
             {linkLabel?.(part.href) ?? part.value}
           </a>
         ) : (
-          <span key={`text-${index}`}>{renderMentions(part.value, members, highlight)}</span>
+          <span key={`text-${index}`}>
+            {noMentions ? part.value : renderMentions(part.value, members, highlight)}
+          </span>
         ),
       )}
     </>
@@ -119,6 +124,7 @@ export default function ChatMessageBody({
   body,
   names = [],
   plain = false,
+  noMentions = false,
   botSlug,
   lead,
   messageId,
@@ -128,6 +134,7 @@ export default function ChatMessageBody({
   messageId?: string;
   names?: string[];
   plain?: boolean;
+  noMentions?: boolean;
   botSlug?: string | null;
   /** #419: a small floated note inside the text's paragraph (a Gainers alert's time and date). */
   lead?: ReactNode;
@@ -225,7 +232,13 @@ export default function ChatMessageBody({
         {firstLineEnd < 0 ? (
           <>
             {lead}
-            <LinkedText text={body} highlight={names} linkLabel={linkLabel} messageId={messageId} />
+            <LinkedText
+              text={body}
+              highlight={names}
+              linkLabel={linkLabel}
+              messageId={messageId}
+              noMentions={noMentions}
+            />
           </>
         ) : (
           <>
@@ -234,6 +247,7 @@ export default function ChatMessageBody({
               highlight={names}
               linkLabel={linkLabel}
               messageId={messageId}
+              noMentions={noMentions}
             />
             {lead}
             <LinkedText
@@ -241,6 +255,7 @@ export default function ChatMessageBody({
               highlight={names}
               linkLabel={linkLabel}
               messageId={messageId}
+              noMentions={noMentions}
             />
           </>
         )}

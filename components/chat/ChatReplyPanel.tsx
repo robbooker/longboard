@@ -2,7 +2,8 @@
 import UnreadStart from "./UnreadStart";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
 import { BotBadge } from "./MembershipBadges";
-import { AgentByline, agentPerson, useMutedAgents } from "./AgentByline";
+import { AgentByline, PersonalAiMuteMenuItem, agentPerson, setAgentMuted, useMutedAgents } from "./AgentByline";
+import { mutedPersonalAisInReplies } from "@/lib/bringAi/yourAiState";
 import { flashChatMessage } from "@/lib/chatJumpHighlight";
 import {
   revealPinnedMessage,
@@ -759,20 +760,32 @@ export default function ChatReplyPanel({
     updates?.invalidate("room");
   }
   function actions(message: PublicChatMessage) {
-    const own = message.member_id === memberId && !!memberId && !readOnly && !message.agent;
+    const msgAgent = message.bot_slug ? undefined : message.agent;
+    const own = message.member_id === memberId && !!memberId && !readOnly && !msgAgent;
+    const ownPersonalAi =
+      message.member_id === memberId && !!memberId && !readOnly && msgAgent?.kind === "personal";
+    const canMutePersonalAi =
+      message.member_id !== memberId && !!memberId && msgAgent?.kind === "personal";
     const pin = canPinMessage(message, pinControls);
-    return own || pin ? (
+    return own || ownPersonalAi || canMutePersonalAi || pin ? (
       <MessageActions
         message={message}
         room={room}
-        own={own}
+        own={own || ownPersonalAi}
         admin={false}
         paused={paused}
         onEdited={edited}
         onDeleted={(_id, changed) => {
           if (changed) edited(changed);
         }}
-        extra={pin && <MessagePinButton message={message} controls={pinControls} />}
+        extra={
+          pin || canMutePersonalAi ? (
+            <>
+              {canMutePersonalAi && msgAgent && <PersonalAiMuteMenuItem agent={msgAgent} />}
+              {pin && <MessagePinButton message={message} controls={pinControls} />}
+            </>
+          ) : undefined
+        }
       />
     ) : null;
   }
@@ -781,7 +794,12 @@ export default function ChatReplyPanel({
   // #331: in a group of replies, the first has one Reply and one reaction button, for the group's
   // most recent reply. Every reply's ••• menu can still answer or react to that reply itself.
   function replyMeta(reply: PublicChatMessage, group: GroupActions, target?: PublicChatMessage) {
-    const own = reply.member_id === memberId && !!memberId && !readOnly && !reply.agent;
+    const replyAgent = reply.bot_slug ? undefined : reply.agent;
+    const own = reply.member_id === memberId && !!memberId && !readOnly && !replyAgent;
+    const ownPersonalAi =
+      reply.member_id === memberId && !!memberId && !readOnly && replyAgent?.kind === "personal";
+    const canMutePersonalAi =
+      reply.member_id !== memberId && !!memberId && replyAgent?.kind === "personal";
     const canAnswer = canReplyToReplies && !reply.deleted_at;
     const groupButtons = group.inGroup && group.head && !!target;
     const canReact = group.inGroup && !reply.deleted_at && !paused && !!memberId;
@@ -837,7 +855,7 @@ export default function ChatReplyPanel({
         <MessageActions
           message={reply}
           room={room}
-          own={own}
+          own={own || ownPersonalAi}
           admin={false}
           paused={paused}
           onEdited={edited}
@@ -845,7 +863,7 @@ export default function ChatReplyPanel({
             if (changed) edited(changed);
           }}
           extra={
-            canAnswer || copy || pin ? (
+            canAnswer || copy || pin || canMutePersonalAi ? (
               <>
                 {canAnswer && (
                   <button
@@ -874,6 +892,7 @@ export default function ChatReplyPanel({
                     Copy text
                   </button>
                 )}
+                {canMutePersonalAi && replyAgent && <PersonalAiMuteMenuItem agent={replyAgent} />}
                 {pin && <MessagePinButton message={reply} controls={pinControls} />}
               </>
             ) : undefined
@@ -1162,7 +1181,7 @@ export default function ChatReplyPanel({
                 disabled={paused || !memberId}
                 fallback={
                   <p>
-                    <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} />
+                    <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} noMentions={parent.agent?.kind === "personal"} />
                   </p>
                 }
               />
@@ -1175,7 +1194,7 @@ export default function ChatReplyPanel({
                 ) : parent.bot_slug === AI_INSIGHTS_BOT ? (
                   <AiInsightsText text={parent.body} messageId={parent.id} />
                 ) : (
-                  <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} />
+                  <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} noMentions={parent.agent?.kind === "personal"} />
                 )}
               </p>
             )}
@@ -1222,96 +1241,104 @@ export default function ChatReplyPanel({
               timeZone,
             });
             const groups = chatGroupActions(shown, continued, (reply) => !reply.deleted_at);
-            return shown.map((reply, index) => {
-              const replyLabel = replyingTo(reply),
-                answeredGone = replyLabel === "replying to a deleted message";
-              return (
-                <article
-                  data-unread-start={unreadStart === reply.id || undefined}
-                  key={reply.id}
-                  data-thread-message-id={reply.id}
-                  data-continued={continued[index] || undefined}
-                  className={`${styles.threadReply} ${panelStyles.row} ${panelStyles.reply}`}
-                >
-                  {unreadStart === reply.id && <UnreadStart />}
-                  {avatar(reply, authorName(reply))}
-                  <div className={styles.messageIdentity}>
-                    <strong>{nameButton(reply, authorName(reply), continued[index])}</strong>
-                    <BotBadge memberships={reply.memberships} />
-                    <AgentByline agent={reply.bot_slug ? undefined : reply.agent} />
-                    <time dateTime={reply.created_at} title={chatTimestampTitle(reply.created_at, timeZone)}>
-                      {chatTimestamp(reply.created_at, undefined, timeZone ? { timeZone } : undefined)}
-                      {reply.edited_at && !reply.deleted_at ? " · edited" : ""}
-                    </time>
-                  </div>
-                  {replyMeta(
-                    reply,
-                    groups[index],
-                    shown.find((row) => row.id === groups[index].targetId),
-                  )}
-                  {replyLabel && (
-                    <button
-                      type="button"
-                      className={panelStyles.replyingTo}
-                      data-replying-to
-                      // D-305: jump to the reply this one answered (nothing to show once it is deleted).
-                      disabled={answeredGone}
-                      title={answeredGone ? undefined : "Show the reply this answers"}
-                      onClick={() => {
-                        const id = reply.answered_id ?? reply.answered?.id;
-                        if (id) void jumpToAnswered(id);
-                      }}
+            const mutedPersonalAis = mutedPersonalAisInReplies(replies, mutedAgents);
+            return (
+              <>
+                {shown.map((reply, index) => {
+                  const replyLabel = replyingTo(reply),
+                    answeredGone = replyLabel === "replying to a deleted message";
+                  return (
+                    <article
+                      data-unread-start={unreadStart === reply.id || undefined}
+                      key={reply.id}
+                      data-thread-message-id={reply.id}
+                      data-continued={continued[index] || undefined}
+                      className={`${styles.threadReply} ${panelStyles.row} ${panelStyles.reply}`}
                     >
-                      ↳ {replyLabel}
-                    </button>
-                  )}
-                  <PanelErrorBoundary name="Reply text" detail={reply.id} variant="inline" label="This message" resetKey={reply.body}>
-                  {!reply.deleted_at && isPollBody(reply.body) ? (
-                    <ChatPollCard
-                      room={room}
-                      messageId={reply.id}
-                      body={reply.body}
-                      disabled={paused || !memberId}
-                      fallback={
-                        <p>
-                          <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} />
-                        </p>
-                      }
-                    />
-                  ) : (
-                    <p className={reply.deleted_at ? styles.deletedMessage : undefined}>
-                      {reply.deleted_at ? (
-                        "Message deleted"
-                      ) : reply.bot_slug === REQUEST_UPDATES_BOT ? (
-                        reply.body
-                      ) : reply.bot_slug === AI_INSIGHTS_BOT ? (
-                        <AiInsightsText text={reply.body} messageId={reply.id} />
-                      ) : (
-                        <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} />
+                      {unreadStart === reply.id && <UnreadStart />}
+                      {avatar(reply, authorName(reply))}
+                      <div className={styles.messageIdentity}>
+                        <strong>{nameButton(reply, authorName(reply), continued[index])}</strong>
+                        <BotBadge memberships={reply.memberships} />
+                        <AgentByline agent={reply.bot_slug ? undefined : reply.agent} />
+                        <time dateTime={reply.created_at} title={chatTimestampTitle(reply.created_at, timeZone)}>
+                          {chatTimestamp(reply.created_at, undefined, timeZone ? { timeZone } : undefined)}
+                          {reply.edited_at && !reply.deleted_at ? " · edited" : ""}
+                        </time>
+                      </div>
+                      {replyMeta(
+                        reply,
+                        groups[index],
+                        shown.find((row) => row.id === groups[index].targetId),
                       )}
-                    </p>
-                  )}
-                  </PanelErrorBoundary>
-                  {!reply.deleted_at && (
-                    <>
-                      <ChatAttachments
-                        room={room}
-                        ids={reply.attachment_ids}
-                        media={reply.attachment_media}
-                      />
-                      <BuddyStatus status={reply.buddy_status} />
-                      {/* The add button sits in the top-right actions; only chips show here. */}
-                      <MessageReactions
-                        target={{ kind: "room", room, messageId: reply.id }}
-                        disabled={paused || !memberId}
-                        compact
-                        part={groups[index].inGroup ? "chips" : "all"}
-                      />
-                    </>
-                  )}
-                </article>
-              );
-            });
+                      {replyLabel && (
+                        <button
+                          type="button"
+                          className={panelStyles.replyingTo}
+                          data-replying-to
+                          // D-305: jump to the reply this one answered (nothing to show once it is deleted).
+                          disabled={answeredGone}
+                          title={answeredGone ? undefined : "Show the reply this answers"}
+                          onClick={() => {
+                            const id = reply.answered_id ?? reply.answered?.id;
+                            if (id) void jumpToAnswered(id);
+                          }}
+                        >
+                          ↳ {replyLabel}
+                        </button>
+                      )}
+                      <PanelErrorBoundary name="Reply text" detail={reply.id} variant="inline" label="This message" resetKey={reply.body}>
+                      {!reply.deleted_at && isPollBody(reply.body) ? (
+                        <ChatPollCard
+                          room={room}
+                          messageId={reply.id}
+                          body={reply.body}
+                          disabled={paused || !memberId}
+                          fallback={
+                            <p>
+                              <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} noMentions={reply.agent?.kind === "personal"} />
+                            </p>
+                          }
+                        />
+                      ) : (
+                        <p className={reply.deleted_at ? styles.deletedMessage : undefined}>
+                          {reply.deleted_at ? (
+                            "Message deleted"
+                          ) : reply.bot_slug === REQUEST_UPDATES_BOT ? (
+                            reply.body
+                          ) : reply.bot_slug === AI_INSIGHTS_BOT ? (
+                            <AiInsightsText text={reply.body} messageId={reply.id} />
+                          ) : (
+                            <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} noMentions={reply.agent?.kind === "personal"} />
+                          )}
+                        </p>
+                      )}
+                      </PanelErrorBoundary>
+                      {!reply.deleted_at && (
+                        <>
+                          <ChatAttachments
+                            room={room}
+                            ids={reply.attachment_ids}
+                            media={reply.attachment_media}
+                          />
+                          <BuddyStatus status={reply.buddy_status} />
+                          {/* The add button sits in the top-right actions; only chips show here. */}
+                          <MessageReactions
+                            target={{ kind: "room", room, messageId: reply.id }}
+                            disabled={paused || !memberId}
+                            compact
+                            part={groups[index].inGroup ? "chips" : "all"}
+                          />
+                        </>
+                      )}
+                    </article>
+                  );
+                })}
+                {mutedPersonalAis.map((ai) => (
+                  <MutedPersonalAiNotice key={ai.id} agentId={ai.id} name={ai.name} />
+                ))}
+              </>
+            );
           })()}
           {hasNewer && (
             <button type="button" disabled={paging} onClick={() => void pageReplies("after")}>
@@ -1530,5 +1557,38 @@ export default function ChatReplyPanel({
         )}
       </div>
     </aside>
+  );
+}
+
+function MutedPersonalAiNotice({ agentId, name }: { agentId: string; name: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <div className={panelStyles.mutedAiNotice} data-muted-personal-ai={agentId}>
+      <span>Replies from {name} are hidden.</span>
+      <button
+        type="button"
+        className={panelStyles.mutedAiBtn}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            await setAgentMuted(agentId, false);
+          } catch {
+            setError("Could not save. Try again.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Unmuting..." : "Unmute"}
+      </button>
+      {error && (
+        <p className={panelStyles.mutedAiError} role="alert" data-mute-error="">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

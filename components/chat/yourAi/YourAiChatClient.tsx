@@ -8,17 +8,21 @@ import {
   chatWaitingMode,
   draftAfterSend,
   draftStorageKey,
+  fetchChatPagesFrom,
   isOpenMessageExpired,
   mergeChatMessages,
   nextListCursor,
   nextSendClientId,
+  oldestWaitingDraftAfter,
   parseAiMessageText,
   parseStoredDraft,
+  replaceMessageDraft,
   shouldScheduleKnock,
   storedDraftArrived,
   storedDraftValue,
   type ChatWaitingMode,
   type StoredDraft,
+  type YourAiChatDraft,
   type YourAiChatList,
   type YourAiChatMessage,
   type YourAiDelivery,
@@ -28,6 +32,7 @@ import {
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
 import { BUSY_MSG, SEND_TIMEOUT_MS, postYourAi } from "./request";
+import YourAiDraftCard from "./YourAiDraftCard";
 import styles from "./YourAiChat.module.css";
 
 const RETRY_COOLDOWN_MS = 5_000;
@@ -95,8 +100,16 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const [draftBusyActions, setDraftBusyActions] = useState<Record<string, "post" | "discard">>({});
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
 
   const mountedRef = useRef(true);
+  const draftBusyRef = useRef(new Set<string>());
+  const pollInFlightRef = useRef(false);
+  const pollControllerRef = useRef<AbortController | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const shouldPollRef = useRef(false);
+  const timedOutRef = useRef(false);
   const draftHydratedRef = useRef(false);
   const draftRef = useRef("");
   const pendingSendRef = useRef<{ text: string; id: string; after: number } | null>(null);
@@ -216,7 +229,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   );
 
   const applyList = useCallback(
-    (data: YourAiChatList, initial: boolean) => {
+    (data: YourAiChatList, initial: boolean, complete = data.messages.length < 50) => {
       if (!mountedRef.current) return;
       const wasOpen = openRef.current;
       openRef.current = data.open;
@@ -242,7 +255,7 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
 
       const maxSeq = merged.reduce((m, item) => (item.seq > m ? item.seq : m), 0);
       // Every later list starts at the cursor: a page that is not full means nothing is missing any more.
-      if (!initial && data.messages.length < 50) setHistoryIncomplete(false);
+      if (!initial && complete) setHistoryIncomplete(false);
       const restored = restoredDraftRef.current;
       if (restored && storedDraftArrived(restored, merged)) {
         restoredDraftRef.current = null;
@@ -356,51 +369,47 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
   // With part of the history missing the newest message may be missing too: then nothing is called expired.
   const expired = !historyIncomplete && isOpenMessageExpired(messages, waiting);
   const shouldPoll = open && waiting && !expired;
+  shouldPollRef.current = shouldPoll;
+  timedOutRef.current = timedOut;
 
-  // Poll while visible, open, waiting, and not expired (4s normally, 30s after timeout).
-  // Also ask once when the page becomes visible, even when not waiting (second device, late second answer)
-  // or closed (resumed somewhere else).
-  useEffect(() => {
-    if (!loaded || fatal) return;
-    let cancelled = false;
-    let nextTimer: ReturnType<typeof setTimeout> | undefined;
-    let controller: AbortController | null = null;
-    let inFlight = false;
+  const scheduleNextPoll = useCallback((run: (refreshOpenDrafts?: boolean, retriedStale?: boolean) => Promise<void>) => {
+    if (!mountedRef.current || !shouldPollRef.current || document.visibilityState !== "visible") return;
+    if (pollTimerRef.current !== undefined) return;
+    pollTimerRef.current = setTimeout(() => {
+      pollTimerRef.current = undefined;
+      void run(false, false);
+    }, chatPollDelayMs(timedOutRef.current));
+  }, []);
 
-    const clearTimers = () => {
-      if (nextTimer !== undefined) {
-        clearTimeout(nextTimer);
-        nextTimer = undefined;
-      }
-    };
-
-    const scheduleNext = () => {
-      if (cancelled || !shouldPoll || document.visibilityState !== "visible") return;
-      if (nextTimer !== undefined) return;
-      nextTimer = setTimeout(() => {
-        nextTimer = undefined;
-        void runOnce();
-      }, chatPollDelayMs(timedOut));
-    };
-
-    const runOnce = async () => {
-      if (cancelled || inFlight || document.visibilityState !== "visible") return;
-      inFlight = true;
+  const runPollOnce = useCallback(
+    async (refreshOpenDrafts = false, retriedStale = false) => {
+      if (!mountedRef.current || pollInFlightRef.current || document.visibilityState !== "visible") return;
+      pollInFlightRef.current = true;
       const action = actionRef.current;
       const reqController = new AbortController();
-      controller = reqController;
+      pollControllerRef.current = reqController;
+      const draftAfter = refreshOpenDrafts ? oldestWaitingDraftAfter(messagesRef.current) : null;
+      const cursor = listCursorRef.current;
+      const after = draftAfter === null ? cursor : Math.min(cursor, draftAfter);
+      let retryStaleNow = false;
       try {
-        const res = await postYourAi<YourAiChatList>(
-          "/api/ai/chat",
-          { list: { after: listCursorRef.current } },
-          reqController.signal,
-          CHAT_FORBIDDEN,
+        const res = await fetchChatPagesFrom(
+          after,
+          (pageAfter) =>
+            postYourAi<YourAiChatList>(
+              "/api/ai/chat",
+              { list: { after: pageAfter } },
+              reqController.signal,
+              CHAT_FORBIDDEN,
+            ),
+          10,
         );
-        if (cancelled || !mountedRef.current) return;
+        if (!mountedRef.current || reqController.signal.aborted) return;
         if (res.kind === "ok" && action !== actionRef.current) {
-          // Asked before the last send or clear: ask again instead of believing it.
+          // Asked before the last send, draft tap, or clear: ask again once right away even when not waiting.
+          retryStaleNow = !retriedStale;
         } else if (res.kind === "ok") {
-          applyList(res.data, false);
+          applyList(res.data, false, res.complete);
           if (!res.data.open || !res.data.waiting) return;
         } else if (res.kind === "unauthorized") {
           setFatal({ kind: "signed_out", message: res.message });
@@ -419,30 +428,51 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
           return;
         }
       } finally {
-        if (controller === reqController) controller = null;
-        inFlight = false;
+        if (pollControllerRef.current === reqController) pollControllerRef.current = null;
+        pollInFlightRef.current = false;
       }
-      scheduleNext();
-    };
+      if (retryStaleNow) {
+        void runPollOnce(refreshOpenDrafts, true);
+        return;
+      }
+      scheduleNextPoll(runPollOnce);
+    },
+    [applyList, cancelKnock, refreshStatusOnce, scheduleNextPoll],
+  );
 
+  // Start or adjust polling cadence without aborting an in-flight multi-page load.
+  useEffect(() => {
+    if (!loaded || fatal) return;
+    // Always a new timer: one set after a timeout waits 30 s, too long once a new message is sent.
+    clearTimeout(pollTimerRef.current);
+    pollTimerRef.current = undefined;
+    if (shouldPoll) scheduleNextPoll(runPollOnce);
+  }, [loaded, fatal, shouldPoll, timedOut, runPollOnce, scheduleNextPoll]);
+
+  // Visibility refresh + unmount cleanup only (never aborts pages on shouldPoll/timedOut state flips).
+  useEffect(() => {
+    if (!loaded || fatal) return;
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        void runOnce();
+        void runPollOnce(true, false);
       } else {
-        clearTimers();
-        controller?.abort();
+        if (pollTimerRef.current !== undefined) {
+          clearTimeout(pollTimerRef.current);
+          pollTimerRef.current = undefined;
+        }
+        pollControllerRef.current?.abort();
       }
     };
-
-    if (shouldPoll && document.visibilityState === "visible") scheduleNext();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      cancelled = true;
-      clearTimers();
-      controller?.abort();
+      if (pollTimerRef.current !== undefined) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = undefined;
+      }
+      pollControllerRef.current?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [loaded, fatal, shouldPoll, timedOut, applyList, cancelKnock, refreshStatusOnce]);
+  }, [loaded, fatal, runPollOnce]);
 
   // Keep newest message/card in view on load, new content, text scale changes, or composer growth
   useEffect(() => {
@@ -664,6 +694,47 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       setFatal({ kind: "unavailable", message: "This page is not available right now." });
     } else {
       setSendError(res.message || BUSY_MSG);
+    }
+  }
+
+  async function handleDraftAction(messageId: string, action: "post" | "discard") {
+    if (draftBusyRef.current.has(messageId)) return;
+    draftBusyRef.current.add(messageId);
+    setDraftBusyActions((cur) => ({ ...cur, [messageId]: action }));
+    setDraftNotes((cur) => {
+      if (!cur[messageId]) return cur;
+      const next = { ...cur };
+      delete next[messageId];
+      return next;
+    });
+    const res = await postYourAi<YourAiChatDraft>(
+      "/api/ai/chat",
+      { draft: { id: messageId, action } },
+      undefined,
+      CHAT_FORBIDDEN,
+      SEND_TIMEOUT_MS,
+    );
+    // A list asked for before this tap still shows the draft as waiting.
+    actionRef.current += 1;
+    draftBusyRef.current.delete(messageId);
+    if (!mountedRef.current) return;
+    setDraftBusyActions((cur) => {
+      const next = { ...cur };
+      delete next[messageId];
+      return next;
+    });
+    if (res.kind === "ok") {
+      const updated = replaceMessageDraft(messagesRef.current, messageId, res.data);
+      messagesRef.current = updated;
+      setMessages(updated);
+      if (res.data.state === "posted") setAnnouncement("Posted under your post.");
+      else if (res.data.state === "discarded") setAnnouncement("Discarded.");
+    } else if (res.kind === "unauthorized") {
+      setFatal({ kind: "signed_out", message: res.message });
+    } else if (res.kind === "not_found") {
+      setFatal({ kind: "unavailable", message: "This page is not available right now." });
+    } else {
+      setDraftNotes((cur) => ({ ...cur, [messageId]: res.message || BUSY_MSG }));
     }
   }
 
@@ -965,6 +1036,16 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
                       ),
                     )}
                   </p>
+                  {isAi && msg.draft && (
+                    <YourAiDraftCard
+                      messageId={msg.id}
+                      createdAt={msg.createdAt}
+                      draft={msg.draft}
+                      busyAction={draftBusyActions[msg.id] ?? null}
+                      note={draftNotes[msg.id] ?? ""}
+                      onAction={(id, action) => void handleDraftAction(id, action)}
+                    />
+                  )}
                 </article>
               );
             })}

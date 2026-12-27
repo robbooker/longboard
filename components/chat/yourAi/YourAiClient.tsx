@@ -10,6 +10,7 @@ import {
   formatLastSeen,
   isLimitedSignIn,
   isWaitingActive,
+  normalizeReplyMode,
   resolveYourAiScreen,
   unreadBadgeText,
   type YourAiDelivery,
@@ -19,6 +20,7 @@ import {
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
 import { BUSY_MSG, SIGNED_OUT_MSG, postYourAi } from "./request";
+import YourAiRepliesCard from "./YourAiRepliesCard";
 import styles from "./YourAi.module.css";
 
 const POLL_DELAY_MS = 4_000;
@@ -1237,6 +1239,20 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                         </p>
                       )}
                     </div>
+                  )}
+
+                  {!limitedSignIn && (
+                    <YourAiRepliesCard
+                      botName={botName}
+                      replies={normalizeReplyMode(status.replies)}
+                      disabled={isPaused || !status.connected}
+                      onStatus={(next) => applyStatus(next, "settings")}
+                      onUnauthorized={(msg) => {
+                        setSignedOutMessage(msg);
+                        setScreen("signed_out");
+                      }}
+                      onUnavailable={() => setScreen("unavailable")}
+                    />
                   )}
 
                   {limitedSignIn ? (

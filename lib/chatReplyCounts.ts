@@ -1,6 +1,6 @@
 export type ReplyCounts = Record<string, number>;
 /** Who replied most recently (newest first, up to three people) and when the last reply came. */
-export type ReplyPerson = { key: string; name: string; member?: string; agent?: string; bot?: boolean };
+export type ReplyPerson = { key: string; name: string; member?: string; agent?: string; kind?: "personal"; bot?: boolean };
 export type ReplyThread = { last: string; people: ReplyPerson[] };
 export type ReplyThreads = Record<string, ReplyThread>;
 export const REPLY_COUNT_BATCH_SIZE = 80;
@@ -18,7 +18,7 @@ const text = (value: unknown, max: number) =>
  * chat_thread_summaries' newest-first author list. The avatar key matches a room row's
  * (member, then guest, then label), so a person's tile has the same color everywhere.
  */
-export function replyThreadSummary(last: unknown, repliers: unknown): ReplyThread | null {
+export function replyThreadSummary(last: unknown, repliers: unknown, personal?: Set<string>): ReplyThread | null {
   const at = typeof last === "string" ? last : last instanceof Date ? last.toISOString() : null;
   if (!at || Number.isNaN(Date.parse(at))) return null;
   const people: ReplyPerson[] = [];
@@ -32,7 +32,7 @@ export function replyThreadSummary(last: unknown, repliers: unknown): ReplyThrea
     const agent = text(row.agent, 64);
     if (agent) {
       const key = "agent:" + agent;
-      if (!seen.has(key)) people.push({ key, name, agent });
+      if (!seen.has(key)) people.push({ key, name, agent, ...(personal?.has(agent) ? { kind: "personal" as const } : {}) });
       seen.add(key);
       continue;
     }
@@ -56,10 +56,11 @@ function validThread(value: unknown): ReplyThread | null {
         !!person && typeof person.key === "string" && typeof person.name === "string",
     )
     .slice(0, REPLY_THREAD_PEOPLE)
-    .map(({ key, name, member, agent, bot }) => ({
+    .map(({ key, name, member, agent, kind, bot }) => ({
       key,
       name,
       ...(typeof agent === "string" ? { agent } : typeof member === "string" ? { member } : {}),
+      ...(typeof agent === "string" && kind === "personal" ? { kind } : {}),
       ...(bot === true ? { bot } : {}),
     }));
   return { last, people: valid };
@@ -135,6 +136,7 @@ export function shareReplyThreads(previous: ReplyThreads, next: ReplyThreads): R
           person.name === thread.people[index].name &&
           person.member === thread.people[index].member &&
           person.agent === thread.people[index].agent &&
+          person.kind === thread.people[index].kind &&
           person.bot === thread.people[index].bot,
       );
     shared[id] = equal ? old : thread;

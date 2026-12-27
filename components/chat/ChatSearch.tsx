@@ -7,11 +7,14 @@ import { chatSearchScopes } from "@/lib/chatSearchScopes";
 import styles from "./ChatSearch.module.css";
 import MessageFold from "./MessageFold";
 import { useChatNameLabel, useChatTimeZone } from "./ChatUpdates";
+import type { ChatMessageAgent } from "@/lib/chatAgents";
+import { AgentByline, agentPerson } from "./AgentByline";
 import { PictureName } from "./MemberPictureView";
 type Message = {
   id: string;
   member_id?: string | null;
   bot_slug?: string | null;
+  agent?: ChatMessageAgent;
   room_slug: string;
   author_label: string;
   /** #410: the author's picture name, sent with the result when they have one. */
@@ -62,6 +65,17 @@ export default function ChatSearch({
   const [contextBusy, setContextBusy] = useState(false);
   // #414: a result's author name opens the larger view of that person (it does not open the result).
   const author = (m: Message) => {
+    const agent = m.bot_slug ? undefined : m.agent;
+    if (agent) {
+      return (
+        <>
+          <PictureName className={styles.author} person={agentPerson(agent)}>
+            {agent.name}
+          </PictureName>
+          <AgentByline agent={agent} />
+        </>
+      );
+    }
     const name = nameLabel(m.bot_slug ? null : m.member_id, stageNoticeAuthor(m.bot_slug, m.body) ?? m.author_label);
     return (
       <PictureName

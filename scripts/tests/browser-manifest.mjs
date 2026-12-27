@@ -572,4 +572,9 @@ export const TESTS = [
   // draft preservation with clientId, paused read-only history, clear conversation, and off = 404.
   { name: 'chat-your-ai-talk', variant: 'on', args: ['--mode=on'], env: ['bringAiMembers'], timeout: 300 },
   { name: 'chat-your-ai-talk', variant: 'off', args: ['--mode=off'], timeout: 240 },
+  // Replies under your posts (Part C): settings card (off/ask/post + name_taken rename), private chat drafts
+  // (waiting/posted/discarded/expired + refusal + double-tap + visibility refresh), room/thread byline & menus
+  // (AI + owner Delete without Edit + member Mute this AI, developer agents unchanged), admin list, and off = 404.
+  { name: 'chat-your-ai-replies', variant: 'on', args: ['--mode=on'], env: ['bringAiMembers'], timeout: 300 },
+  { name: 'chat-your-ai-replies', variant: 'off', args: ['--mode=off'], timeout: 240 },
 ];
