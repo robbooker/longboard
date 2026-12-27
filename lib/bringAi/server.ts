@@ -1,3 +1,4 @@
+import { isChatAdmin } from "@/lib/chatRole";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { canBringAi } from "./access";
@@ -59,12 +60,13 @@ export function sameOrigin(req: Request) {
       ["localhost", "127.0.0.1"].includes(new URL(req.url).hostname))
   );
 }
-export async function browser(req: Request) {
+export async function browser(req: Request, requireAdmin = false) {
   if (req.headers.has("authorization")) return 403;
   const auth = await requireChatUser(undefined, undefined, { fresh: true });
   if (!auth.ok) return auth.status;
   if (auth.apiToken || auth.agent) return 403;
   if (admins() && !auth.access.admin) return 404;
+  if (requireAdmin && !isChatAdmin(auth)) return 403;
   return {
     actor: auth.user.id,
     session_longboard: auth.access.longboard === true,

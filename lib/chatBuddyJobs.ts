@@ -22,7 +22,7 @@ export async function processBuddyJobs({
     let text: string | null = null;
     try {
       const context = await db
-        .from("longboard_chat_messages")
+        .from("chat_model_room_messages")
         .select("author_label,body,bot_slug")
         .eq("room_slug", "main")
         .is("deleted_at", null)

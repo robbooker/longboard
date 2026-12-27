@@ -3,6 +3,7 @@ import { CHAT_UUID, withAvatarColumn } from "./chatMembers";
 import type { ChatMessageAgent } from "./chatAgents";
 type NamedMessage = {
   id?: string;
+  agent_id?: string | null;
   member_id?: string | null;
   bot_slug?: string | null;
   author_label?: string;
@@ -32,16 +33,27 @@ export async function chatMessageAgents(db: SupabaseClient, messageIds: string[]
       for (const row of data as Array<{
         message_id: string;
         agent_id: string;
+        kind?: string;
         name: string;
         owner_name: string;
       }>)
         if (batch.includes(row.message_id) && typeof row.name === "string")
-          agents.set(row.message_id, { id: row.agent_id, name: row.name, owner: row.owner_name ?? "" });
+          agents.set(row.message_id, {
+            id: row.agent_id,
+            name: row.name,
+            owner: row.owner_name ?? "",
+            ...(row.kind === "personal" ? { kind: "personal" as const } : {}),
+          });
     }
   } catch {
-    /* Agent badges are left off; the read goes on. */
+    /* Readers can still show the stored agent ID and label. */
   }
   return agents;
+}
+// Never fall back to a member name or portrait on a failed badge lookup.
+export function storedChatAgent(row: { agent_id?: unknown; author_label?: unknown }): ChatMessageAgent | undefined {
+  if (typeof row.agent_id !== "string" || !row.agent_id) return undefined;
+  return { id: row.agent_id, name: typeof row.author_label === "string" ? row.author_label : "", owner: "" };
 }
 /** Only enrich rows that the caller has already authorized. Never match by text. */
 export async function withCurrentChatNames<T extends NamedMessage>(
@@ -51,7 +63,7 @@ export async function withCurrentChatNames<T extends NamedMessage>(
   const ids = [
     ...new Set(
       messages
-        .filter((m) => !m.bot_slug && m.author_label !== undefined)
+        .filter((m) => !m.bot_slug && !m.agent_id && m.author_label !== undefined)
         .map((m) => m.member_id)
         .filter((id): id is string => typeof id === "string" && CHAT_UUID.test(id)),
     ),
@@ -89,7 +101,7 @@ export async function withCurrentChatNames<T extends NamedMessage>(
   }
   const agents = await agentRead;
   return messages.map((m) => {
-    const agent = m.id ? agents.get(m.id) : undefined;
+    const agent = (m.id ? agents.get(m.id) : undefined) ?? storedChatAgent(m);
     if (agent && !m.bot_slug) {
       const { author_avatar: _owner, ...rest } = m;
       return { ...rest, author_label: agent.name, agent } as T;
@@ -114,18 +126,18 @@ export async function withSearchChatNames<T extends NamedMessage>(
       messages.map((m) => m.id).filter((id): id is string => typeof id === "string" && CHAT_UUID.test(id)),
     ),
   ];
-  const identities = new Map<string, { member_id: string | null; bot_slug: string | null }>();
+  const identities = new Map<string, { member_id: string | null; agent_id: string | null; bot_slug: string | null }>();
   try {
     for (let offset = 0; offset < ids.length; offset += 200) {
       const batch = ids.slice(offset, offset + 200);
       const { data, error } = await db
         .from("longboard_chat_messages")
-        .select("id,member_id,bot_slug")
+        .select("id,member_id,agent_id,bot_slug")
         .in("id", batch);
       if (!error)
         for (const row of data ?? [])
           if (batch.includes(row.id))
-            identities.set(row.id, { member_id: row.member_id, bot_slug: row.bot_slug });
+            identities.set(row.id, { member_id: row.member_id, agent_id: row.agent_id, bot_slug: row.bot_slug });
     }
   } catch {
     /* A projection failure must not widen the authorized result. */

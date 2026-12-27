@@ -731,7 +731,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
 
               <div className={`${styles.card} ${styles.cardRaised}`}>
                 <h3>What it cannot do</h3>
-                <p className={styles.text}>It never trades and never posts in rooms on its own.</p>
+                <p className={styles.text}>It never trades. It answers in a room only under your own posts, and only if you turn that on.</p>
               </div>
 
               <p

@@ -1,6 +1,6 @@
 export type ReplyCounts = Record<string, number>;
 /** Who replied most recently (newest first, up to three people) and when the last reply came. */
-export type ReplyPerson = { key: string; name: string; member?: string; bot?: boolean };
+export type ReplyPerson = { key: string; name: string; member?: string; agent?: string; bot?: boolean };
 export type ReplyThread = { last: string; people: ReplyPerson[] };
 export type ReplyThreads = Record<string, ReplyThread>;
 export const REPLY_COUNT_BATCH_SIZE = 80;
@@ -29,6 +29,13 @@ export function replyThreadSummary(last: unknown, repliers: unknown): ReplyThrea
     const row = item as Record<string, unknown>;
     const name = text(row.name, 200);
     if (!name) continue;
+    const agent = text(row.agent, 64);
+    if (agent) {
+      const key = "agent:" + agent;
+      if (!seen.has(key)) people.push({ key, name, agent });
+      seen.add(key);
+      continue;
+    }
     const bot = row.bot === "buddy";
     const member = bot ? undefined : text(row.member, 64);
     const key = bot ? "bot:buddy" : (member ?? text(row.guest, 200) ?? name);
@@ -49,10 +56,10 @@ function validThread(value: unknown): ReplyThread | null {
         !!person && typeof person.key === "string" && typeof person.name === "string",
     )
     .slice(0, REPLY_THREAD_PEOPLE)
-    .map(({ key, name, member, bot }) => ({
+    .map(({ key, name, member, agent, bot }) => ({
       key,
       name,
-      ...(typeof member === "string" ? { member } : {}),
+      ...(typeof agent === "string" ? { agent } : typeof member === "string" ? { member } : {}),
       ...(bot === true ? { bot } : {}),
     }));
   return { last, people: valid };
@@ -127,6 +134,7 @@ export function shareReplyThreads(previous: ReplyThreads, next: ReplyThreads): R
           person.key === thread.people[index].key &&
           person.name === thread.people[index].name &&
           person.member === thread.people[index].member &&
+          person.agent === thread.people[index].agent &&
           person.bot === thread.people[index].bot,
       );
     shared[id] = equal ? old : thread;

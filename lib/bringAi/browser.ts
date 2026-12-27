@@ -10,6 +10,7 @@ import {
   missing,
   params,
   resource,
+  rpc,
   route,
   sameOrigin,
   settings,
@@ -209,7 +210,7 @@ export const authorize = route(async (req) => {
       <h2>What ${escape(botName)} may do</h2>
       <ul>
         <li><span class="dot" aria-hidden="true"></span><span>Look up what the rooms said about a stock and check the Gainers list.</span></li>
-        <li><span class="dot m" aria-hidden="true"></span><span>Never trades and never posts on its own.</span></li>
+        <li><span class="dot m" aria-hidden="true"></span><span>Never trades. It answers in a room only under your own posts, and only if you turn that on.</span></li>
       </ul>
     </section>
     ${replaceLine}
@@ -219,8 +220,19 @@ export const authorize = route(async (req) => {
   );
 }, () => page(noticeCard("Temporarily unavailable", busy), 503, "", "Temporarily unavailable"));
 
+// The database words a refused public reply for the AI that asked. On "Post" the member reads it instead.
+export const forMember: Record<string, string> = {
+  "Wait for your owner to write in this thread again.":
+    "Your AI has answered here three times. Write in the thread yourself, then tap Post again.",
+  "You reached the limit of 20 public replies a day.": "Your AI reached its 20 public replies for today. Try again later.",
+  "I can only reply under your own recent posts in rooms you can write in.": "This can't be posted there any more.",
+  "Please wait before posting again.": "Please wait a moment, then tap Post again.",
+};
 const seq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const chatAction = z.union([
+  z
+    .object({ draft: z.object({ id: z.string().uuid(), action: z.enum(["post", "discard"]) }).strict() })
+    .strict(),
   z.object({ list: z.object({ after: seq.optional() }).strict() }).strict(),
   z
     .object({
@@ -238,10 +250,11 @@ const chatAction = z.union([
 ]);
 const roomSlug = z.string().regex(/^[a-z-]{1,48}$/);
 const roomChanges = z.record(roomSlug, z.boolean()).refine((rooms) => {
- const n = Object.keys(rooms).length;
- return n >= 1 && n <= 50;
+  const n = Object.keys(rooms).length;
+  return n >= 1 && n <= 50;
 });
 const patch = z.union([
+  z.object({ replies: z.enum(["off", "ask", "post"]) }).strict(),
   z.object({ rooms: roomChanges }).strict(),
   z
     .object({
@@ -258,39 +271,71 @@ const patch = z.union([
   z.object({ disconnect: z.literal(true) }).strict(),
 ]);
 const browserAction = (conversation: boolean) =>
-  route(async (req) => {
-    if (!sameOrigin(req)) return missing();
-    const actor = await browser(req);
-    if (typeof actor === "number")
-      return actor === 404
-        ? missing()
-        : json({ error: actor === 401 ? signInAgain : actor === 503 ? busy : noMembership }, actor);
-    const input = await req.json().catch(() => null);
-    const runChat = async (action: unknown) => {
-      const data = await privateAction(actor, action);
-      if (!data) return json({ error: "Your AI is unavailable right now." }, 403);
-      if (data.error) return json(data, data.error.includes("daily") ? 429 : 400);
-      return json(data);
-    };
-    if (conversation) {
-      const action = chatAction.safeParse(input);
-      return action.success ? runChat(action.data) : json({ error: "Check your message." }, 400);
-    }
-    const parsed = patch.safeParse(input);
-    const status = z
-      .object({ status: z.literal(true) })
-      .strict()
-      .safeParse(input);
-    if (!parsed.success && !status.success) return json({ error: "Check your settings." }, 400);
-    const change = parsed.success ? parsed.data : { status: true };
-    if ("wakeTest" in change)
-      return runChat({ send: { text: "Say hello so I know this works.", clientId: randomUUID() } });
-    const host = "wake" in change ? wakeHost(change.wake.address) : null;
-    if ("wake" in change && !host) return json({ error: "This address isn't one we know yet." }, 400);
-    const result = await settings(actor, host ? { ...change, host } : change);
-    if (result?.reason) return json({ error: guidance(result.reason), reason: result.reason }, 403);
-    return result ? json(result) : json({ error: noMembership }, 403);
-  }, () => json({ error: busy }, 503));
+  route(
+    async (req) => {
+      if (!sameOrigin(req)) return missing();
+      const actor = await browser(req);
+      if (typeof actor === "number")
+        return actor === 404
+          ? missing()
+          : json({ error: actor === 401 ? signInAgain : actor === 503 ? busy : noMembership }, actor);
+      const input = await req.json().catch(() => null);
+      const runChat = async (action: Record<string, unknown>) => {
+        const data = await privateAction(actor, action);
+        if (!data) return json({ error: "Your AI is unavailable right now." }, 403);
+        if (data.error && action.draft) return json({ error: forMember[data.error] ?? data.error }, 400);
+        if (data.error) return json(data, data.error.includes("daily") ? 429 : 400);
+        return json(data);
+      };
+      if (conversation) {
+        const action = chatAction.safeParse(input);
+        return action.success ? runChat(action.data) : json({ error: "Check your message." }, 400);
+      }
+      const parsed = patch.safeParse(input);
+      const status = z
+        .object({ status: z.literal(true) })
+        .strict()
+        .safeParse(input);
+      if (!parsed.success && !status.success) return json({ error: "Check your settings." }, 400);
+      const change = parsed.success ? parsed.data : { status: true };
+      if ("wakeTest" in change)
+        return runChat({ send: { text: "Say hello so I know this works.", clientId: randomUUID() } });
+      const host = "wake" in change ? wakeHost(change.wake.address) : null;
+      if ("wake" in change && !host) return json({ error: "This address isn't one we know yet." }, 400);
+      const result = await settings(actor, host ? { ...change, host } : change);
+      if (result?.reason === "name_taken")
+        return json(
+          { error: "That name is taken. Choose another name for your AI.", reason: "name_taken" },
+          409,
+        );
+      if (result?.reason) return json({ error: guidance(result.reason), reason: result.reason }, 403);
+      return result ? json(result) : json({ error: noMembership }, 403);
+    },
+    () => json({ error: busy }, 503),
+  );
 
 export const manage = browserAction(false);
 export const chat = browserAction(true);
+
+const adminAction = z.union([
+  z.object({ list: z.literal(true) }).strict(),
+  z.object({ agent: z.string().uuid(), paused: z.boolean() }).strict(),
+]);
+export const managePersonalAis = route(
+  async (req) => {
+    if (!sameOrigin(req)) return missing();
+    const actor = await browser(req, true);
+    if (typeof actor === "number")
+      return actor === 404
+        ? missing()
+        : json(
+            { error: actor === 401 ? signInAgain : actor === 503 ? busy : "Admin access required." },
+            actor,
+          );
+    const action = adminAction.safeParse(await req.json().catch(() => null));
+    if (!action.success) return json({ error: "Check your settings." }, 400);
+    const result = await rpc("chat_ai_admin", { actor: actor.actor, action: action.data });
+    return result ? json(result) : json({ error: "Admin access required." }, 403);
+  },
+  () => json({ error: busy }, 503),
+);
