@@ -36,6 +36,8 @@ import { noteFeature } from "@/lib/chatUsage";
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
 import publicStyles from "./PublicChat.module.css";
 import styles from "./QuadChat.module.css";
+
+const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews), { ssr: false });
 const sameKey = (key: string) => key;
 // #492: Dual view is this page with two panes side by side.
 function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) {
@@ -301,6 +303,12 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     >
       <ChatProfileSettings accountId={props.accountId} member={member ?? null} showYourAi={props.showYourAi} />
       <ChatAppControls version={props.appVersion ?? "development"} />
+      {/* Big news: one card under the toolbar, until it is opened or closed. */}
+      {member && ready && (
+        <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
+          <BigNews />
+        </PanelErrorBoundary>
+      )}
       {/* #669: the count in the browser tab's title and the red dot on its icon. */}
       {member && <ChatTabCount memberName={member.display_name} />}
       {/* #668: the red Go Live alert, for a webinar in a room that is on no pane (computer only). */}
@@ -313,7 +321,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
           allowedRooms={props.allowedRooms}
         />
       )}
-      <header className={styles.toolbar}>
+      <header data-news-header className={styles.toolbar}>
         <a
           href="/chat"
           onClick={(e) => {

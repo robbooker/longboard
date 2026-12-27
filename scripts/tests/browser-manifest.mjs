@@ -372,6 +372,7 @@ export const TESTS = [
   { name: 'chat-reply-counts-hook', fixture: 'none' },
   { name: 'chat-reply-notifications', area: 'bell' },
   { name: 'chat-toasts', area: 'bell' },
+  { name: 'chat-big-news', area: 'bell', timeout: 360 },
   // #668: the red Go Live alert at the top of the chat (access, stacking, each X, click, end, Quad view). Broadcasts are
   // opened with the database's own functions; no LiveKit.
   { name: 'chat-go-live-alerts', timeout: 300 },

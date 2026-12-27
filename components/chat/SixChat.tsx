@@ -11,6 +11,7 @@
 // same bell on the same activity (read here once; the cards share it), so reading a notification
 // here clears it everywhere and the other way round.
 import type { CSSProperties } from "react";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChatUpdatesProvider, useChatUpdates, useChatIdentity } from "./ChatUpdates";
 import type { PublicChatProps } from "./PublicChat";
@@ -70,6 +71,8 @@ import quad from "./QuadChat.module.css";
 import { useChatTheme } from "./room/useChatTheme";
 import publicStyles from "./PublicChat.module.css";
 import styles from "./SixChat.module.css";
+
+const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews), { ssr: false });
 
 type SixStack = CardStack<CardSlot>;
 const noStacks = (): SixStack[] => Array.from({ length: SIX_SLOTS }, () => emptyStack<CardSlot>());
@@ -654,6 +657,12 @@ function SixContents(props: PublicChatProps) {
     >
       <ChatProfileSettings accountId={props.accountId} member={member ?? null} showYourAi={props.showYourAi} />
       <ChatAppControls version={props.appVersion ?? "development"} />
+      {/* Big news: one card under the toolbar, until it is opened or closed. */}
+      {member && ready && (
+        <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
+          <BigNews />
+        </PanelErrorBoundary>
+      )}
       {/* #669: the count in the browser tab's title and the red dot on its icon. */}
       {member && <ChatTabCount memberName={member.display_name} />}
       {/* #668: the red Go Live alert, for a webinar in a room that is on no card (computer only). */}
@@ -666,7 +675,7 @@ function SixContents(props: PublicChatProps) {
           allowedRooms={allowedRooms}
         />
       )}
-      <header className={quad.toolbar}>
+      <header data-news-header className={quad.toolbar}>
         <a
           href="/chat"
           onClick={(e) => {

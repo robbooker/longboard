@@ -197,6 +197,7 @@ for(const role of ['anon','authenticated']){
 const aiSettings="public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb)";
 assert.ok(await r("to_regprocedure($1)::text",[aiSettings]));
 assert.equal(await r("has_function_privilege('authenticated',$1,'execute')",[aiSettings]),false);
+await db.exec(await readFile(`${root}/supabase/rollbacks/20270216120000_chat_big_news.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20270214120000_chat_ai_replies.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20270213120000_chat_ai_private.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20270212120000_chat_personal_ai.down.sql`,'utf8'));

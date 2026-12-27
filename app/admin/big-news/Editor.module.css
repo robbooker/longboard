@@ -1,0 +1,85 @@
+.page {
+  max-width: 1100px;
+  margin: auto;
+  padding: 32px 24px;
+  min-height: 100vh;
+  color: var(--chat-text);
+  background: var(--chat-bg);
+  font-size: calc(14px * var(--chat-text-scale, 1));
+}
+.page h1,
+.page a {
+  color: var(--chat-palm);
+}
+.page h1 {
+  font-size: calc(22px * var(--chat-text-scale, 1));
+  margin: 12px 0 24px;
+}
+.page h2,
+.page legend {
+  font-size: calc(16px * var(--chat-text-scale, 1));
+  margin: 20px 0 12px;
+}
+.page fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  border: 0;
+  min-width: 0;
+  padding: 0;
+}
+.page label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--chat-muted);
+}
+.page input,
+.page select,
+.actions button,
+.page article button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--chat-line);
+  border-radius: 6px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font: inherit;
+  padding: 8px 12px;
+  color-scheme: dark;
+}
+.page a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.page button {
+  cursor: pointer;
+}
+.page button[value="show"] {
+  color: var(--chat-on-fill);
+  background: var(--chat-palm-fill);
+  font-weight: 600;
+}
+.page :focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 3px;
+}
+.actions,
+.page article {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 16px 0;
+}
+.page article {
+  border-top: 1px solid var(--chat-line);
+}
+.page article div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.page article div div {
+  color: var(--chat-muted);
+}

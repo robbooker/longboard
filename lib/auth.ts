@@ -47,7 +47,7 @@ export async function requireUser(req: NextRequest): Promise<AuthResult> {
 }
 
 /** Gate for admin-only routes. */
-export async function requireAdmin(req: NextRequest): Promise<AuthResult> {
+export async function requireAdmin(req?: NextRequest): Promise<AuthResult> {
   const result = await getCurrentUser(req);
   if (!result.ok) return result;
   if (result.user.role !== "admin") {
