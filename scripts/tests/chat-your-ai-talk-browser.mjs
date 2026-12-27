@@ -735,6 +735,35 @@ try {
     await clickButton(p, 'Clear');
     await p.waitForSelector('[data-chat-suggestions]');
 
+    // Back on a phone's list, an answer that arrives stays unread until the conversation is opened again
+    await p.setViewport(phone);
+    await p.type('[data-your-ai-chat] textarea', 'Anything on TSLA?');
+    await clickButton(p, 'Send');
+    await p.waitForFunction(() => document.querySelector('[data-your-ai-chat] textarea')?.value === '');
+    await p.click('button[aria-label="Back to all chats"]');
+    // The list slides over the conversation, which stays underneath: look at what is on top.
+    const onTop = (selector) =>
+      p.waitForFunction((s) => document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2)?.closest(s), {}, selector);
+    await onTop('#chat-room-navigation');
+    seqCounter += 1;
+    chatMessages.push({
+      id: `00000000-0000-4000-8000-${String(seqCounter).padStart(12, '0')}`,
+      seq: seqCounter,
+      author: 'ai',
+      text: 'TSLA came up twice in Social.',
+      replyTo: null,
+      createdAt: new Date().toISOString(),
+    });
+    chatWaiting = false;
+    settingsState = { ...settingsState, unread: 1 };
+    await pause(6000);
+    assert.ok(!readCalls.includes(seqCounter), 'an answer nobody saw is not marked read');
+    await p.$eval('[data-your-ai-dm]', (el) => el.click());
+    await onTop('[data-your-ai-chat]');
+    await p.waitForFunction(() => [...document.querySelectorAll('[data-chat-msg="ai"]')].some((el) => el.textContent.includes('TSLA came up twice')));
+    for (let i = 0; i < 50 && !readCalls.includes(seqCounter); i += 1) await pause(100);
+    assert.ok(readCalls.includes(seqCounter), 'read once it is on screen');
+
     console.log('PASS chat-your-ai-talk:on');
   }
 

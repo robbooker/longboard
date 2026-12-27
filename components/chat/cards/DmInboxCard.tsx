@@ -4,11 +4,11 @@
 // card, and the back button returns to the list. The open conversation is the same PublicChat DM
 // pane a single-conversation card uses, so reading, replying and every access check (a blocked,
 // declined or removed conversation) work exactly as they do there.
-import { useState } from "react";
 import dynamic from "next/dynamic";
 import type { DirectConversation } from "@/lib/chatDirectMessages";
 import type { ChatRoom } from "@/lib/publicChat";
 import { OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
+import { YOUR_AI_PAGE } from "@/lib/bringAi/yourAiState";
 import PublicChat, { type PublicChatProps } from "../PublicChat";
 import PanelErrorBoundary from "../PanelErrorBoundary";
 import DirectConversationList from "../DirectConversationList";
@@ -20,7 +20,7 @@ const DirectAiChat = dynamic(() => import("../DirectAiChat"), { ssr: false });
 export type DmInboxCardProps = {
   /** The conversations this card can open, as the view last read them. */
   conversations: DirectConversation[];
-  /** The conversation open in this card (null: the list). */
+  /** The conversation open in this card: its id, or YOUR_AI_PAGE for the member's own AI (null: the list). */
   openId: string | null;
   onOpen: (id: string) => void;
   onBack: () => void;
@@ -35,22 +35,20 @@ export type DmInboxCardProps = {
 
 export default function DmInboxCard({ conversations, openId, onOpen, onBack, visible, active, chat, allowedRooms, onSkipLatest, onPrivateMessage }: DmInboxCardProps) {
   const conversation = openId ? conversations.find((c) => c.id === openId) : undefined;
-  // The member's own AI opens in this card too, until they go back or open a conversation.
-  const [aiOpen, setAiOpen] = useState(false);
   const aiName = useDirectAi(chat.showYourAi ? chat.accountId : null)?.name ?? "Your AI";
   const member = chat.bootstrap?.member;
-  if (!conversation && aiOpen && chat.accountId && member)
+  if (openId === YOUR_AI_PAGE && chat.showYourAi && chat.accountId && member)
     return (
       <div className={styles.card} data-dm-card="your-ai">
         <div className={styles.bar}>
-          <button type="button" className={styles.back} data-dm-card-back aria-label="Back to all conversations" onClick={() => setAiOpen(false)}>
+          <button type="button" className={styles.back} data-dm-card-back aria-label="Back to all conversations" onClick={onBack}>
             ← All conversations
           </button>
           <strong className={styles.name}>{aiName}</strong>
         </div>
         <div className={styles.conversation}>
           <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Your AI card">
-            <DirectAiChat accountId={chat.accountId} member={member} />
+            <DirectAiChat accountId={chat.accountId} member={member} visible={visible} />
           </PanelErrorBoundary>
         </div>
       </div>
@@ -58,12 +56,9 @@ export default function DmInboxCard({ conversations, openId, onOpen, onBack, vis
   if (!conversation)
     return (
       <div className={styles.list} data-dm-card="list" aria-label="Your direct messages">
-        {chat.showYourAi && <DirectAiRow accountId={chat.accountId} onOpen={member ? () => setAiOpen(true) : undefined} />}
+        {chat.showYourAi && <DirectAiRow accountId={chat.accountId} onOpen={member ? () => onOpen(YOUR_AI_PAGE) : undefined} />}
         {conversations.length ? (
-          <DirectConversationList conversations={conversations} onOpen={(c) => {
-            setAiOpen(false);
-            onOpen(c.id);
-          }} />
+          <DirectConversationList conversations={conversations} onOpen={(c) => onOpen(c.id)} />
         ) : (
           <p className={styles.hint}>No conversations yet. Start a new DM in Single chat and it will appear here.</p>
         )}

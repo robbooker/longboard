@@ -48,6 +48,8 @@ type Props = {
   accountId: string;
   /** The signed-in member, for the name and picture on their own messages. */
   member: { id: string; display_name: string };
+  /** False while something covers it (a phone's list, another card): nothing is asked for or marked read. */
+  visible?: boolean;
 };
 
 function readStoredDraft(accountId: string): StoredDraft | null {
@@ -68,7 +70,7 @@ function writeStoredDraft(accountId: string, value: string) {
   }
 }
 
-export default function DirectAiChat({ accountId, member }: Props) {
+export default function DirectAiChat({ accountId, member, visible = true }: Props) {
   const timeZone = useChatTimeZone();
   const selfName = useChatSelfName(member.id) ?? member.display_name;
   const waitingAnswers = useDirectAi(accountId)?.unread ?? 0;
@@ -98,6 +100,8 @@ export default function DirectAiChat({ accountId, member }: Props) {
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
 
   const mountedRef = useRef(true);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const draftBusyRef = useRef(new Set<string>());
   const pollInFlightRef = useRef(false);
   const pollControllerRef = useRef<AbortController | null>(null);
@@ -121,7 +125,6 @@ export default function DirectAiChat({ accountId, member }: Props) {
   const retryCoolTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLFormElement>(null);
-  const listEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const confirmCancelRef = useRef<HTMLButtonElement>(null);
@@ -154,11 +157,7 @@ export default function DirectAiChat({ accountId, member }: Props) {
     requestAnimationFrame(() => {
       if (!mountedRef.current) return;
       const box = scrollContainerRef.current;
-      if (box) {
-        box.scrollTop = box.scrollHeight;
-      } else {
-        listEndRef.current?.scrollIntoView({ block: "end" });
-      }
+      if (box) box.scrollTop = box.scrollHeight;
     });
   }, []);
 
@@ -178,6 +177,8 @@ export default function DirectAiChat({ accountId, member }: Props) {
 
   const markReadIfNeeded = useCallback(
     (list: YourAiChatMessage[], unread: number) => {
+      // Answers that came while the conversation was covered stay unread until it is seen.
+      if (!visibleRef.current) return;
       const maxSeq = list.reduce((max, m) => (m.seq > max ? m.seq : max), 0);
       if (maxSeq <= 0) {
         setDirectAiUnread(accountId, 0);
@@ -378,7 +379,7 @@ export default function DirectAiChat({ accountId, member }: Props) {
 
   const runPollOnce = useCallback(
     async (refreshOpenDrafts = false, retriedStale = false) => {
-      if (!mountedRef.current || pollInFlightRef.current || document.visibilityState !== "visible") return;
+      if (!mountedRef.current || pollInFlightRef.current || !visibleRef.current || document.visibilityState !== "visible") return;
       pollInFlightRef.current = true;
       const action = actionRef.current;
       const reqController = new AbortController();
@@ -441,13 +442,21 @@ export default function DirectAiChat({ accountId, member }: Props) {
     // Always a new timer: one set after a timeout waits 30 s, too long once a new message is sent.
     clearTimeout(pollTimerRef.current);
     pollTimerRef.current = undefined;
-    if (shouldPoll) scheduleNextPoll(runPollOnce);
-  }, [loaded, fatal, shouldPoll, timedOut, runPollOnce, scheduleNextPoll]);
+    if (shouldPoll && visible) scheduleNextPoll(runPollOnce);
+  }, [loaded, fatal, shouldPoll, visible, timedOut, runPollOnce, scheduleNextPoll]);
 
   // The list's own check found an answer while this conversation is on screen: show it.
   useEffect(() => {
-    if (loaded && !fatal && waitingAnswers > 0) void runPollOnce();
-  }, [loaded, fatal, waitingAnswers, runPollOnce]);
+    if (loaded && !fatal && visible && waitingAnswers > 0) void runPollOnce();
+  }, [loaded, fatal, visible, waitingAnswers, runPollOnce]);
+
+  // Back on screen (a phone's list, or another card, was over it): catch up at once.
+  const wasVisibleRef = useRef(visible);
+  useEffect(() => {
+    const returned = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (returned && loaded && !fatal) void runPollOnce(true, false);
+  }, [visible, loaded, fatal, runPollOnce]);
 
   // Visibility refresh + unmount cleanup only (never aborts pages on shouldPoll/timedOut state flips).
   useEffect(() => {
@@ -1155,7 +1164,6 @@ export default function DirectAiChat({ accountId, member }: Props) {
             </div>
           )}
 
-          <div ref={listEndRef} />
         </div>
 
         {/* Composer or read-only bar */}

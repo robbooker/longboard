@@ -3045,6 +3045,10 @@ function PublicChatContent({
   };
 
   const yourAiShown = pageShown && chatPage?.id === YOUR_AI_PAGE;
+  // Opened from the conversation list, it takes the place of an open search.
+  useEffect(() => {
+    if (yourAiShown) setSearchOpen(false);
+  }, [yourAiShown]);
   const yourAiName = useDirectAi(yourAiShown ? accountId : null)?.name ?? "Your AI";
   const pageTitle = yourAiShown ? yourAiName : pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
@@ -3473,7 +3477,7 @@ function PublicChatContent({
               ) : chatPage!.id === CROSSWORD_PAGE ? (
                 <PanelErrorBoundary key="crossword" name="Crossword page"><CrosswordApp /></PanelErrorBoundary>
               ) : chatPage!.id === YOUR_AI_PAGE ? (
-                accountId && member && <PanelErrorBoundary key="your-ai" name="Your AI chat"><DirectAiChat key={accountId} accountId={accountId} member={member} /></PanelErrorBoundary>
+                accountId && member && <PanelErrorBoundary key="your-ai" name="Your AI chat"><DirectAiChat key={accountId} accountId={accountId} member={member} visible={!(phone && mobileNavOpen)} /></PanelErrorBoundary>
               ) : isClubAppId(chatPage!.id) ? (
                 <PanelErrorBoundary key={chatPage!.id} name="Club app page" detail={chatPage!.id}><ClubAppPage key={chatPage!.id} app={chatPage!.id} /></PanelErrorBoundary>
               ) : (
@@ -4096,6 +4100,8 @@ export default function PublicChat(props: PublicChatProps) {
   roomSelectionNow.current = roomSelection;
   const chatPageNow = useRef(chatPage);
   chatPageNow.current = chatPage;
+  const roomNow = useRef(room);
+  roomNow.current = room;
   const chatPagesNow = useRef(chatPages);
   chatPagesNow.current = chatPages;
   const canManagePagesNow = useRef(canManagePages);
@@ -4431,7 +4437,16 @@ export default function PublicChat(props: PublicChatProps) {
   );
   const onDmViewChange = useCallback((name: string | null) => {
     setDmView(name);
-    if (name) setMobileNavOpen(false);
+    if (!name) return;
+    setMobileNavOpen(false);
+    // A conversation opened over the chat with the member's own AI takes its place in the address too.
+    if (chatPageNow.current?.id !== YOUR_AI_PAGE || chatPageNow.current.at !== roomSelectionNow.current) return;
+    setChatPage(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("page") !== YOUR_AI_PAGE) return;
+    url.searchParams.delete("page");
+    url.searchParams.set("room", roomNow.current);
+    window.history.replaceState(window.history.state, "", url);
   }, []);
   const onTargetClosed = useCallback(() => setDmTarget(null), []);
   const onDmInboxError = useCallback(() => {

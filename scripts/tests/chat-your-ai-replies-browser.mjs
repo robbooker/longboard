@@ -1093,7 +1093,9 @@ try {
     assert.equal(dmRow.line, 'none', 'a row, not a link');
     assert.ok(dmRow.first, 'above the other conversations');
     if (shots) {
-      await p.$eval('[data-your-ai-dm]', (el) => el.scrollIntoView({ block: 'center' }));
+      await p.$eval('#chat-room-navigation', (el) => {
+        el.scrollTop = el.scrollHeight;
+      });
       await pause(150);
       await p.screenshot({ path: `${shots}/9-dm-row-desktop.png` });
     }
@@ -1121,10 +1123,10 @@ try {
     // An ordinary conversation takes its place, and back again
     await p.click('[data-dm-list] section button');
     await p.waitForFunction(() => !document.querySelector('[data-your-ai-chat]') && !document.querySelector('[data-your-ai-dm][aria-current]'));
-    await p.waitForSelector('#dm-body', { visible: true });
+    await p.waitForFunction(() => !/[?&]page=/.test(location.search) && document.querySelector('[data-dm-list] section button[aria-current="page"]'));
     await p.click('[data-your-ai-dm]');
     await p.waitForSelector('[data-your-ai-chat="ready"]', { visible: true });
-    assert.equal(await p.$('#dm-body'), null, 'one conversation at a time');
+    assert.equal(await p.$('[data-dm-list] section button[aria-current="page"]'), null, 'one conversation at a time');
     await p.goBack();
     await p.waitForFunction(() => !document.querySelector('[data-your-ai-chat]'));
     await p.waitForSelector('[data-your-ai-dm]');
