@@ -61,7 +61,7 @@ const shots = process.env.CHAT_SHOT_DIR;
 if (shots) await mkdir(shots, { recursive: true });
 const realStream = process.env.TV_TEST_REAL_STREAM === '1';
 const step = (name) => console.log(`STEP ${name}`);
-const SLUGS = ['isaac-le-maire', 'jacob-little', 'jesse-livermore', 'enron'];
+const SLUGS = ['isaac-le-maire', 'jacob-little', 'jesse-livermore', 'enron', 'herbalife'];
 const SERIES_TITLE = 'A Brief History of Financial Tomfoolery';
 
 const control = async (path, body = {}) => {
@@ -259,7 +259,7 @@ assert.equal(await page.$eval('h1', (h) => h.textContent), SERIES_TITLE, 'hero: 
 const heroText = await page.$eval('section[aria-label="Featured series"]', (s) => s.innerText);
 for (const text of ['A series by Rob Booker', 'The stock market has always been like this.', 'Season 1: Short Selling', `${SLUGS.length} episodes`, 'Start with Episode 1 · The Man Who Sold Something He Didn’t Have'])
   assert(heroText.includes(text), `hero: ${text}`);
-for (const later of ['The Man Who Was Asked to Stop', 'The Company Has No Clothes'])
+for (const later of ['The Man Who Was Asked to Stop', 'The Company Has No Clothes', 'The Death Blow'])
   assert(!heroText.includes(later), `hero: a later episode (${later}) is not featured`);
 // The hero still is Episode 1's 30 s frame.
 assert.match(await page.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&width=1280$/, 'hero: the trailer still');
@@ -300,7 +300,7 @@ assert((await page.cookies(`${base}/api/tv/stats`)).some((c) => c.name === 'rbtv
 assert.equal((await sql('select count(*)::int as n from tv_viewers'))[0].n, 2, 'one new viewer row (plus the seed)');
 assert.equal(await page.$eval('[data-tv-views="jacob-little"]', (p) => p.textContent), '2 views');
 assert.equal(await page.$eval('[data-tv-views="jesse-livermore"]', (p) => p.textContent), '0 views');
-assert.equal(await page.$$eval('[data-tv-chapter]', (b) => b.length), 5 + 7 + 8 + 9, 'a chapter card for every chapter');
+assert.equal(await page.$$eval('[data-tv-chapter]', (b) => b.length), 5 + 7 + 8 + 9 + 9, 'a chapter card for every chapter');
 assert.equal(await page.$$eval('section[aria-label="Continue watching"]', (s) => s.length), 0, 'nothing to continue yet');
 assert.equal(await page.$eval('footer', (f) => f.textContent.includes('For education only, not investment advice.')), true);
 assert.equal(await page.evaluate(() => /More rows we could add|Member/.test(document.body.innerText)), false, 'mock-up extras are gone');
@@ -532,16 +532,16 @@ step('up next: the card in the end credits');
   step('up next: none after the last episode');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
-  await page.click('section[aria-label="Episodes"] a[data-episode="enron"]');
-  await detailsOpen(page, 'enron');
+  await page.click('section[aria-label="Episodes"] a[data-episode="herbalife"]');
+  await detailsOpen(page, 'herbalife');
   await page.click('[data-tv-play]');
   await waitPlaying(page);
-  await fakeClock(page, 375);
+  await fakeClock(page, 453);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(await upNextCards(page), [], 'last episode: no card');
-  await fakeClock(page, 380, true);
+  await fakeClock(page, 458, true);
   await new Promise((r) => setTimeout(r, 800));
-  assert.equal(new URL(page.url()).pathname, '/tv/e/enron', 'last episode: the end stays put');
+  assert.equal(new URL(page.url()).pathname, '/tv/e/herbalife', 'last episode: the end stays put');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
   await page.evaluate(() => localStorage.clear());
@@ -563,7 +563,7 @@ assert.deepEqual((await api('/api/tv/view', { slug: 'jesse-livermore' })).json, 
 assert.deepEqual((await api('/api/tv/view', { slug: 'jesse-livermore' })).json, { counted: false, views: 1 }, 'second view in 6 hours does not');
 const stats = (await api('/api/tv/stats')).json;
 assert.deepEqual(stats, {
-  episodes: { 'isaac-le-maire': { views: 1234, likes: 0 }, 'jacob-little': { views: 2, likes: 1 }, 'jesse-livermore': { views: 1, likes: 0 }, enron: { views: 0, likes: 0 } },
+  episodes: { 'isaac-le-maire': { views: 1234, likes: 0 }, 'jacob-little': { views: 2, likes: 1 }, 'jesse-livermore': { views: 1, likes: 0 }, enron: { views: 0, likes: 0 }, herbalife: { views: 0, likes: 0 } },
   mine: { 'jacob-little': 1 },
 }, 'stats: views, likes, my reaction; no dislike totals');
 const cross = await fetch(`${base}/api/tv/view`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{"slug":"jacob-little"}' });

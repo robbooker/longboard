@@ -70,7 +70,7 @@ export const TV_SEASON: TvSeason = {
   number: 1,
   title: "Short Selling",
   description:
-    "What happens when you sell something you don’t own? In Season One, Rob follows short sellers from the Amsterdam spice trade to the collapse of Enron. Each one has a plan. Unfortunately, so does the person on the other side of the trade.",
+    "What happens when you sell something you don’t own? In Season One, Rob follows short sellers from the Amsterdam spice trade to the fight over Herbalife. Each one has a plan. Unfortunately, so does the person on the other side of the trade.",
 };
 
 export const TV_EPISODES: readonly TvEpisode[] = [
@@ -211,6 +211,42 @@ export const TV_EPISODES: readonly TvEpisode[] = [
       { start: 256, title: "Right, and still losing" },
       { start: 279, title: "The correction" },
       { start: 320, title: "Charles Prestwood" },
+    ],
+  },
+  {
+    id: "S01E05",
+    number: 5,
+    title: "The Death Blow",
+    slug: "herbalife",
+    subject: "Bill Ackman and Herbalife",
+    setting: "New York, 2012–2018",
+    runtime: "7:38",
+    durationSeconds: 458,
+    duration: "PT7M38S",
+    shortDescription:
+      "Bill Ackman gave a speech he said would be Herbalife’s death blow. By the end of the day, the stock was up about 25 percent.",
+    description:
+      "Hedge fund manager Bill Ackman bet about a billion dollars that Herbalife was going to zero. Then Carl Icahn called in. Rob follows twelve cans of powder to somebody’s sister, works out what a 25 percent rally does to a short seller, and reads what the Federal Trade Commission had to say about how much people really made. At the start, he wants to know who was having lunch. By the end, he has a better question.",
+    metaTitle: "Bill Ackman, Herbalife and the Billion-Dollar Short | Rob Booker",
+    metaDescription:
+      "Bill Ackman bet about a billion dollars against Herbalife. Rob Booker explains the short, the phone call from Carl Icahn and what the FTC found.",
+    tags: ["Bill Ackman", "Herbalife", "Carl Icahn", "Pershing Square", "Short selling", "Federal Trade Commission"],
+    streamUid: "b355ac6221db5b64ddefbcae1916578b",
+    // The milkshake on the diner table: "Who, ultimately, was having lunch?"
+    posterTime: 91,
+    heroTime: 91,
+    // The credits (6:45) are followed by one more scene with Carl Icahn; its last line ends at 7:31.
+    creditsAtSeconds: 451,
+    chapters: [
+      { start: 0, title: "The speech" },
+      { start: 49, title: "Liquid lunch" },
+      { start: 93, title: "Twelve cans of powder" },
+      { start: 133, title: "A billion dollars against Herbalife" },
+      { start: 194, title: "Carl Icahn calls in" },
+      { start: 236, title: "When a short goes up" },
+      { start: 294, title: "What the FTC found" },
+      { start: 348, title: "Who paid for lunch" },
+      { start: 425, title: "One more thing about Carl" },
     ],
   },
 ];
