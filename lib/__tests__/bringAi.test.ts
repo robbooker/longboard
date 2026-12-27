@@ -805,6 +805,7 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
       const html = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q))).text();
       expect(html).toContain("An app calling itself <bdi>Cursor</bdi> wants to connect as Robin.");
       expect(html.includes("This is the address Grok Bot uses.")).toBe(uri === callback);
+      expect(html.includes("Choose Allow only if you just started this in your own Grok Bot.")).toBe(uri === callback);
       expect(html.includes("This app registered itself.")).toBe(uri !== callback);
       expect(html).toContain("Only allow an app you trust and an account you control.");
     }

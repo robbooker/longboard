@@ -174,7 +174,7 @@ export const authorize = route(async (req) => {
   const originLine =
     app.kind === "dcr"
       ? q.redirect_uri === GROK_BOT_CALLBACK
-        ? '<p>This is the address Grok Bot uses. It may call itself Cursor.</p>'
+        ? '<p>This is the address Grok Bot uses. It may call itself Cursor.</p><p class="warn">Choose Allow only if you just started this in your own Grok Bot.</p>'
         : '<p class="warn">This app registered itself. Check its address carefully.</p>'
       : `<p class="muted">App from <bdi>${escape(clientHost)}</bdi></p>`;
   const rawConnectedApp =

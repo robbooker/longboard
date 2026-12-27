@@ -105,7 +105,8 @@ export const GROK_BOT_CALLBACK = "https://www.cursor.com/agents/mcp/oauth/callba
 
 /**
  * Formats connectedApp for members:
- * - "Cursor" -> "Grok Bot (Cursor)", the name members know with the name it gave itself
+ * - "Cursor", alone or with the addresses Grok Bot registers -> "Grok Bot (Cursor)". A Cursor from any other
+ *   address keeps that address next to its name.
  * - "ai_... (<host>)" with no nested parens -> "an app at <host>"
  * - bare "ai_..." -> null
  * - full https:// URL -> host only
@@ -132,7 +133,7 @@ export function formatConnectedApp(raw: string | null | undefined): string | nul
     }
   }
   const cleaned = cleanAppName(trimmed);
-  return cleaned === "Cursor" ? "Grok Bot (Cursor)" : cleaned || null;
+  return /^Cursor(?: \((?:localhost:\d+, )?www\.cursor\.com\))?$/.test(cleaned) ? "Grok Bot (Cursor)" : cleaned || null;
 }
 
 const hasSettings = (status: YourAiStatus) =>

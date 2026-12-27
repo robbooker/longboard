@@ -11,7 +11,7 @@ export function GrokBotConnectSteps() {
   return (
     <div className={`${styles.card} ${styles.cardRaised}`} data-grok-bot-connect="">
       <h3>With Grok Bot</h3>
-      <p className={styles.muted}>Do this part on a computer. After that it works on your phone too.</p>
+      <p className={styles.muted}>Do this part on a computer.</p>
       <ol className={styles.steps}>
         <li>
           Open Grok Bot and choose <strong>Connect apps</strong> on the left.
