@@ -14,6 +14,23 @@ let summariesMissingUntil = 0;
 const missingFunction = (error: { code?: string; message?: string }) =>
   error.code === "PGRST202" || error.code === "42883" || /chat_thread_summaries/.test(error.message ?? "");
 
+// A member's personal AI gets an "AI" mark in the thread link; developer agents don't. An agent never
+// changes its kind, so each one is looked up once.
+const personalAgents = new Map<string, boolean>();
+
+async function personalAmong(db: NonNullable<ReturnType<typeof createChatAdminClient>>, rows: { repliers?: unknown }[]) {
+  const agents = new Set<string>();
+  for (const { repliers } of rows)
+    for (const item of Array.isArray(repliers) ? repliers : [])
+      if (typeof item?.agent === "string" && CHAT_UUID.test(item.agent)) agents.add(item.agent);
+  const unknown = [...agents].filter((id) => !personalAgents.has(id));
+  if (unknown.length) {
+    const { data } = await db.from("chat_agents").select("id,kind").in("id", unknown);
+    for (const { id, kind } of data ?? []) personalAgents.set(id, kind === "personal");
+  }
+  return new Set([...agents].filter((id) => personalAgents.get(id)));
+}
+
 export async function readCounts(req: NextRequest, auth: ChatAuthResult) {
   const json = (body: unknown, status = 200) =>
     NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -39,8 +56,9 @@ export async function readCounts(req: NextRequest, auth: ChatAuthResult) {
   }
   const rows = result.data ?? [];
   const threads: ReplyThreads = {};
+  const personal = await personalAmong(db, rows);
   for (const row of rows) {
-    const summary = replyThreadSummary(row.last_reply_at, row.repliers);
+    const summary = replyThreadSummary(row.last_reply_at, row.repliers, personal);
     if (Number(row.reply_count) > 0 && summary) threads[row.message_id] = summary;
   }
   return json({

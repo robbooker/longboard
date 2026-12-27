@@ -555,14 +555,15 @@ describe("Part C: replies under your posts helpers and developer-agent invarianc
 
     const summary = replyThreadSummary("2026-12-27T15:00:00Z", [
       { name: "Robin", agent: agentId },
-    ]);
-    expect(summary?.people[0]).toEqual({ key: `agent:${agentId}`, name: "Robin", agent: agentId });
+      { name: "Scout", agent: msgId },
+    ], new Set([agentId]));
+    expect(summary?.people[0]).toEqual({ key: `agent:${agentId}`, name: "Robin", agent: agentId, kind: "personal" });
 
     const parsed = parseReplyThreads([rootId], {
       counts: { [rootId]: 1 },
       threads: { [rootId]: summary },
     });
-    expect(parsed.threads[rootId]?.people[0]?.agent).toBe(agentId);
+    expect(parsed.threads[rootId]?.people.map((person) => person.kind)).toEqual(["personal", undefined]);
   });
 });
 

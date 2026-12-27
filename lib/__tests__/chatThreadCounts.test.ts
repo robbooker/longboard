@@ -1,9 +1,9 @@
 import {beforeEach,it,expect,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 import {mergeRoomMessage,type PublicChatMessage} from '@/lib/publicChat';
-const m=vi.hoisted(()=>({auth:vi.fn(),rpc:vi.fn()}));
+const m=vi.hoisted(()=>({auth:vi.fn(),rpc:vi.fn(),kinds:vi.fn()}));
 vi.mock('@/lib/chatAuth',()=>({requireChatUser:m.auth}));
-vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:()=>({rpc:m.rpc})}));
+vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:()=>({rpc:m.rpc,from:(table:string)=>({select:()=>({in:(_:string,ids:string[])=>m.kinds(table,ids)})})})}));
 import {GET} from '@/app/api/chat/thread-counts/route';
 const id='10000000-0000-4000-8000-000000000001';
 const req=(room='main',ids=id)=>new NextRequest(`https://example.test/api/chat/thread-counts?room=${room}&ids=${ids}`);
@@ -16,6 +16,18 @@ it('adds the newest reply time and up to three distinct repliers, newest first',
  const member='20000000-0000-4000-8000-000000000001';
  m.rpc.mockResolvedValue({data:[{message_id:id,reply_count:5,last_reply_at:'2026-10-15T12:00:00Z',repliers:[{member,guest:'g1',bot:null,name:'Ann Lee'},{member:null,guest:null,bot:'buddy',name:'Buddy'},{member,guest:'g1',bot:null,name:'Ann Lee'},{member:null,guest:'g2',bot:null,name:'Guest'},{member:null,guest:'g3',bot:null,name:'Fourth'}]}],error:null});
  expect(await (await GET(req())).json()).toEqual({counts:{[id]:5},threads:{[id]:{last:'2026-10-15T12:00:00Z',people:[{key:member,name:'Ann Lee',member},{key:'bot:buddy',name:'Buddy',bot:true},{key:'g2',name:'Guest'}]}}});
+});
+it('marks a personal AI, leaves developer agents alone and looks each one up once',async()=>{
+ const ai='30000000-0000-4000-8000-000000000001',dev='30000000-0000-4000-8000-000000000002';
+ m.rpc.mockResolvedValue({data:[{message_id:id,reply_count:2,last_reply_at:'2026-10-15T12:00:00Z',repliers:[{agent:ai,name:'Robin'},{agent:dev,name:'Scout'}]}],error:null});
+ const people=async()=>(await (await GET(req())).json()).threads[id].people;
+ const plain=[{key:'agent:'+ai,name:'Robin',agent:ai},{key:'agent:'+dev,name:'Scout',agent:dev}];
+ m.kinds.mockResolvedValueOnce({data:null,error:{message:'busy'}});
+ expect(await people()).toEqual(plain);
+ m.kinds.mockResolvedValue({data:[{id:ai,kind:'personal'},{id:dev,kind:'developer'}],error:null});
+ expect(await people()).toEqual([{...plain[0],kind:'personal'},plain[1]]);
+ expect(await people()).toHaveLength(2);
+ expect(m.kinds.mock.calls).toEqual([['chat_agents',[ai,dev]],['chat_agents',[ai,dev]]]);
 });
 it('falls back to counts only while the summaries function is missing, and looks again later',async()=>{
  vi.useFakeTimers();

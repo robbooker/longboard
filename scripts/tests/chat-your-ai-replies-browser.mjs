@@ -427,8 +427,8 @@ try {
                   replyCounts: { ...(item.data?.replyCounts || {}), [rootPostId]: 1, [bobRootId]: 1 },
                   replyThreads: {
                     ...(item.data?.replyThreads || {}),
-                    [rootPostId]: { last: roomNow, people: [{ key: `agent:${robinAgentId}`, name: 'Robin', agent: robinAgentId }] },
-                    [bobRootId]: { last: roomNow, people: [{ key: `agent:${scoutAgentId}`, name: 'Scout', agent: scoutAgentId }] },
+                    [rootPostId]: { last: roomNow, people: [{ key: `agent:${robinAgentId}`, name: 'Robin', agent: robinAgentId, kind: 'personal' }] },
+                    [bobRootId]: { last: roomNow, people: [{ key: `agent:${scoutAgentId}`, name: 'Scout', agent: scoutAgentId, kind: 'personal' }] },
                   },
                 },
               };
@@ -444,11 +444,11 @@ try {
                     ...(item.data?.threads || {}),
                     [rootPostId]: {
                       last: roomNow,
-                      people: [{ key: `agent:${robinAgentId}`, name: 'Robin', agent: robinAgentId }],
+                      people: [{ key: `agent:${robinAgentId}`, name: 'Robin', agent: robinAgentId, kind: 'personal' }],
                     },
                     [bobRootId]: {
                       last: roomNow,
-                      people: [{ key: `agent:${scoutAgentId}`, name: 'Scout', agent: scoutAgentId }],
+                      people: [{ key: `agent:${scoutAgentId}`, name: 'Scout', agent: scoutAgentId, kind: 'personal' }],
                     },
                   },
                 },
@@ -545,8 +545,8 @@ try {
             hasMore: false,
             replyCounts: { [rootPostId]: 1, [bobRootId]: 1 },
             replyThreads: {
-              [rootPostId]: { last: roomNow, people: [{ key: `agent:${robinAgentId}`, name: 'Robin', agent: robinAgentId }] },
-              [bobRootId]: { last: roomNow, people: [{ key: `agent:${scoutAgentId}`, name: 'Scout', agent: scoutAgentId }] },
+              [rootPostId]: { last: roomNow, people: [{ key: `agent:${robinAgentId}`, name: 'Robin', agent: robinAgentId, kind: 'personal' }] },
+              [bobRootId]: { last: roomNow, people: [{ key: `agent:${scoutAgentId}`, name: 'Scout', agent: scoutAgentId, kind: 'personal' }] },
             },
           }),
         });
