@@ -1,4 +1,5 @@
 begin;
+set local lock_timeout = '5s';
 do $$
 declare actual text := md5(pg_get_functiondef('public.chat_merge_account_columns()'::regprocedure));
 begin

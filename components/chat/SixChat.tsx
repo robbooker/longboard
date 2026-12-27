@@ -72,7 +72,8 @@ import { useChatTheme } from "./room/useChatTheme";
 import publicStyles from "./PublicChat.module.css";
 import styles from "./SixChat.module.css";
 
-const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews), { ssr: false });
+// No card, and no error, when its code cannot be downloaded.
+const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews, () => () => null), { ssr: false });
 
 type SixStack = CardStack<CardSlot>;
 const noStacks = (): SixStack[] => Array.from({ length: SIX_SLOTS }, () => emptyStack<CardSlot>());
@@ -660,7 +661,7 @@ function SixContents(props: PublicChatProps) {
       {/* Big news: one card under the toolbar, until it is opened or closed. */}
       {member && ready && (
         <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
-          <BigNews />
+          <BigNews mayLeave={guard} />
         </PanelErrorBoundary>
       )}
       {/* #669: the count in the browser tab's title and the red dot on its icon. */}

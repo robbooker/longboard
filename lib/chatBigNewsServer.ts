@@ -8,7 +8,8 @@ const server = globalThis as typeof globalThis & { chatBigNews?: Cache };
 export function forgetNews() {
   delete server.chatBigNews;
 }
-async function readShowing(db: Db) {
+/** Straight from the database: an answer must never be dropped because this server still remembers the last item. */
+export async function readShowing(db: Db) {
   const { data, error } = await db
     .from("chat_big_news")
     .select("id,title,line,button,href,media,audience,last_day,shown_at")

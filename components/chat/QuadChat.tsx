@@ -37,7 +37,8 @@ import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms"
 import publicStyles from "./PublicChat.module.css";
 import styles from "./QuadChat.module.css";
 
-const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews), { ssr: false });
+// No card, and no error, when its code cannot be downloaded.
+const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews, () => () => null), { ssr: false });
 const sameKey = (key: string) => key;
 // #492: Dual view is this page with two panes side by side.
 function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) {
@@ -306,7 +307,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
       {/* Big news: one card under the toolbar, until it is opened or closed. */}
       {member && ready && (
         <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
-          <BigNews />
+          <BigNews mayLeave={guard} />
         </PanelErrorBoundary>
       )}
       {/* #669: the count in the browser tab's title and the red dot on its icon. */}

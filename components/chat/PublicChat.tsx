@@ -185,7 +185,8 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
   ),
 });
 const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
-const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews), { ssr: false });
+// No card, and no error, when its code cannot be downloaded.
+const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews, () => () => null), { ssr: false });
 const PhoneInfoSheet = dynamic(() => import("./room/PhoneInfoSheet"), { ssr: false });
 
 type RoomHelperActions = {

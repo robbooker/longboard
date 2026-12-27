@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { chooseNews, humanViewer, newsAction } from "@/lib/chatBigNews";
-import { showingNews } from "@/lib/chatBigNewsServer";
+import { readShowing, showingNews } from "@/lib/chatBigNewsServer";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) =>
@@ -39,7 +39,9 @@ export async function POST(req: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return empty();
   const { id, action } = parsed.data;
-  if (chooseNews(await showingNews(db), auth, false)?.id !== id) return empty();
+  const row = await readShowing(db).catch(() => undefined);
+  if (row === undefined) return json({ item: null }, 503);
+  if (chooseNews(row, auth, false)?.id !== id) return empty();
   const { error } = await db.from("chat_big_news_seen").upsert(
     {
       news_id: id,
