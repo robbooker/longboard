@@ -567,4 +567,9 @@ export const TESTS = [
   // 403 ineligible state (8), and when BRING_AI_AUDIENCE is off: 404 not found and no Profile settings row.
   { name: 'chat-your-ai', variant: 'on', args: ['--mode=on'], env: ['bringAiMembers'], timeout: 300 },
   { name: 'chat-your-ai', variant: 'off', args: ['--mode=off'], timeout: 240 },
+  // Private chat with Your AI (/chat/your-ai/chat) and wake-up step: unread badge, wake save/test,
+  // first visit suggestions, no-wake quiet link, waiting + knockIn retry, safe room links, timeout,
+  // draft preservation with clientId, paused read-only history, clear conversation, and off = 404.
+  { name: 'chat-your-ai-talk', variant: 'on', args: ['--mode=on'], env: ['bringAiMembers'], timeout: 300 },
+  { name: 'chat-your-ai-talk', variant: 'off', args: ['--mode=off'], timeout: 240 },
 ];

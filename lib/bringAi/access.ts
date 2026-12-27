@@ -33,11 +33,12 @@ export function yourAiCanonicalRedirect(
   host: string | null,
   audience = process.env.BRING_AI_AUDIENCE,
   vercelEnv = process.env.VERCEL_ENV,
+  path = "/chat/your-ai",
 ): string | null {
   if (audience !== "admins" && audience !== "members") return null;
   if (vercelEnv !== "production") return null;
   if (!host) return null;
   const hostname = host.split(",")[0].trim().replace(/:\d+$/, "").toLowerCase();
   if (!hostname || hostname === CANONICAL_HOST) return null;
-  return `${CANONICAL_ISSUER}/chat/your-ai`;
+  return `${CANONICAL_ISSUER}${path}`;
 }

@@ -4,4 +4,6 @@
 .yourAiRow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:.6rem .85rem;border:1px solid var(--chat-line,#385246);border-radius:10px;background:var(--chat-panel-raised,transparent);color:inherit;text-decoration:none;font-family:inherit;font-weight:600;font-size:calc(.95rem * var(--chat-text-scale, 1));line-height:1.3}
 .yourAiRow:hover{border-color:var(--chat-palm,#69cc91)}
 .yourAiRow:focus-visible{outline:3px solid var(--chat-palm,#69cc91);outline-offset:3px}
+.yourAiLeft{display:inline-flex;align-items:center;gap:8px}
+.yourAiBadge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--chat-palm-fill,#69cc91);color:var(--chat-on-fill,#102017);font-size:calc(.75rem * var(--chat-text-scale, 1));font-weight:700;line-height:1}
 /* After #439: held at the top, not centred, so the name and its button stay put while the Picture and Look sections load below them (a centred dialog moved up as it grew, and a click on "Change Name" could land on the line under it). */

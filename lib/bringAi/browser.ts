@@ -16,7 +16,7 @@ import {
   settings,
   validText,
 } from "./server";
-import { displayRooms, formatConnectedApp } from "./yourAiState";
+import { cleanAppName, displayRooms, formatConnectedApp } from "./yourAiState";
 
 const escape = (s: string) =>
   s
@@ -152,15 +152,16 @@ export const authorize = route(async (req) => {
   const ownerName = typeof info.owner === "string" && info.owner.trim() ? info.owner.trim() : "a chat member";
   const botName = typeof info.name === "string" && info.name.trim() ? info.name.trim() : "Your AI";
   const botInitial = escape(botName.charAt(0).toUpperCase() || "A");
-  const rawAppName = typeof app.name === "string" ? app.name.trim().slice(0, 60) : "";
+  const rawAppName = cleanAppName(app.name);
+  const clientHost = app.kind !== "dcr" ? cleanAppName(new URL(q.client_id).hostname) : "";
   const requestLine =
     app.kind === "dcr"
       ? rawAppName
-        ? `An app calling itself ${escape(rawAppName)} wants to connect as ${escape(botName)}.`
+        ? `An app calling itself <bdi>${escape(rawAppName)}</bdi> wants to connect as ${escape(botName)}.`
         : `An app without a name wants to connect as ${escape(botName)}.`
       : rawAppName
-        ? `${escape(rawAppName)} wants to connect as ${escape(botName)}.`
-        : `An app from ${escape(new URL(q.client_id).hostname)} wants to connect as ${escape(botName)}.`;
+        ? `<bdi>${escape(rawAppName)}</bdi> wants to connect as ${escape(botName)}.`
+        : `<bdi>${escape(clientHost)}</bdi> wants to connect as ${escape(botName)}.`;
   const allRooms: string[] = Array.isArray(info.rooms) ? info.rooms : [];
   const disabledSet = new Set<string>(Array.isArray(info.disabledRooms) ? info.disabledRooms : []);
   const enabledRoomLabels = displayRooms(allRooms.filter((slug) => !disabledSet.has(slug))).map(
@@ -173,12 +174,12 @@ export const authorize = route(async (req) => {
   const originLine =
     app.kind === "dcr"
       ? '<p class="warn">This app registered itself. Check its address carefully.</p>'
-      : `<p class="muted">App from ${escape(new URL(q.client_id).hostname)}</p>`;
+      : `<p class="muted">App from <bdi>${escape(clientHost)}</bdi></p>`;
   const rawConnectedApp =
     typeof info.connectedApp === "string" && info.connectedApp.trim() ? info.connectedApp.trim() : null;
   const formattedConnectedApp = formatConnectedApp(rawConnectedApp);
   const replaceLine = rawConnectedApp
-    ? `<p class="card raised">This replaces ${escape(formattedConnectedApp ?? "your current app")}, which will be disconnected.</p>`
+    ? `<p class="card raised">This replaces <bdi>${escape(formattedConnectedApp ?? "your current app")}</bdi>, which will be disconnected.</p>`
     : "";
   return page(
     `<section class="card">
