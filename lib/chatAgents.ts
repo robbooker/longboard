@@ -180,7 +180,7 @@ export function parseAgentIdentity(value: unknown): ChatAgentIdentity | null {
 }
 
 /** The agent a message was posted by, as reads attach it. */
-export type ChatMessageAgent = { id: string; name: string; owner: string; kind?: "personal" };
+export type ChatMessageAgent = { kind?: "personal"; id: string; name: string; owner: string };
 
 /** People-facing text for a refused agent send (send_chat_agent_message statuses). */
 export function agentSendError(status: string, extra: { reason?: string; limit?: number } = {}) {

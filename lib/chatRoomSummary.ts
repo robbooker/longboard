@@ -67,7 +67,7 @@ export async function deliverRoomSummary(
   if (!reservation.data)
     throw new SummaryError("Please wait 15 seconds before requesting another summary.", 429);
   const source = await db
-    .from("longboard_chat_messages")
+    .from("chat_model_room_messages")
     .select("id,author_label,body,created_at,edited_at")
     .eq("room_slug", room)
     .is("deleted_at", null)

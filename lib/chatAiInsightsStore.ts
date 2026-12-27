@@ -56,7 +56,7 @@ export function supabaseAiInsightsStore(db: SupabaseClient): AiInsightsStore {
   };
   const one = async (id: string) => {
     const { data, error } = await db
-      .from("longboard_chat_messages")
+      .from("chat_model_room_messages")
       .select(MESSAGE_COLUMNS)
       .eq("id", id)
       .maybeSingle();
@@ -82,7 +82,7 @@ export function supabaseAiInsightsStore(db: SupabaseClient): AiInsightsStore {
       const rows: ChatRow[] = [];
       for (let from = 0; from < AI_INSIGHTS_MAX_MESSAGES + PAGE; from += PAGE) {
         const { data, error } = await db
-          .from("longboard_chat_messages")
+          .from("chat_model_room_messages")
           .select(MESSAGE_COLUMNS)
           .eq("room_slug", room)
           .is("deleted_at", null)
@@ -145,7 +145,7 @@ export function supabaseAiInsightsStore(db: SupabaseClient): AiInsightsStore {
     async thread(rootId, upTo) {
       const root = await one(rootId);
       const { data, error } = await db
-        .from("longboard_chat_messages")
+        .from("chat_model_room_messages")
         .select(MESSAGE_COLUMNS)
         .eq("reply_to_id", rootId)
         .is("deleted_at", null)

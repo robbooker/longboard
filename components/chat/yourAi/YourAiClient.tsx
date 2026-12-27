@@ -13,6 +13,7 @@ import {
   normalizeReplyMode,
   resolveYourAiScreen,
   unreadBadgeText,
+  type YourAiDelivery,
   type YourAiScreen,
   type YourAiStatus,
 } from "@/lib/bringAi/yourAiState";
@@ -90,9 +91,11 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const addressRef = useRef<HTMLDivElement>(null);
   const disconnectTriggerRef = useRef<HTMLButtonElement>(null);
   const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const wakeTriggerRef = useRef<HTMLButtonElement>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const prevScreenRef = useRef<YourAiScreen | null>(null);
   const prevConfirmRef = useRef(false);
+  const prevWakeOpenRef = useRef(false);
   const nameInputId = useId();
   const confirmHeadingId = useId();
   const wakeAddressId = useId();
@@ -357,6 +360,17 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     prevScreenRef.current = screen;
   }, [screen]);
 
+  // "Set up" / "Update" moves focus to the Wake-up heading; going back returns it.
+  useEffect(() => {
+    if (wakeOpen) {
+      prevWakeOpenRef.current = true;
+      headingRef.current?.focus({ preventScroll: true });
+    } else if (prevWakeOpenRef.current) {
+      prevWakeOpenRef.current = false;
+      wakeTriggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [wakeOpen]);
+
   // Escape closes disconnect confirmation (7c) and returns focus to Disconnect button on commit
   useEffect(() => {
     if (confirmDisconnect) {
@@ -551,9 +565,18 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     if (wakeBusy) return;
     setWakeBusy(true);
     setWakeError("");
-    const result = await callSettings({ wakeTest: true });
+    setWakeSavedNote("");
+    const result = await postYourAi<{ delivery?: YourAiDelivery }>("/api/ai/settings", { wakeTest: true });
+    // The test answers with the delivery only: ask for the status, so the line above says the same.
+    const failed = result.kind === "ok" && result.data.delivery === "failed";
+    const fresh = failed ? await callSettings({ status: true }) : null;
     setWakeBusy(false);
     if (result.kind === "ok") {
+      if (failed) {
+        if (fresh?.kind === "ok") setStatus(fresh.data);
+        setWakeError(`The test did not reach ${botName}. Check the address and the key, then try again.`);
+        return;
+      }
       window.location.assign("/chat/your-ai/chat");
     } else if (result.kind === "unauthorized") {
       setSignedOutMessage(result.message);
@@ -710,7 +733,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
 
               <div className={`${styles.card} ${styles.cardRaised}`}>
                 <h3>What it cannot do</h3>
-                <p className={styles.text}>It never trades and never posts in rooms on its own.</p>
+                <p className={styles.text}>It never trades. It answers in a room only under your own posts, and only if you turn that on.</p>
               </div>
 
               <p
@@ -1085,20 +1108,28 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </div>
               ) : isLapsed ? (
                 <>
-                  {wake && (
-                    <div className={`${styles.card} ${styles.cardRaised}`}>
-                      <h3>Wake-up address</h3>
-                      <p className={styles.muted}>Saved for {wake.host}.</p>
-                      <button
-                        type="button"
-                        className={`${styles.btn} ${styles.btnDanger}`}
-                        disabled={wakeBusy}
-                        onClick={handleWakeRemove}
+                  <div className={`${styles.card} ${styles.cardRaised}`} data-wake-remove-card>
+                    <h3>Wake-up address</h3>
+                    <p className={styles.muted}>
+                      {wake ? `Saved for ${wake.host}.` : "Remove the saved wake-up address, if there is one."}
+                    </p>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnDanger}`}
+                      disabled={wakeBusy}
+                      onClick={handleWakeRemove}
+                    >
+                      {wakeBusy ? "Removing..." : "Remove wake-up address"}
+                    </button>
+                    {(wakeError || wakeSavedNote) && (
+                      <p
+                        className={`${styles.feedbackSlot} ${wakeError ? styles.feedbackError : styles.feedbackStatus}`}
+                        role={wakeError ? "alert" : "status"}
                       >
-                        Remove
-                      </button>
-                    </div>
-                  )}
+                        {wakeError || wakeSavedNote}
+                      </p>
+                    )}
+                  </div>
                   <p
                     className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
                     role={error ? "alert" : undefined}
@@ -1156,6 +1187,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                             )}
                             {!isPaused && (
                               <button
+                                ref={wakeTriggerRef}
                                 type="button"
                                 className={styles.btn}
                                 onClick={() => {
@@ -1184,6 +1216,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                           </p>
                           {!isPaused && (
                             <button
+                              ref={wakeTriggerRef}
                               type="button"
                               className={`${styles.btn} ${styles.btnSoft}`}
                               onClick={() => {
@@ -1197,9 +1230,12 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                           )}
                         </>
                       )}
-                      {wakeError && (
-                        <p className={`${styles.feedbackSlot} ${styles.feedbackError}`} role="alert">
-                          {wakeError}
+                      {(wakeError || wakeSavedNote) && (
+                        <p
+                          className={`${styles.feedbackSlot} ${wakeError ? styles.feedbackError : styles.feedbackStatus}`}
+                          role={wakeError ? "alert" : "status"}
+                        >
+                          {wakeError || wakeSavedNote}
                         </p>
                       )}
                     </div>
@@ -1220,19 +1256,28 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   )}
 
                   {limitedSignIn ? (
-                    <div className={`${styles.card} ${styles.cardRaised}`}>
+                    <div className={`${styles.card} ${styles.cardRaised}`} data-wake-remove-card>
                       <p className={styles.text}>
                         To see and change the rooms, sign in with your Rob Booker email and password.
                       </p>
-                      {wake && (
-                        <button
-                          type="button"
-                          className={`${styles.btn} ${styles.btnDanger}`}
-                          disabled={wakeBusy}
-                          onClick={handleWakeRemove}
+                      <p className={styles.muted}>
+                        {wake ? `Wake-up address saved for ${wake.host}.` : "Remove the saved wake-up address, if there is one."}
+                      </p>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnDanger}`}
+                        disabled={wakeBusy}
+                        onClick={handleWakeRemove}
+                      >
+                        {wakeBusy ? "Removing..." : "Remove wake-up address"}
+                      </button>
+                      {(wakeError || wakeSavedNote) && (
+                        <p
+                          className={`${styles.feedbackSlot} ${wakeError ? styles.feedbackError : styles.feedbackStatus}`}
+                          role={wakeError ? "alert" : "status"}
                         >
-                          Remove wake-up address
-                        </button>
+                          {wakeError || wakeSavedNote}
+                        </p>
                       )}
                     </div>
                   ) : (

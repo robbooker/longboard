@@ -248,6 +248,9 @@ export function createRoomSwitchQueue(
     } catch {
       // fall through to uncertain state
     }
+    // Forget any waiting changes so nothing is sent later without a new tap (nor on unload).
+    pending = new Map();
+    inflightChanges = new Map();
     uncertain = true;
     onUpdate({
       disabledRooms: [...committed],
@@ -315,7 +318,7 @@ export function createRoomSwitchQueue(
       }
     },
     flushOnUnload(sendKeepalive: (rooms: Record<string, boolean>) => void) {
-      if (!inFlight && pending.size === 0) return;
+      if (uncertain || (!inFlight && pending.size === 0)) return;
       const merged = new Map(inflightChanges);
       for (const [k, v] of pending) merged.set(k, v);
       if (merged.size === 0) return;
@@ -414,6 +417,65 @@ export function unreadBadgeText(unread: number | undefined | null): string | nul
 }
 
 export const UNREAD_STORAGE_PREFIX = "your-ai-unread:";
+export const DRAFT_STORAGE_PREFIX = "your-ai-draft:";
+export const OPEN_MESSAGE_EXPIRE_MS = 24 * 60 * 60 * 1000;
+
+export function draftStorageKey(accountId: string): string {
+  return DRAFT_STORAGE_PREFIX + accountId;
+}
+
+/** The unsent text, and while it is being sent also its clientId and the newest seq known before it. */
+export type StoredDraft = { text: string; id?: string; after?: number };
+
+export function storedDraftValue(draft: string, pending: { text: string; id: string; after: number } | null): string {
+  if (!draft) return "";
+  const same = pending && pending.text === draft.trim();
+  return JSON.stringify(same ? { text: draft, id: pending.id, after: pending.after } : { text: draft });
+}
+
+export function parseStoredDraft(raw: string | null): StoredDraft | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!value || typeof value.text !== "string" || !value.text) return null;
+    if (typeof value.id !== "string" || typeof value.after !== "number") return { text: value.text };
+    return { text: value.text, id: value.id, after: value.after };
+  } catch {
+    return null;
+  }
+}
+
+/** True when the page was left while sending and the message had arrived: it is no longer unsent. */
+export function storedDraftArrived(
+  saved: StoredDraft,
+  messages: Array<{ author: "owner" | "ai"; seq: number; text: string }>,
+): boolean {
+  const { after } = saved;
+  if (!saved.id || after === undefined) return false;
+  return messages.some((m) => m.author === "owner" && m.seq > after && m.text.trim() === saved.text.trim());
+}
+
+/** Empties the composer only when it still holds the text that was sent. */
+export function draftAfterSend(currentDraft: string, sentText: string): string {
+  return currentDraft.trim() === sentText.trim() ? "" : currentDraft;
+}
+
+/**
+ * True when waiting and the newest owner message is at least 24 hours old. The server decides by the
+ * newest one too (chat_ai_private), so sending a new message always starts the wait again.
+ */
+export function isOpenMessageExpired(
+  messages: Array<{ author: "owner" | "ai"; createdAt: string }>,
+  waiting: boolean,
+  now = Date.now(),
+): boolean {
+  if (!waiting || messages.length === 0) return false;
+  const newest = [...messages].reverse().find((m) => m.author === "owner");
+  if (!newest) return false;
+  const ts = Date.parse(newest.createdAt);
+  if (!Number.isFinite(ts)) return false;
+  return now - ts >= OPEN_MESSAGE_EXPIRE_MS;
+}
 
 /** Only list responses advance the list cursor so an answer arriving between sends is never skipped. */
 export function nextListCursor(current: number, listMessages: Array<{ seq: number }>): number {
@@ -434,18 +496,24 @@ export function nextSendClientId(
   return { text, id: makeId() };
 }
 
-export type ChatWaitingMode = "none" | "timeout" | "no_wake" | "wake_failed" | "reading";
+export type ChatWaitingMode = "none" | "expired" | "timeout" | "no_wake" | "wake_failed" | "reading";
 
 export function chatWaitingMode(input: {
+  open?: boolean;
   waiting: boolean;
   timedOut: boolean;
+  expired?: boolean;
   hasWake: boolean;
+  wakeOk?: boolean | null;
   lastDelivery: YourAiDelivery | null;
 }): ChatWaitingMode {
-  if (!input.waiting) return "none";
+  if (input.open === false || !input.waiting) return "none";
+  if (input.expired) return "expired";
   if (input.timedOut) return "timeout";
   if (!input.hasWake) return "no_wake";
-  if (input.lastDelivery === "failed") return "wake_failed";
+  if (input.lastDelivery === "failed" || (input.wakeOk === false && input.lastDelivery !== "accepted")) {
+    return "wake_failed";
+  }
   return "reading";
 }
 

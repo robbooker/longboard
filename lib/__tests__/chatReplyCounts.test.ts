@@ -57,3 +57,8 @@ it('says how long ago the last reply came',()=>{
  expect(threadReplyAge('2026-10-14T09:00:00Z',now)).toBe('1 day ago');
  expect(threadReplyAge('2026-10-01T09:00:00Z',now)).toBe('Oct 1');
 });
+it('F thread tiles distinguish agent IDs and use their label without a member',async()=>{
+ const {replyThreadSummary}=await import('../chatReplyCounts');
+ const people=ids.slice(0,2).map(agent=>({agent,name:'Robin'}));
+ expect(replyThreadSummary(new Date(),people)?.people).toEqual(people.map(p=>({key:'agent:'+p.agent,name:p.name,agent:p.agent})));
+});

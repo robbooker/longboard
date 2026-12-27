@@ -108,3 +108,8 @@ it("publishes the room head with edits and reload signals, never with a plain se
   await publishRoomEvent("social", { kind: "changed", topics: ["history"] });
   expect(maybeSingle).toHaveBeenCalledTimes(4);
 });
+it("F event replay preserves the AI mark on lookup failure",async()=>{
+ m.rpc.mockResolvedValueOnce({data:{head:1,rows:[{event_seq:1,id:ID(1),agent_id:ID(2),author_label:"Robin"}]}}).mockResolvedValueOnce({error:{code:"offline"}});
+ const data=await (await read("room=social&after=0")).json();
+ expect(data.events[0].row.agent).toEqual({id:ID(2),name:"Robin",owner:""});
+});

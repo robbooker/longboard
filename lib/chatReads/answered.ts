@@ -5,6 +5,7 @@ import { CHAT_UUID } from "@/lib/chatMembers";
 
 type AnsweredRow = {
   id: string;
+  agent_id: string | null;
   member_id: string | null;
   bot_slug: string | null;
   author_label: string;
@@ -33,7 +34,7 @@ export async function withAnsweredMessages<T extends { id: string }>(
     const targets = [...new Set(answeredOf.values())];
     const found = await db
       .from("longboard_chat_messages")
-      .select("id,member_id,bot_slug,author_label,deleted_at,removed")
+      .select("id,member_id,agent_id,bot_slug,author_label,deleted_at,removed")
       .eq("room_slug", room)
       .in("id", targets);
     if (found.error) return replies;
@@ -46,7 +47,7 @@ export async function withAnsweredMessages<T extends { id: string }>(
       const answered: ChatAnswered =
         !row || row.deleted_at || row.removed
           ? { id: target, deleted: true }
-          : { id: target, author_label: row.author_label, member_id: row.member_id, bot_slug: row.bot_slug };
+          : { id: target, author_label: row.author_label, member_id: row.agent_id ? null : row.member_id, bot_slug: row.bot_slug };
       return { ...reply, answered_id: target, answered };
     });
   } catch {

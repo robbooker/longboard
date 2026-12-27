@@ -12,7 +12,7 @@ function Tile({ person }: { person: ReplyPerson }) {
     <span
       className={styles.tile}
       data-bot={person.bot || undefined}
-      data-ai={person.ai || undefined}
+      data-ai={person.agent ? true : undefined}
       style={{ background: chatAvatarColor(person.key) }}
     >
       {chatInitials(name)}
@@ -64,7 +64,7 @@ const ThreadLink = memo(function ThreadLink({
       <span className={styles.count} data-reply-count>
         {label}
       </span>
-      {thread?.people.some((person) => person.ai) && (
+      {thread?.people.some((person) => person.agent) && (
         <span className={styles.aiMark} data-thread-ai="" aria-label="Includes AI reply">
           AI
         </span>

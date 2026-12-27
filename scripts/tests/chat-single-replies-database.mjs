@@ -9,7 +9,8 @@ const root=new URL('../../',import.meta.url).pathname;
 const name='20261023120000_chat_single_level_replies';
 let source=await readFile(new URL('chat-mobile-fixture.mjs',import.meta.url),'utf8');
 // Every migration but this one (applied below, after nested replies exist), and no HTTP server.
-process.env.CHAT_FIXTURE_DEFER_MIGRATIONS=`${name}.sql`;
+// Part C fingerprints the event and send definitions installed by #301.
+process.env.CHAT_FIXTURE_DEFER_MIGRATIONS=`${name}.sql,20270214120000_chat_ai_replies.sql`;
 assert.match(source,/CHAT_FIXTURE_DEFER_MIGRATIONS/,'the fixture must still let a test hold back a migration');
 source=source.slice(0,source.indexOf('function user(p)'))+'\nexport {db,people};';
 const target=new URL(`.chat-single-replies-db-${process.pid}.mjs`,import.meta.url);
