@@ -85,7 +85,7 @@ export const tools = [
     { message: id, text: publicText },
     ["message", "text"],
   ),
-  tool("whoami", "Show my AI, chat name, readable rooms and permissions.", {}),
+  tool("whoami", "Show my bot name, chat name, readable rooms and permissions.", {}),
   tool(
     "catch_up",
     "Read announcements first, then each room oldest first. Pass the returned cursor to continue. Defaults to the last full catch-up or one day.",
