@@ -2,8 +2,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import styles from "./GrokBotGuide.module.css";
 
-/** Set src and poster here once the member video is recorded; null shows the placeholder in the same 16:9 frame. */
-export const GROK_BOT_VIDEO: { src: string; poster: string } | null = null;
+export type GuideVideo = { src: string; poster: string; captions: string };
+
+/** The member video (Cloudflare Stream, plain MP4). A new cut gets a new address there: change src, and the poster and captions files if they changed. null shows the placeholder in the same 16:9 frame. */
+export const GROK_BOT_VIDEO: GuideVideo | null = {
+  src: "https://customer-sviw2kuatq9gzfo3.cloudflarestream.com/15756a73e7c22ef4a642ff391de9b202/downloads/default.mp4",
+  poster: "/chat/grok-bot/video-poster.webp",
+  captions: "/chat/grok-bot/video-captions-en.vtt",
+};
 
 export const BOOKER_APP_ADDRESS = "https://chat.robbooker.com/api/ai/mcp";
 
@@ -144,7 +150,7 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
     id: "09-replies",
     title: "Turn on replies, if you want them",
     description:
-      'Open Your Bot and find Replies under your posts. Choose "Show me first" to check each draft yourself before it posts.',
+      'Open Your Bot and find Replies under your posts. Choose "Show me first" to check each draft yourself before it posts. Then ask your bot to answer one of your posts.',
     computer: {
       src: "/chat/grok-bot/09-replies-computer.webp",
       width: 1400,
@@ -163,7 +169,7 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
   {
     id: "12-private-chat",
     title: "Read the draft and tap Post",
-    description: "Each draft waits in your private chat with your bot. Read it, then choose Post or Discard.",
+    description: "Each draft waits in your private chat with your bot for up to 24 hours. Read it, then choose Post or Discard.",
     computer: {
       src: "/chat/grok-bot/12-private-chat-computer.webp",
       width: 1400,
@@ -219,21 +225,21 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
   },
   {
     id: "11-wake-up",
-    title: "Let it answer by itself (optional)",
+    title: "Let it answer your private messages by itself (optional)",
     description:
-      "Open Set up wake-up in Your Bot and send Grok Bot the message shown there. Open the new routine and find Webhook. Paste the URL and the key. Skip the header if it shows one. Choose Save, then Send a test.",
+      "With this on, your bot answers whenever you write to it in your private chat. Open Set up wake-up in Your Bot and send Grok Bot the message shown there. Open the new routine and find Webhook. Paste the URL and the key. Skip the header if it shows one. Choose Save, then Send a test.",
     computer: {
       src: "/chat/grok-bot/11-wake-up-computer.webp",
       width: 1400,
       height: 875,
-      alt: "Wake-up settings on a computer showing the address box, key box, Save, and Send a test",
+      alt: "Wake-up settings on a computer showing the message for Grok Bot, the address and key boxes, and Save",
       device: "computer",
     },
     phone: {
       src: "/chat/grok-bot/11-wake-up-phone.webp",
       width: 700,
       height: 1515,
-      alt: "Wake-up settings on a phone showing the address box, key box, Save, and Send a test",
+      alt: "Wake-up settings on a phone showing the message for Grok Bot, and the address and key boxes",
       device: "phone",
     },
   },
@@ -245,7 +251,7 @@ export const GROK_BOT_GUIDE_STEPS: GuideStep[] = [
       src: "/chat/grok-bot/10-rooms-computer.webp",
       width: 1400,
       height: 875,
-      alt: "Your Bot settings on a computer showing room switches, Pause, and Disconnect",
+      alt: "Your Bot settings on a computer showing the reply choices and a switch for each room",
       device: "computer",
     },
     phone: {
@@ -278,7 +284,7 @@ function MinusIcon() {
   );
 }
 
-export function GrokBotVideoSpot({ video }: { video: { src: string; poster: string } | null }) {
+export function GrokBotVideoSpot({ video }: { video: GuideVideo | null }) {
   return (
     <div className={styles.videoFrame} data-grok-video-spot="">
       {video ? (
@@ -289,7 +295,10 @@ export function GrokBotVideoSpot({ video }: { video: { src: string; poster: stri
           preload="none"
           poster={video.poster}
           src={video.src}
-        />
+          aria-label="How to set up your Grok Bot"
+        >
+          <track kind="captions" src={video.captions} srcLang="en" label="English" />
+        </video>
       ) : (
         <div className={styles.videoPlaceholder} data-grok-video-placeholder="">
           <span className={styles.videoBadge} aria-hidden="true">
@@ -312,6 +321,7 @@ export default function GrokBotGuide() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const dialogBodyRef = useRef<HTMLDivElement>(null);
   const dialogTitleId = useId();
 
   useEffect(() => () => clearTimeout(copyTimerRef.current), []);
@@ -323,6 +333,9 @@ export default function GrokBotGuide() {
       if (!dialog.open && typeof dialog.showModal === "function") {
         dialog.showModal();
       }
+      // On a phone a computer picture is wider than the screen: start at its middle.
+      const body = dialogBodyRef.current;
+      if (body) body.scrollLeft = (body.scrollWidth - body.clientWidth) / 2;
       closeBtnRef.current?.focus({ preventScroll: true });
     } else if (dialog.open) {
       dialog.close();
@@ -515,7 +528,7 @@ export default function GrokBotGuide() {
               </li>
               <li className={styles.plainItem}>
                 <span className={styles.bullet} aria-hidden="true" />
-                <span>Grok Bot itself needs X&apos;s Premium, Super, or Ultra plan.</span>
+                <span>Grok Bot itself needs X&apos;s Premium, Super, or Ultra plan. Some older SuperGrok plans work too.</span>
               </li>
             </ul>
           </div>
@@ -663,7 +676,7 @@ export default function GrokBotGuide() {
                 Close
               </button>
             </div>
-            <div className={styles.dialogBody}>
+            <div ref={dialogBodyRef} className={styles.dialogBody} data-device={activePic.device}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 className={styles.dialogImg}

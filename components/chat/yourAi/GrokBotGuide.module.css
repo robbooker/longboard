@@ -564,6 +564,7 @@
 /* Enlarged picture dialog */
 .dialog {
   width: min(96vw, 1120px);
+  container-type: inline-size;
   max-height: 92dvh;
   padding: 0;
   border: 1px solid var(--chat-line);
@@ -641,4 +642,24 @@
   height: auto;
   border-radius: 10px;
   border: 1px solid var(--chat-line);
+}
+
+/* On a phone the larger picture really is larger: a phone picture fills the width, a computer
+   picture is wider than the screen and scrolls sideways, both from the top. */
+@container (max-width: 639px) {
+  .dialogBody {
+    padding: 8px;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  .dialogImg {
+    max-height: none;
+    width: 100%;
+  }
+
+  .dialogBody[data-device="computer"] .dialogImg {
+    max-width: none;
+    width: 1000px;
+  }
 }

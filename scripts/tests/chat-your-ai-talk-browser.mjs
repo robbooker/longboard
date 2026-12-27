@@ -781,7 +781,8 @@ try {
       await p.waitForSelector('[data-grok-bot-guide] [data-grok-video-spot]');
       await pause(400);
       assert.ok(await guideFits(), `the guide does not scroll sideways: ${name}`);
-      if (shots) await p.screenshot({ path: `${shots}/6-guide-${name}.png` });
+      await p.waitForFunction(() => document.querySelector('[data-grok-video-spot] video').networkState === 1);
+      if (shots) await pause(1000).then(() => p.screenshot({ path: `${shots}/6-guide-${name}.png` }));
       if (name !== 'narrow') {
         await p.$eval('[data-grok-bot-guide]', (page) => {
           page.scrollTop += page.querySelectorAll('li img')[6].getBoundingClientRect().top - 120;
@@ -791,11 +792,30 @@ try {
         if (shots) await p.screenshot({ path: `${shots}/6-guide-${name}-step.png` });
       }
     }
+    // The video: nothing of it is loaded before Play, and its captions come from this site
+    const video = await p.$eval('[data-grok-video-spot] video', (v) => ({ preload: v.preload, network: v.networkState, track: v.querySelector('track').src, poster: v.poster }));
+    assert.equal(video.preload, 'none');
+    assert.notEqual(video.network, 2, 'the video waits for Play');
+    for (const [url, type] of [[video.track, /text\/vtt/], [video.poster, /image\/webp/]]) {
+      const answer = await p.evaluate((u) => fetch(u).then((r) => ({ status: r.status, type: r.headers.get('content-type') })), url);
+      assert.equal(answer.status, 200, url);
+      assert.match(answer.type, type);
+    }
     await p.setViewport(phone);
     await p.$$eval('[data-grok-bot-guide] li img', (els) => els[7].closest('button').click());
     await p.waitForSelector('[data-grok-bot-guide] dialog[open] img');
     await pause(300);
+    assert.ok(await p.$eval('[data-grok-bot-guide] dialog img', (i) => i.getBoundingClientRect().width >= 340), 'a phone picture fills the screen');
     if (shots) await p.screenshot({ path: `${shots}/6-guide-larger-phone.png` });
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('[data-grok-bot-guide] dialog[open]'));
+    await p.$$eval('[data-grok-bot-guide] li img', (els) => els[6].closest('button').click());
+    await p.waitForSelector('[data-grok-bot-guide] dialog[open] img');
+    await pause(300);
+    const wide = await p.$eval('[data-grok-bot-guide] dialog img', (i) => ({ width: i.getBoundingClientRect().width, left: i.parentElement.scrollLeft, room: i.parentElement.scrollWidth - i.parentElement.clientWidth }));
+    assert.ok(wide.width > 900 && wide.room > 500, 'a computer picture is larger than the phone and scrolls sideways');
+    assert.ok(Math.abs(wide.left - wide.room / 2) < 3, 'it starts at the middle');
+    if (shots) await p.screenshot({ path: `${shots}/6-guide-larger-computer-on-phone.png` });
     await p.keyboard.press('Escape');
     await p.waitForFunction(() => !document.querySelector('[data-grok-bot-guide] dialog[open]'));
 

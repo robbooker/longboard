@@ -5,6 +5,7 @@ import {
   CSP_PAGE_SOURCE,
   CSP_REPORT_ONLY_HEADER,
   TV_STREAM_SOURCES,
+  buildChatContentSecurityPolicy,
   buildContentSecurityPolicy,
   buildTvContentSecurityPolicy,
   buildWebinarContentSecurityPolicy,
@@ -12,6 +13,7 @@ import {
   cspReportOnlyEnabled,
   cspReportOnlyHeaders,
 } from "../contentSecurityPolicy.mjs";
+import { GROK_BOT_VIDEO } from "../../components/chat/yourAi/GrokBotGuide";
 import { INERT_DOWNLOAD_CSP } from "../chatAttachmentDownload";
 import { SECOND_PAYCHECK_MEDIA } from "../webinar/secondPaycheckMedia";
 
@@ -22,7 +24,7 @@ describe("#519 watch-only content security policy", () => {
   it("is only ever the Report-Only header, with both report addresses", () => {
     const [entry, ...rest] = cspReportOnlyHeaders(prod);
     // The rest are Rob Booker TV's and the webinar pages' own entries (same header, their policy), checked below.
-    expect(rest.map((r) => r.source)).toEqual(["/tv", "/tv/:path*", entry.source, "/webinar", "/webinar/:path*"]);
+    expect(rest.map((r) => r.source)).toEqual(["/tv", "/tv/:path*", entry.source, "/chat", "/chat/your-bot", "/webinar", "/webinar/:path*"]);
     expect(entry.headers.map((h) => h.key)).toEqual(["Content-Security-Policy-Report-Only", "Reporting-Endpoints"]);
     expect(CSP_REPORT_ONLY_HEADER).toBe("Content-Security-Policy-Report-Only");
     expect(entry.headers[1].value).toBe('csp-endpoint="/api/csp-report"');
@@ -131,6 +133,16 @@ describe("#519 watch-only content security policy", () => {
       expect(entry.headers).toEqual([{ key: "Content-Security-Policy-Report-Only", value: tv }]);
     }
     expect(tvHost).toMatchObject({ has: [{ type: "host", value: "tv\\.robbooker\\.com" }] });
+  });
+
+  it("lets the chat play the Grok Bot guide's video from our own Stream address, and changes nothing else", () => {
+    const parts = (policy: string) => Object.fromEntries(policy.split("; ").map((p) => [p.split(" ")[0], p.split(" ").slice(1)]));
+    const site = parts(buildContentSecurityPolicy(prod)), chat = parts(buildChatContentSecurityPolicy(prod));
+    expect(new URL(GROK_BOT_VIDEO!.src).origin).toBe(TV_STREAM_SOURCES[0]);
+    expect(chat).toEqual({ ...site, "media-src": [...site["media-src"], TV_STREAM_SOURCES[0]] });
+    const own = cspReportOnlyHeaders(prod).filter((entry) => entry.source.startsWith("/chat"));
+    expect(own.map((entry) => entry.source)).toEqual(["/chat", "/chat/your-bot"]);
+    for (const entry of own) expect(entry.headers).toEqual([{ key: "Content-Security-Policy-Report-Only", value: buildChatContentSecurityPolicy(prod) }]);
   });
 
   describe("the webinar pages", () => {

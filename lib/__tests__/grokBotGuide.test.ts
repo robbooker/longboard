@@ -41,7 +41,11 @@ describe("GrokBotGuide", () => {
   });
 
   it("video spot renders the placeholder when null and a <video> when configured", () => {
-    expect(GROK_BOT_VIDEO).toBeNull();
+    expect(GROK_BOT_VIDEO?.src).toMatch(/^https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/[0-9a-f]{32}\/downloads\/default\.mp4$/);
+    for (const file of [GROK_BOT_VIDEO!.poster, GROK_BOT_VIDEO!.captions]) expect(statSync(path.join(ROOT, "public", file)).size, file).toBeGreaterThan(1000);
+    const captions = readFileSync(path.join(ROOT, "public", GROK_BOT_VIDEO!.captions), "utf8");
+    expect(captions.startsWith("WEBVTT\n\n")).toBe(true);
+    expect(captions).not.toMatch(/\d\d:\d\d:\d\d,\d/);
 
     const emptyHtml = renderToStaticMarkup(createElement(GrokBotVideoSpot, { video: null }));
     expect(emptyHtml).toContain("The video is on its way. The steps below work today.");
@@ -49,7 +53,7 @@ describe("GrokBotGuide", () => {
 
     const videoHtml = renderToStaticMarkup(
       createElement(GrokBotVideoSpot, {
-        video: { src: "/chat/grok-bot/demo.mp4", poster: "/chat/grok-bot/poster.webp" },
+        video: { src: "/chat/grok-bot/demo.mp4", poster: "/chat/grok-bot/poster.webp", captions: "/chat/grok-bot/demo.vtt" },
       }),
     );
     expect(videoHtml).toContain("<video");
@@ -58,6 +62,7 @@ describe("GrokBotGuide", () => {
     expect(videoHtml).toContain('preload="none"');
     expect(videoHtml).toContain('poster="/chat/grok-bot/poster.webp"');
     expect(videoHtml).toContain('src="/chat/grok-bot/demo.mp4"');
+    expect(videoHtml).toContain('<track kind="captions" src="/chat/grok-bot/demo.vtt"');
     expect(videoHtml).not.toContain("The video is on its way.");
   });
 
