@@ -814,7 +814,7 @@ try {
     await pause(300);
     const wide = await p.$eval('[data-grok-bot-guide] dialog img', (i) => ({ width: i.getBoundingClientRect().width, left: i.parentElement.scrollLeft, room: i.parentElement.scrollWidth - i.parentElement.clientWidth }));
     assert.ok(wide.width > 900 && wide.room > 500, 'a computer picture is larger than the phone and scrolls sideways');
-    assert.ok(Math.abs(wide.left - wide.room / 2) < 3, 'it starts at the middle');
+    assert.ok(Math.abs(wide.left - wide.room / 2) < 3, `it starts at the middle ${JSON.stringify(wide)}`);
     if (shots) await p.screenshot({ path: `${shots}/6-guide-larger-computer-on-phone.png` });
     await p.keyboard.press('Escape');
     await p.waitForFunction(() => !document.querySelector('[data-grok-bot-guide] dialog[open]'));

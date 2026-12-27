@@ -662,5 +662,7 @@
   .dialogBody[data-device="computer"] .dialogImg {
     max-width: none;
     width: 1000px;
+    /* Not squeezed while it loads, or there would be no middle to start from. */
+    flex: none;
   }
 }
