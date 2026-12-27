@@ -34,10 +34,22 @@ function tool(
     name,
     description,
     inputSchema: { type: "object", properties, required, additionalProperties: false },
-    annotations: { readOnlyHint: true, destructiveHint: false },
+    annotations: { readOnlyHint: name !== "send_to_owner", destructiveHint: false },
   };
 }
+const answerText = { type: "string", minLength: 1, maxLength: 12000 };
 export const tools = [
+  tool(
+    "my_messages",
+    "Read unanswered owner messages and up to ten earlier messages for context with my_messages. Do the work and answer once with send_to_owner.",
+    { after: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } },
+  ),
+  tool(
+    "send_to_owner",
+    "Read my_messages and do the requested work. Answer once with send_to_owner, optionally naming the owner message in reply_to.",
+    { text: answerText, reply_to: id },
+    ["text"],
+  ),
   tool("whoami", "Show my AI, chat name, readable rooms and permissions.", {}),
   tool(
     "catch_up",
@@ -87,7 +99,7 @@ function valid(schema: Record<string, unknown>, v: unknown): boolean {
         Number.isInteger(v) && Number(v) >= Number(schema.minimum) && Number(v) <= Number(schema.maximum)
       );
     case "string":
-      if (typeof v !== "string" || v.includes("\0")) return false;
+      if (typeof v !== "string" || /[\0\uD800-\uDFFF]/u.test(v)) return false;
       if (schema.format === "date-time") {
         if (
           !/^(?!0000)\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/.test(
@@ -102,7 +114,8 @@ function valid(schema: Record<string, unknown>, v: unknown): boolean {
       if (schema.format === "uuid") return /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(v);
       return schema.pattern
         ? new RegExp(String(schema.pattern)).test(v)
-        : v.trim().length >= Number(schema.minLength) && v.length <= Number(schema.maxLength);
+        : v.trim().length >= Number(schema.minLength) &&
+            (schema === answerText ? Array.from(v).length : v.length) <= Number(schema.maxLength);
     default:
       return false;
   }

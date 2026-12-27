@@ -54,7 +54,7 @@ export async function smoke(origin, request = fetch, cookie = "") {
   assert.ok(
     (await (await call("initialize", { protocolVersion: "2025-06-18" })).json()).result.capabilities.tools,
   );
-  assert.equal((await (await call("tools/list")).json()).result.tools.length, 7);
+  assert.equal((await (await call("tools/list")).json()).result.tools.length, 9);
   assert.equal((await (await call("tools/call", { name: "whoami" })).json()).result.isError, false);
   await grant({ grant_type: "refresh_token", refresh_token: first.refresh_token });
   assert.equal((await call("ping")).status, 401);

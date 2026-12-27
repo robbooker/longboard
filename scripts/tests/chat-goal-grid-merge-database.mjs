@@ -23,6 +23,7 @@ try {
 }
 
 // Restore the definition this historical migration checks before its rollback and replay.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270213120000_chat_ai_private.down.sql`, "utf8"));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270212120000_chat_personal_ai.down.sql`, "utf8"));
 const NAME = '20270210120200_chat_goal_grids_merge';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');

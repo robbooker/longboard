@@ -29,6 +29,7 @@ const ok = (v, m) => { assert.ok(v, m); checks++; };
 const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; };
 
 // Restore the definition this historical migration checks before its rollback and replay.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270213120000_chat_ai_private.down.sql`, "utf8"));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270212120000_chat_personal_ai.down.sql`, "utf8"));
 const NAME = '20270124120000_chat_mgmt_room';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');

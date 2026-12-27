@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { privateAction, wakeHost } from "./wake";
 import { z } from "zod";
 import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
 import { back, client, registeredRedirect, validRequest } from "./oauth";
@@ -136,10 +138,12 @@ export const authorize = route(async (req) => {
   const botInitial = escape(botName.charAt(0).toUpperCase() || "A");
   const allRooms: string[] = Array.isArray(info.rooms) ? info.rooms : [];
   const disabledSet = new Set<string>(Array.isArray(info.disabledRooms) ? info.disabledRooms : []);
-  const enabledRoomLabels = displayRooms(allRooms.filter((slug) => !disabledSet.has(slug))).map((r) => r.label);
+  const enabledRoomLabels = displayRooms(allRooms.filter((slug) => !disabledSet.has(slug))).map(
+    (r) => r.label,
+  );
   const roomsLine =
     enabledRoomLabels.length > 0
-      ? `Rooms you can open: ${enabledRoomLabels.join(", ")}.`
+      ? `Rooms you can open: ${enabledRoomLabels.join(", ")}`
       : "No rooms are switched on yet. You can turn rooms on in Your AI settings.";
   const originLine =
     app.kind === "dcr"
@@ -188,27 +192,70 @@ export const authorize = route(async (req) => {
   );
 });
 
+const seq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const chatAction = z.union([
+  z.object({ list: z.object({ after: seq.optional() }).strict() }).strict(),
+  z
+    .object({
+      send: z
+        .object({
+          text: z.string().refine((v) => !!v.trim() && !v.includes("\0") && Array.from(v).length <= 4000),
+          clientId: z.string().uuid(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z.object({ read: seq }).strict(),
+  z.object({ retry: z.literal(true) }).strict(),
+  z.object({ clear: z.literal(true) }).strict(),
+]);
 const patch = z.union([
+  z
+    .object({
+      wake: z.object({ address: z.string().max(4096), key: z.string().regex(/^[!-~]{1,4096}$/) }).strict(),
+    })
+    .strict(),
+  z.object({ wakeRemove: z.literal(true) }).strict(),
+  z.object({ wakeTest: z.literal(true) }).strict(),
   z.object({ name: z.string().trim().min(2).max(28) }).strict(),
   z.object({ disabledRooms: z.array(z.string().regex(/^[a-z-]{1,48}$/)).max(50) }).strict(),
   z.object({ paused: z.boolean() }).strict(),
   z.object({ disconnect: z.literal(true) }).strict(),
 ]);
-export const manage = route(async (req) => {
-  if (!sameOrigin(req)) return missing();
-  const actor = await browser(req);
-  if (typeof actor === "number")
-    return actor === 404
-      ? missing()
-      : json({ error: actor === 401 ? signInAgain : actor === 503 ? busy : noMembership }, actor);
-  const input = await req.json().catch(() => null);
-  const parsed = patch.safeParse(input);
-  const status = z
-    .object({ status: z.literal(true) })
-    .strict()
-    .safeParse(input);
-  if (!parsed.success && !status.success) return json({ error: "Check your settings." }, 400);
-  const result = await settings(actor, parsed.success ? parsed.data : { status: true });
-  if (result?.reason) return json({ error: guidance(result.reason), reason: result.reason }, 403);
-  return result ? json(result) : json({ error: noMembership }, 403);
-});
+const browserAction = (conversation: boolean) =>
+  route(async (req) => {
+    if (!sameOrigin(req)) return missing();
+    const actor = await browser(req);
+    if (typeof actor === "number")
+      return actor === 404
+        ? missing()
+        : json({ error: actor === 401 ? signInAgain : actor === 503 ? busy : noMembership }, actor);
+    const input = await req.json().catch(() => null);
+    const runChat = async (action: unknown) => {
+      const data = await privateAction(actor, action);
+      if (!data) return json({ error: "Your AI is unavailable right now." }, 403);
+      if (data.error) return json(data, data.error.includes("daily") ? 429 : 400);
+      return json(data);
+    };
+    if (conversation) {
+      const action = chatAction.safeParse(input);
+      return action.success ? runChat(action.data) : json({ error: "Check your message." }, 400);
+    }
+    const parsed = patch.safeParse(input);
+    const status = z
+      .object({ status: z.literal(true) })
+      .strict()
+      .safeParse(input);
+    if (!parsed.success && !status.success) return json({ error: "Check your settings." }, 400);
+    const change = parsed.success ? parsed.data : { status: true };
+    if ("wakeTest" in change)
+      return runChat({ send: { text: "Say hello so I know this works.", clientId: randomUUID() } });
+    const host = "wake" in change ? wakeHost(change.wake.address) : null;
+    if ("wake" in change && !host) return json({ error: "This address isn't one we know yet." }, 400);
+    const result = await settings(actor, host ? { ...change, host } : change);
+    if (result?.reason) return json({ error: guidance(result.reason), reason: result.reason }, 403);
+    return result ? json(result) : json({ error: noMembership }, 403);
+  });
+
+export const manage = browserAction(false);
+export const chat = browserAction(true);
