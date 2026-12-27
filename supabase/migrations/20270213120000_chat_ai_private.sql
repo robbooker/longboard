@@ -10,6 +10,7 @@ end $$;
 -- usage here so clearing the conversation cannot buy another daily allowance.
 create table public.chat_ai_threads(
  agent_id uuid primary key references public.chat_agents on delete cascade,
+ ai_read_seq bigint not null default 0, answered_seq bigint not null default 0,
  last_seq bigint not null default 0, read_seq bigint not null default 0,
  owner_times timestamptz[] not null default '{}', ai_times timestamptz[] not null default '{}',
  last_attempt timestamptz, ticket uuid, claimed boolean not null default false,
@@ -17,8 +18,7 @@ create table public.chat_ai_threads(
 );
 create table public.chat_ai_messages(
  id uuid primary key default gen_random_uuid(),
- -- Hard account deletion detaches history permanently. Only clear deletes messages.
- agent_id uuid references public.chat_agents on delete set null,
+ agent_id uuid not null references public.chat_agents on delete cascade,
  seq bigint not null, author text not null check(author in ('owner','ai')),
  body text not null check(length(body) between 1 and case author when 'owner' then 4000 else 12000 end),
  reply_to uuid, client_id uuid, created_at timestamptz not null default now(),
@@ -102,6 +102,27 @@ create trigger chat_ai_merge after insert on public.chat_profile_merges for each
 create trigger chat_ai_user_delete after update of deleted_at on auth.users for each row
  when (new.deleted_at is not null) execute function public.chat_ai_forget_wake();
 
+-- Recheck under the same agent lock as token rotation and wake changes.
+create function public.chat_ai_prune_wakes() returns void
+language plpgsql security definer set search_path='' as $$
+declare aid uuid;
+begin
+ for aid in select a.id from public.chat_agents a join public.chat_ai_wakes w on w.agent_id=a.id
+  where not exists(select from public.chat_ai_tokens k where k.agent_id=a.id and k.revoked_at is null
+   and k.expires_at>now()) for update of a skip locked
+ loop
+  delete from public.chat_ai_wakes where agent_id=aid and not exists(
+   select from public.chat_ai_tokens where agent_id=aid and revoked_at is null and expires_at>now());
+ end loop;
+end $$;
+revoke all on function public.chat_ai_prune_wakes() from public,anon,authenticated;
+grant execute on function public.chat_ai_prune_wakes() to service_role;
+do $$ begin
+ if exists(select from pg_extension where extname='pg_cron') then
+  perform cron.schedule('chat-ai-prune-wakes','20 3 * * *','select public.chat_ai_prune_wakes()');
+ end if;
+end $$;
+
 create function public.chat_ai_summary(aid uuid) returns jsonb
 language sql stable security invoker set search_path='' as $$
  select jsonb_build_object(
@@ -122,14 +143,22 @@ declare result jsonb; aid uuid;
 begin
  result:=public.chat_ai_connection_settings(actor,admins,session_longboard,session_eligible,
    case when patch ?| array['wake','wakeRemove'] then '{"status":true}'::jsonb else patch end);
- if result is null or result ? 'reason' or patch ? 'consent' then return result; end if;
+ if result ? 'reason' or patch ? 'consent' then return result; end if;
  select id into aid from public.chat_agents where owner_id=actor and kind='personal' and deleted_at is null;
- if patch ? 'disconnect' or patch ? 'wakeRemove' then
+ -- A lapsed owner without live tokens has no status, but may still remove a wake.
+ if patch ? 'wakeRemove' then
+  if public.chat_ai_state(actor,admins,aid,null)='ended' then return null; end if;
+  delete from public.chat_ai_wakes where agent_id=aid;
+  result:=coalesce(result,'{}'::jsonb)||'{"wake":null}'::jsonb;
+ elsif result is null then return null;
+ elsif patch ? 'disconnect' then
   delete from public.chat_ai_wakes where agent_id=aid;
  elsif patch ? 'wake' then
-  if aid is null or session_eligible is not true or public.chat_ai_state(actor,admins,aid,null)<>'works'
-   or result->>'connected'<>'true' or (session_longboard is not true and exists(select from public.profiles where id=actor))
-  then return null; end if;
+  if session_longboard is not true and exists(select from public.profiles where id=actor)
+   then return '{"reason":"full_sign_in"}'; end if;
+  if session_eligible is not true or result->>'lapsed'='true' then return null; end if;
+  if aid is null or result->>'connected'<>'true' then return '{"reason":"connect_first"}'; end if;
+  if result->>'paused'='true' or result->>'adminPaused'='true' then return '{"reason":"paused"}'; end if;
   perform public.chat_ai_wake_save(aid,patch->>'host',patch->'wake');
  end if;
  if session_longboard is not true and exists(select from public.profiles where id=actor) then return result; end if;
@@ -160,7 +189,7 @@ begin
  end if;
  if action ? 'clear' then
   delete from public.chat_ai_messages where agent_id=aid;
-  update public.chat_ai_threads set read_seq=last_seq,ticket=null,read_since_attempt=true where agent_id=aid;
+  update public.chat_ai_threads set read_seq=last_seq,ai_read_seq=0,answered_seq=0,ticket=null,read_since_attempt=true where agent_id=aid;
   return public.chat_ai_summary(aid);
  end if;
  if action ? 'read' then
@@ -169,11 +198,12 @@ begin
  end if;
  if action ?| array['list','retry'] then
   select max(m.created_at) into pending from public.chat_ai_messages m where m.agent_id=aid and m.author='owner'
-   and not exists(select from public.chat_ai_messages a where a.agent_id=aid and a.reply_to=m.id);
+   and m.seq>t.answered_seq;
  end if;
  if action ? 'list' then
   return public.chat_ai_summary(aid)||jsonb_build_object('open',active,'waiting',pending is not null,
-   'timedOut',coalesce(pending<=now()-interval '10 minutes',false),
+   'timedOut',pending is not null and greatest(pending,
+    (select last_success from public.chat_ai_wakes where agent_id=aid))<=now()-interval '10 minutes',
    'messages',coalesce((select jsonb_agg(public.chat_ai_message(p) order by p.seq) from
     (select * from public.chat_ai_messages where agent_id=aid and seq>coalesce((action#>>'{list,after}')::bigint,0)
      order by seq limit 50) p),'[]'::jsonb));
@@ -181,12 +211,17 @@ begin
  if not active then return null; end if;
  if action ? 'send' then
   select * into msg from public.chat_ai_messages where agent_id=aid and client_id=(action#>>'{send,clientId}')::uuid;
-  if found then return jsonb_build_object('message',public.chat_ai_message(msg),'delivery','duplicate'); end if;
-  times:=array(select x from unnest(t.owner_times) x where x>now()-interval '24 hours');
-  if cardinality(times)>=100 then return '{"error":"You reached the daily message limit."}'; end if;
-  insert into public.chat_ai_messages(agent_id,seq,author,body,client_id)
-   values(aid,t.last_seq+1,'owner',action#>>'{send,text}',(action#>>'{send,clientId}')::uuid) returning * into msg;
-  update public.chat_ai_threads set last_seq=msg.seq,owner_times=array_append(times,now()) where agent_id=aid;
+  if found then
+   if msg.seq<=t.answered_seq then
+    return jsonb_build_object('message',public.chat_ai_message(msg),'delivery','duplicate');
+   end if;
+  else
+   times:=array(select x from unnest(t.owner_times) x where x>now()-interval '24 hours');
+   if cardinality(times)>=100 then return '{"error":"You reached the daily message limit."}'; end if;
+   insert into public.chat_ai_messages(agent_id,seq,author,body,client_id)
+    values(aid,t.last_seq+1,'owner',action#>>'{send,text}',(action#>>'{send,clientId}')::uuid) returning * into msg;
+   update public.chat_ai_threads set last_seq=msg.seq,owner_times=array_append(times,now()) where agent_id=aid;
+  end if;
   result:=jsonb_build_object('message',public.chat_ai_message(msg));
  elsif pending is null or pending<=now()-interval '24 hours' or not action ? 'retry' then
   return '{"error":"Send a new message to your AI."}';
@@ -196,21 +231,29 @@ begin
  if w.last_success>now()-interval '20 seconds' and not t.read_since_attempt and w.last_failure is null then
   return result||'{"delivery":"accepted"}'::jsonb;
  end if;
- if t.last_attempt>now()-interval '5 seconds' then
-  return result||jsonb_build_object('delivery',case when w.last_failure is null then 'waiting' else 'failed' end);
+ if t.last_attempt>clock_timestamp()-interval '5 seconds' then
+  return result||jsonb_build_object('delivery','waiting','knockIn',
+   greatest(1,ceil(extract(epoch from t.last_attempt+interval '5 seconds'-clock_timestamp())*1000)::int));
  end if;
  attempt:=gen_random_uuid();
  update public.chat_ai_threads set ticket=attempt,last_attempt=clock_timestamp(),claimed=false,read_since_attempt=false where agent_id=aid;
  return result||jsonb_build_object('attempt',attempt);
 end $$;
 
--- Leave the seven original implementations intact. Only the two private calls
--- need message privileges. They share Part A's agent lock, state and call ledger.
+-- Keep the minute count shared. Only the two daily aggregates change in
+-- the fingerprinted Part A implementation. The rollback reverses this edit.
 alter function public.chat_ai_call(text,boolean,text,jsonb) rename to chat_ai_room_call;
+do $$
+declare original text:=pg_get_functiondef('public.chat_ai_room_call(text,boolean,text,jsonb)'::regprocedure);
+begin
+ if strpos(original,$src$count(*),coalesce(sum(messages),0)$src$)=0 then raise exception 'unexpected room quota definition'; end if;
+ execute replace(original,$src$count(*),coalesce(sum(messages),0)$src$,$src$count(*) filter(where tool not in ('my_messages','send_to_owner')),
+        coalesce(sum(messages) filter(where tool not in ('my_messages','send_to_owner')),0)$src$);
+end $$;
 create function public.chat_ai_call(bearer_hash text,admins boolean,tool_name text,args jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare ag public.chat_agents; state text; result jsonb; msg public.chat_ai_messages; target uuid;
- first_seq bigint; total int; recent int; daily int; amount int:=0; times timestamptz[];
+ thread public.chat_ai_threads; target_seq bigint; last_read bigint; recent int; daily int; amount int:=0; times timestamptz[];
 begin
  if tool_name is null or tool_name not in ('my_messages','send_to_owner') then
   result:=public.chat_ai_room_call(bearer_hash,admins,tool_name,args);
@@ -225,40 +268,46 @@ begin
  state:=public.chat_ai_state(ag.owner_id,admins,ag.id,bearer_hash);
  if state='ended' then return null; end if;
  if state<>'works' then return public.chat_ai_room_call(bearer_hash,admins,'whoami','{}'); end if;
- select count(*) filter(where called_at>=now()-interval '1 minute'),count(*),coalesce(sum(messages),0)
-  into recent,daily,total from public.chat_ai_calls where agent_id=ag.id and called_at>=now()-interval '1 day';
+ select count(*) filter(where called_at>=now()-interval '1 minute'),count(*) filter(where tool in ('my_messages','send_to_owner'))
+  into recent,daily from public.chat_ai_calls where agent_id=ag.id and called_at>=now()-interval '1 day';
  if recent>=60 then return '{"error":"Please wait a minute before asking again."}'; end if;
- if daily>=2000 or total>=10000 then return '{"error":"You reached the daily limit. Please try again later."}'; end if;
+ if daily>=1000 then return '{"error":"You reached the daily limit. Please try again later."}'; end if;
+ select * into thread from public.chat_ai_threads where agent_id=ag.id;
  if tool_name='my_messages' then
-  update public.chat_ai_threads set read_since_attempt=true where agent_id=ag.id;
   with unanswered as (
    select m.* from public.chat_ai_messages m where m.agent_id=ag.id and m.author='owner'
     and m.seq>coalesce((args->>'after')::bigint,0)
-    and not exists(select from public.chat_ai_messages a where a.agent_id=ag.id and a.reply_to=m.id)
+    and m.seq>thread.answered_seq
   ), context_rows as (
    select * from public.chat_ai_messages where agent_id=ag.id and seq<(select min(seq) from unanswered)
     and seq>coalesce((args->>'after')::bigint,0) order by seq desc limit 10
   ), batch as (
-   select * from context_rows union all select * from unanswered order by seq limit 10000-total
+   select * from context_rows union all select * from unanswered
   )
   select jsonb_build_object('messages',coalesce(jsonb_agg(public.chat_ai_message(b) order by b.seq),'[]'::jsonb)),
-   count(*) into result,amount from batch b;
+   count(*),max(b.seq) filter(where b.author='owner') into result,amount,last_read from batch b;
+  update public.chat_ai_threads set read_since_attempt=true,ai_read_seq=greatest(ai_read_seq,last_read)
+   where agent_id=ag.id;
  else
   select * into msg from public.chat_ai_messages where agent_id=ag.id and author='owner' order by seq desc limit 1;
-  target:=coalesce((args->>'reply_to')::uuid,msg.id);
-  select array(select x from unnest(ai_times) x where x>now()-interval '24 hours') into times
-   from public.chat_ai_threads where agent_id=ag.id;
-  if msg.id is null or msg.created_at<=now()-interval '24 hours' then
+  select id,seq into target,target_seq from public.chat_ai_messages
+   where agent_id=ag.id and author='owner' and
+    (case when args ? 'reply_to' then id=(args->>'reply_to')::uuid else seq<=thread.ai_read_seq end)
+   order by seq desc limit 1;
+  times:=array(select x from unnest(thread.ai_times) x where x>now()-interval '24 hours');
+  if target is null and not args ? 'reply_to' then
+   result:='{"error":"Read my_messages first."}';
+  elsif msg.id is null or msg.created_at<=now()-interval '24 hours' then
    result:='{"error":"Wait for a new message from the owner."}';
-  elsif not exists(select from public.chat_ai_messages where agent_id=ag.id and author='owner' and id=target) then
+  elsif target is null then
    result:='{"error":"Choose a message from the owner."}';
   elsif cardinality(times)>=200 or (select count(*) from public.chat_ai_messages where agent_id=ag.id and reply_to=target)>=20 then
    result:='{"error":"You reached the reply limit."}';
   else
-   update public.chat_ai_threads set last_seq=last_seq+1,ai_times=array_append(times,now())
-    where agent_id=ag.id returning last_seq into first_seq;
+   update public.chat_ai_threads set last_seq=last_seq+1,ai_times=array_append(times,now()),
+    answered_seq=greatest(answered_seq,target_seq) where agent_id=ag.id returning last_seq into thread.last_seq;
    insert into public.chat_ai_messages(agent_id,seq,author,reply_to,body)
-    values(ag.id,first_seq,'ai',target,args->>'text') returning * into msg;
+    values(ag.id,thread.last_seq,'ai',target,args->>'text') returning * into msg;
    result:=jsonb_build_object('id',msg.id,'seq',msg.seq,'sent',true);
   end if;
  end if;

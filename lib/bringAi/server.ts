@@ -2,6 +2,9 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { canBringAi } from "./access";
 
+// PostgreSQL jsonb rejects NUL and unpaired UTF-16 surrogates.
+export const validText = (value: string) => !/[\0\uD800-\uDFFF]/u.test(value);
+
 export const issuer = "https://chat.robbooker.com";
 export const resource = issuer + "/api/ai/mcp";
 export const discovery = issuer + "/.well-known/oauth-protected-resource/api/ai/mcp";

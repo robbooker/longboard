@@ -3,7 +3,18 @@ import { privateAction, wakeHost } from "./wake";
 import { z } from "zod";
 import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
 import { back, client, registeredRedirect, validRequest } from "./oauth";
-import { browser, form, json, missing, params, resource, route, sameOrigin, settings } from "./server";
+import {
+  browser,
+  form,
+  json,
+  missing,
+  params,
+  resource,
+  route,
+  sameOrigin,
+  settings,
+  validText,
+} from "./server";
 import { displayRooms } from "./yourAiState";
 
 const escape = (s: string) =>
@@ -65,6 +76,8 @@ function noticeCard(title: string, body: string, extra = "") {
   return `<section class="card"><h2>${escape(title)}</h2><p>${escape(body)}</p>${extra}</section>`;
 }
 function guidance(reason: unknown) {
+  if (reason === "paused") return "Your AI is paused. Resume it first.";
+  if (reason === "connect_first") return "Connect your AI first.";
   if (reason === "full_sign_in") return "Sign in with your Rob Booker email and password to connect your AI.";
   if (reason === "open_chat") return "Open the chat once first, then connect your AI.";
 }
@@ -199,7 +212,7 @@ const chatAction = z.union([
     .object({
       send: z
         .object({
-          text: z.string().refine((v) => !!v.trim() && !v.includes("\0") && Array.from(v).length <= 4000),
+          text: z.string().refine((v) => !!v.trim() && validText(v) && Array.from(v).length <= 4000),
           clientId: z.string().uuid(),
         })
         .strict(),
@@ -212,12 +225,14 @@ const chatAction = z.union([
 const patch = z.union([
   z
     .object({
-      wake: z.object({ address: z.string().max(4096), key: z.string().regex(/^[!-~]{1,4096}$/) }).strict(),
+      wake: z
+        .object({ address: z.string().max(4096).refine(validText), key: z.string().regex(/^[!-~]{1,4096}$/) })
+        .strict(),
     })
     .strict(),
   z.object({ wakeRemove: z.literal(true) }).strict(),
   z.object({ wakeTest: z.literal(true) }).strict(),
-  z.object({ name: z.string().trim().min(2).max(28) }).strict(),
+  z.object({ name: z.string().trim().min(2).max(28).refine(validText) }).strict(),
   z.object({ disabledRooms: z.array(z.string().regex(/^[a-z-]{1,48}$/)).max(50) }).strict(),
   z.object({ paused: z.boolean() }).strict(),
   z.object({ disconnect: z.literal(true) }).strict(),
