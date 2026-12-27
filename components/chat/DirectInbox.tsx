@@ -115,7 +115,7 @@ import { useAttachments } from "./hooks/useAttachments";
 import { FoldHeading, useSidebarFolds } from "./SidebarFold";
 import { CHAT_SHOW_DMS_EVENT, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
 import DirectConversationList from "./DirectConversationList";
-import YourAiDmRow from "./yourAi/YourAiDmRow";
+import DirectAiRow, { useDirectAi } from "./DirectAiRow";
 import { SendWaitText } from "./room/SendWaitText";
 
 const EMPTY_DIRECT_MESSAGES: DirectMessage[] = [];
@@ -443,6 +443,7 @@ export default function DirectInbox({
     },
   );
   const badge = unreadDmsTotal(conversations);
+  const aiUnread = useDirectAi(yourAiAccount)?.unread ?? 0;
   // #453: the header's Unread DMs button shows this same total (the sidebar's inbox only).
   useEffect(() => {
     if (!foldable) return;
@@ -2137,6 +2138,7 @@ export default function DirectInbox({
       return "";
     }
   };
+  const headingBadge = badge + aiUnread;
   const conversationList = (
     <aside ref={dmListRef} className={styles.sidebar} aria-label="Private conversations" data-dm-list>
       <h2 className={styles.sectionTitle}>
@@ -2149,18 +2151,18 @@ export default function DirectInbox({
             current={dmOnScreen}
             onToggle={(value) => sidebarFolds.setFolded("dms", value)}
           >
-            {badge > 0 && (
-              <span className={styles.badge} aria-label={`${badge} unread messages or requests`}>
-                {badge}
+            {headingBadge > 0 && (
+              <span className={styles.badge} aria-label={`${headingBadge} unread messages or requests`}>
+                {headingBadge}
               </span>
             )}
           </FoldHeading>
         ) : (
           <>
             Direct messages{" "}
-            {badge > 0 && (
-              <span className={styles.badge} aria-label={`${badge} unread messages or requests`}>
-                {badge}
+            {headingBadge > 0 && (
+              <span className={styles.badge} aria-label={`${headingBadge} unread messages or requests`}>
+                {headingBadge}
               </span>
             )}
           </>
@@ -2269,7 +2271,7 @@ export default function DirectInbox({
           send a request.
         </p>
       ) : null}
-      {!listFolded && yourAiAccount && <YourAiDmRow accountId={yourAiAccount} />}
+      {!listFolded && yourAiAccount && <DirectAiRow accountId={yourAiAccount} />}
       {!listFolded && (
         <DirectConversationList
           conversations={conversations}

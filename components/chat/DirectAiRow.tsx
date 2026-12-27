@@ -2,9 +2,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { UNREAD_STORAGE_PREFIX, unreadBadgeText, yourAiChatHref, type YourAiStatus } from "@/lib/bringAi/yourAiState";
-import inbox from "../DirectInbox.module.css";
-import { postYourAi } from "./request";
-import styles from "./YourAiDmRow.module.css";
+import inbox from "./DirectInbox.module.css";
+import { postYourAi } from "./yourAi/request";
+import styles from "./DirectAiRow.module.css";
 
 type Row = { name: string; unread: number };
 
@@ -14,6 +14,8 @@ let account = "";
 let row: Row | null = null;
 let checkedAt = 0;
 let loading = false;
+// The server said there is no AI here. An unanswered check is not that, and is tried again.
+let none = false;
 
 const emit = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => {
@@ -29,31 +31,34 @@ async function check(accountId: string) {
     row = null;
     checkedAt = 0;
     loading = false;
+    none = false;
     emit();
   }
   if (loading || Date.now() - checkedAt < CHECK_MS - 5_000) return;
   loading = true;
   checkedAt = Date.now();
-  const res = await postYourAi<YourAiStatus>("/api/ai/settings", {});
+  const res = await postYourAi<YourAiStatus>("/api/ai/settings", { status: true });
   if (account !== accountId) return;
   loading = false;
   // A failed check says nothing about the AI: keep what is on screen.
   if (res.kind === "error") return;
-  row =
+  const next =
     res.kind === "ok" && res.data.connected
       ? { name: res.data.name?.trim() || "Your AI", unread: Math.max(0, Number(res.data.unread) || 0) }
       : null;
+  none = !next;
   try {
-    if (row) window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(row.unread));
+    if (next) window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(next.unread));
   } catch {
     // Private windows can refuse storage; the row still works.
   }
+  if (next?.name === row?.name && next?.unread === row?.unread) return;
+  row = next;
   emit();
 }
 
-/** The member's own AI as the first row of their direct messages. Nothing until one is connected. */
-export default function YourAiDmRow({ accountId }: { accountId?: string | null }) {
-  const pathname = usePathname();
+/** The member's connected AI with its unread answers, or null. Checked while the page is on screen. */
+export function useDirectAi(accountId?: string | null): Row | null {
   const current = useSyncExternalStore(
     subscribe,
     () => row,
@@ -66,14 +71,21 @@ export default function YourAiDmRow({ accountId }: { accountId?: string | null }
     };
     run();
     // Without a connected AI only coming back to the page asks again.
-    const timer = setInterval(() => row && run(), CHECK_MS);
+    const timer = setInterval(() => !none && run(), CHECK_MS);
     document.addEventListener("visibilitychange", run);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", run);
     };
   }, [accountId]);
-  if (!accountId || !current || account !== accountId) return null;
+  return accountId && account === accountId ? current : null;
+}
+
+/** The member's own AI as the first row of their direct messages. Nothing until one is connected. */
+export default function DirectAiRow({ accountId }: { accountId?: string | null }) {
+  const pathname = usePathname();
+  const current = useDirectAi(accountId);
+  if (!current) return null;
   const unread = unreadBadgeText(current.unread);
   return (
     <a href={yourAiChatHref(pathname)} className={`${inbox.item} ${styles.row}`} data-your-ai-dm="">

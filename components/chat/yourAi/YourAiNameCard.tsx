@@ -64,7 +64,7 @@ export default function YourAiNameCard({ botName, onStatus, onUnauthorized, onUn
               value={draft}
               maxLength={28}
               autoComplete="off"
-              disabled={busy}
+              readOnly={busy}
               onChange={(e) => {
                 setDraft(e.target.value);
                 if (error) setError("");

@@ -406,6 +406,8 @@ it("denies browser database roles and permits service-role reads", async () => {
   await db.exec("set role service_role");
   try {
     expect((await settings({ status: true })).status).toBe(200);
+    // An empty question is refused, so every screen has to ask for the status by name.
+    expect((await settings({})).status).toBe(400);
     expect((await read(t, "read_room", { room: "social", limit: 1 })).messages).toHaveLength(1);
   } finally {
     await db.exec("reset role");

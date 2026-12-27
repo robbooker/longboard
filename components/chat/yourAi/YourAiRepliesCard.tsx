@@ -28,7 +28,9 @@ export default function YourAiRepliesCard({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const [nameTaken, setNameTaken] = useState(false);
+  // The name the server refused. Once the AI has another name, from any card, that refusal is over.
+  const [refusedName, setRefusedName] = useState<string | null>(null);
+  const nameTaken = refusedName === botName;
   const [renameDraft, setRenameDraft] = useState(botName);
   const renameInputId = useId();
   const current = normalizeReplyMode(replies);
@@ -40,7 +42,7 @@ export default function YourAiRepliesCard({
     const res = await postYourAi<YourAiStatus>("/api/ai/settings", { replies: nextMode });
     setBusy(false);
     if (res.kind === "ok") {
-      setNameTaken(false);
+      setRefusedName(null);
       setNote("");
       onStatus(res.data);
     } else if (res.kind === "unauthorized") {
@@ -48,11 +50,11 @@ export default function YourAiRepliesCard({
     } else if (res.kind === "not_found") {
       onUnavailable();
     } else if (res.kind === "error" && (res.reason === "name_taken" || res.status === 409)) {
-      setNameTaken(true);
+      setRefusedName(botName);
       setRenameDraft(botName);
       setNote(res.message || "That name is taken. Choose another name for your AI.");
     } else {
-      setNameTaken(false);
+      setRefusedName(null);
       setNote(res.message || BUSY_MSG);
     }
   }
@@ -70,7 +72,7 @@ export default function YourAiRepliesCard({
     const res = await postYourAi<YourAiStatus>("/api/ai/settings", { name: trimmed });
     setBusy(false);
     if (res.kind === "ok") {
-      setNameTaken(false);
+      setRefusedName(null);
       setNote("Name updated. Choose a reply setting above.");
       onStatus(res.data);
     } else if (res.kind === "unauthorized") {
@@ -78,7 +80,7 @@ export default function YourAiRepliesCard({
     } else if (res.kind === "not_found") {
       onUnavailable();
     } else if (res.kind === "error" && (res.reason === "name_taken" || res.status === 409)) {
-      setNameTaken(true);
+      setRefusedName(botName);
       setNote(res.message || "That name is taken. Choose another name for your AI.");
     } else {
       setNote(res.message || BUSY_MSG);
@@ -168,7 +170,7 @@ export default function YourAiRepliesCard({
         </form>
       )}
 
-      {!nameTaken && note && (
+      {refusedName === null && note && (
         <div className={styles.calmNotice} role="status" data-replies-note="">
           <p className={styles.calmNoticeText}>{note}</p>
         </div>

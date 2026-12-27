@@ -338,7 +338,11 @@ try {
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(settingsState) });
           return;
         }
-        req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(settingsState) });
+        // As strict as the real server: an empty or unknown question is refused.
+        if (body.status === true)
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(settingsState) });
+        else
+          req.respond({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Check your settings.' }) });
         return;
       }
 
@@ -1086,7 +1090,23 @@ try {
     assert.equal(dmRow.href, '/chat/your-ai/chat?from=chat');
     assert.equal(dmRow.line, 'none', 'a row, not a link');
     assert.ok(dmRow.first, 'above the other conversations');
-    if (shots) await p.screenshot({ path: `${shots}/9-dm-row-desktop.png` });
+    if (shots) {
+      await p.$eval('[data-your-ai-dm]', (el) => el.scrollIntoView({ block: 'center' }));
+      await pause(150);
+      await p.screenshot({ path: `${shots}/9-dm-row-desktop.png` });
+    }
+
+    // Folded, the row is gone but its unread answers still count on the heading
+    const dmHeading = '#chat-room-navigation [data-sidebar-fold="dms"]';
+    const headingCount = () =>
+      p.$eval(dmHeading, (el) => parseInt(el.querySelector('[aria-label*="unread messages"]')?.textContent ?? '0', 10));
+    const openCount = await headingCount();
+    assert.ok(openCount >= 2, `the heading counts the AI's answers: ${openCount}`);
+    await p.click(dmHeading);
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-dm]'));
+    assert.equal(await headingCount(), openCount, 'the same total folded');
+    await p.click(dmHeading);
+    await p.waitForSelector('[data-your-ai-dm]', { visible: true });
     await p.click('[data-your-ai-dm]');
     await p.waitForFunction(() => location.pathname === '/chat/your-ai/chat');
     await p.waitForSelector('[data-your-ai-chat="ready"]');
