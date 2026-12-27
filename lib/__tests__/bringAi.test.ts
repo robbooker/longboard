@@ -781,7 +781,7 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
     q1.delete("answer");
     const r1 = await authorize(new Request(issuer + "/api/ai/authorize?" + q1));
     const h1 = await r1.text();
-    expect(h1).toContain(`An app calling itself ${longName.slice(0, 60)} wants to connect as Robin.`);
+    expect(h1).toContain(`An app calling itself <bdi>${longName.slice(0, 60)}</bdi> wants to connect as Robin.`);
     expect(h1).not.toContain(longName);
     expect(h1).not.toContain("Robin is asking to connect");
     expect(h1).toContain("Only allow an app you trust and an account you control.");
@@ -809,7 +809,7 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
       const q3 = new URLSearchParams({ ...approval(), client_id: grokId });
       q3.delete("answer");
       const h3 = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q3))).text();
-      expect(h3).toContain("Grok Bot wants to connect as Robin.");
+      expect(h3).toContain("<bdi>Grok Bot</bdi> wants to connect as Robin.");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -832,7 +832,7 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
       }),
     );
     const hReplace = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q1))).text();
-    expect(hReplace).toContain("This replaces an app at example.test, which will be disconnected.");
+    expect(hReplace).toContain("This replaces <bdi>an app at example.test</bdi>, which will be disconnected.");
     expect(hReplace).not.toContain(unnamedClient);
 
     // Point 9: admin pause wording on approval page

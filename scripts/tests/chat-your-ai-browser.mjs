@@ -148,6 +148,26 @@ try {
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
           return;
         }
+        if (body.rooms && typeof body.rooms === 'object') {
+          roomRequests.push({ ...body.rooms });
+          if (failNextRoomSave) {
+            failNextRoomSave = false;
+            req.respond({
+              status: 500,
+              contentType: 'application/json',
+              body: JSON.stringify({ error: 'Could not save room setting.' }),
+            });
+            return;
+          }
+          const next = new Set(state.disabledRooms);
+          for (const [slug, on] of Object.entries(body.rooms)) {
+            if (on) next.delete(slug);
+            else next.add(slug);
+          }
+          state = { ...state, disabledRooms: [...next] };
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+          return;
+        }
         if (Array.isArray(body.disabledRooms)) {
           roomRequests.push([...body.disabledRooms]);
           if (failNextRoomSave) {
@@ -228,7 +248,7 @@ try {
     await p.click('[data-room-switch="social"]');
     await p.waitForFunction(() => document.querySelector('[data-room-switch="social"]')?.getAttribute('aria-checked') === 'false');
     await pause(200);
-    assert.ok(roomRequests.at(-1).includes('social'), 'disabledRooms saved social');
+    assert.deepEqual(roomRequests.at(-1), { social: false }, 'rooms patch saved social: false');
 
     // Failure reverts switch with error message
     failNextRoomSave = true;

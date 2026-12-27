@@ -1,5 +1,11 @@
 import { CHAT_ROOMS } from "@/lib/publicChat";
 
+export type YourAiWake = {
+  host: string;
+  setAt: string;
+  ok: boolean | null;
+};
+
 export type YourAiStatus = {
   name: string | null;
   owner: string | null;
@@ -11,6 +17,8 @@ export type YourAiStatus = {
   lastSeen: string | null;
   connectedApp?: string | null;
   lapsed?: boolean;
+  unread?: number;
+  wake?: YourAiWake | null;
 };
 
 export type YourAiScreen =
@@ -43,6 +51,16 @@ export function displayRooms(slugs: string[]): Array<{ slug: string; label: stri
   return out;
 }
 
+/** Strips control and bidi/direction characters, collapses whitespace, and cuts at 60 Unicode code points. */
+export function cleanAppName(raw: string | null | undefined): string {
+  if (typeof raw !== "string") return "";
+  const stripped = raw
+    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return Array.from(stripped).slice(0, 60).join("");
+}
+
 /** Returns true when a sessionStorage timestamp for the waiting screen is still within 1 hour. */
 export function isWaitingActive(raw: string | null, now = Date.now()): boolean {
   if (!raw) return false;
@@ -56,18 +74,35 @@ export function isLimitedSignIn(status: YourAiStatus): boolean {
   return Boolean(status.connected && !status.lapsed && displayRooms(status.rooms).length === 0);
 }
 
-/** Formats connectedApp for members: hides raw ai_... ids, turning "ai_... (host)" into "an app at <host>". */
+/**
+ * Formats connectedApp for members:
+ * - "ai_... (<host>)" with no nested parens -> "an app at <host>"
+ * - bare "ai_..." -> null
+ * - full https:// URL -> host only
+ * - otherwise cleaned app name
+ */
 export function formatConnectedApp(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const unnamedWithHost = /^ai_[\w-]+\s*\(([^)]+)\)$/.exec(trimmed);
-  if (unnamedWithHost) {
-    const host = unnamedWithHost[1].trim();
-    return host ? `an app at ${host}` : null;
+  if (trimmed.startsWith("ai_")) {
+    const unnamedWithHost = /^ai_[\w-]+\s*\(([^()]+)\)$/.exec(trimmed);
+    if (unnamedWithHost) {
+      const host = cleanAppName(unnamedWithHost[1]);
+      return host ? `an app at ${host}` : null;
+    }
+    return null;
   }
-  if (/^ai_[\w-]+$/.test(trimmed)) return null;
-  return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const host = cleanAppName(new URL(trimmed).hostname);
+      return host || null;
+    } catch {
+      return null;
+    }
+  }
+  const cleaned = cleanAppName(trimmed);
+  return cleaned || null;
 }
 
 const hasSettings = (status: YourAiStatus) =>
@@ -131,25 +166,25 @@ export type RoomSwitchUpdate = {
 
 export type RoomSwitchOps = {
   fetchStatus: () => Promise<{ ok: true; disabledRooms: string[] } | { ok: false; error: string }>;
-  send: (disabledRooms: string[]) => Promise<{ ok: true; disabledRooms?: string[] } | { ok: false; error: string }>;
+  send: (rooms: Record<string, boolean>) => Promise<{ ok: true; disabledRooms?: string[] } | { ok: false; error: string }>;
 };
 
-function applyChanges(base: string[], changes: Map<string, boolean>): string[] {
-  const next = new Set(base);
-  for (const [slug, disabled] of changes) {
-    if (disabled) next.add(slug);
-    else next.delete(slug);
+function applyRoomChanges(baseDisabled: string[], changes: Map<string, boolean>): string[] {
+  const next = new Set(baseDisabled);
+  for (const [slug, on] of changes) {
+    if (on) next.delete(slug);
+    else next.add(slug);
   }
   return [...next];
 }
 
 /**
- * Change-based serialized room switch queue.
- * Holds per-room pending changes (slug -> disabled) instead of a stale full list.
- * Before each save, fetches fresh status from the server, merges pending changes onto it,
- * sends the merged list (one request at a time), and shows what the server answered.
- * On failure, re-fetches truth from the server; if that also fails, marks switches uncertain
- * ("Could not check. Try again.") so a switch never shows off while a room is readable.
+ * Serialized room-change queue for Part B4 (`{"rooms": {"social": false}}`).
+ * - `set(slug, on)` records the wanted position (true = readable, false = disabled), never "the opposite".
+ * - Sends only the pending changes one request at a time and adopts the server's returned full status.
+ * - Stays busy (`inFlight = true`) through recovery so a tap during recovery never flips opposite.
+ * - Clears `lost` on recovery; reports a failed change even if a queued next tap succeeds.
+ * - `flushOnUnload` sends only pending/in-flight room changes, never an old full list.
  */
 export function createRoomSwitchQueue(
   initialDisabled: string[],
@@ -161,16 +196,16 @@ export function createRoomSwitchQueue(
   let inflightChanges = new Map<string, boolean>();
   let inFlight = false;
   let uncertain = false;
-  // A failed change must be told even when a later tap is saved right after it.
   let lost: string | null = null;
 
   const displayed = () => {
     const merged = new Map(inflightChanges);
     for (const [k, v] of pending) merged.set(k, v);
-    return applyChanges(committed, merged);
+    return applyRoomChanges(committed, merged);
   };
 
   async function recoverWithTruth(saveError: string) {
+    lost = null;
     try {
       const truth = await ops.fetchStatus();
       if (truth.ok) {
@@ -178,6 +213,9 @@ export function createRoomSwitchQueue(
         uncertain = false;
         if (pending.size === 0) {
           onUpdate({ disabledRooms: [...committed], error: saveError, saving: false, uncertain: false });
+        } else {
+          // Draw the recovered truth merged with any newer tap at once before flushing the newer tap.
+          onUpdate({ disabledRooms: displayed(), error: null, saving: true, uncertain: false });
         }
         return;
       }
@@ -198,66 +236,47 @@ export function createRoomSwitchQueue(
     inFlight = true;
     inflightChanges = pending;
     pending = new Map();
+    const payload: Record<string, boolean> = Object.fromEntries(inflightChanges);
 
     try {
-      const fresh = await ops.fetchStatus();
-      if (!fresh.ok) {
-        inflightChanges = new Map();
-        inFlight = false;
-        if (pending.size > 0) {
-          lost = fresh.error;
-          void flush();
-        } else {
-          await recoverWithTruth(fresh.error || "Could not check. Try again.");
-        }
-        return;
-      }
-      committed = [...fresh.disabledRooms];
-      const merged = applyChanges(committed, inflightChanges);
-      const result = await ops.send(merged);
+      const result = await ops.send(payload);
       if (result.ok) {
-        committed = result.disabledRooms ? [...result.disabledRooms] : merged;
+        committed = result.disabledRooms ? [...result.disabledRooms] : applyRoomChanges(committed, inflightChanges);
         inflightChanges = new Map();
         uncertain = false;
         if (pending.size === 0) {
-          inFlight = false;
-          onUpdate({ disabledRooms: [...committed], error: lost, saving: false, uncertain: false });
+          const carriedError = lost;
           lost = null;
+          inFlight = false;
+          onUpdate({ disabledRooms: [...committed], error: carriedError, saving: false, uncertain: false });
           return;
         }
       } else {
         inflightChanges = new Map();
-        inFlight = false;
         if (pending.size > 0) {
           lost = result.error;
-          void flush();
         } else {
           await recoverWithTruth(result.error);
         }
-        return;
       }
     } catch {
       inflightChanges = new Map();
-      inFlight = false;
       if (pending.size > 0) {
         lost = "Could not save room setting. Try again.";
-        void flush();
       } else {
         await recoverWithTruth("Could not save room setting. Try again.");
       }
-      return;
     }
 
     inFlight = false;
-    if (pending.size > 0) {
+    if (pending.size > 0 && !uncertain) {
       void flush();
     }
   }
 
   return {
-    toggle(slug: string) {
-      const nowDisabled = displayed().includes(slug);
-      pending.set(slug, !nowDisabled);
+    set(slug: string, on: boolean) {
+      pending.set(slug, on);
       uncertain = false;
       onUpdate({ disabledRooms: displayed(), error: null, saving: true, uncertain: false });
       void flush();
@@ -269,9 +288,12 @@ export function createRoomSwitchQueue(
         onUpdate({ disabledRooms: [...committed], error: null, saving: false, uncertain: false });
       }
     },
-    flushOnUnload(sendKeepalive: (disabledRooms: string[]) => void) {
+    flushOnUnload(sendKeepalive: (rooms: Record<string, boolean>) => void) {
       if (!inFlight && pending.size === 0) return;
-      sendKeepalive(displayed());
+      const merged = new Map(inflightChanges);
+      for (const [k, v] of pending) merged.set(k, v);
+      if (merged.size === 0) return;
+      sendKeepalive(Object.fromEntries(merged));
     },
     current() {
       return displayed();
@@ -284,3 +306,123 @@ export function createRoomSwitchQueue(
     },
   };
 }
+
+export type YourAiChatMessage = {
+  id: string;
+  seq: number;
+  author: "owner" | "ai";
+  text: string;
+  replyTo: string | null;
+  createdAt: string;
+};
+
+export type YourAiDelivery = "accepted" | "waiting" | "failed" | "duplicate" | "none";
+
+export type YourAiChatList = {
+  messages: YourAiChatMessage[];
+  unread: number;
+  wake: YourAiWake | null;
+  open: boolean;
+  waiting: boolean;
+  timedOut: boolean;
+  knockIn?: number;
+};
+
+export type AiTextPart = { kind: "text"; text: string } | { kind: "link"; href: string; label: string };
+
+const ROOM_LINK_RE =
+  /https:\/\/chat\.robbooker\.com\/chat\?room=([a-z-]{1,48})#chat-message-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(?![A-Za-z0-9_-])/gi;
+
+/**
+ * Splits AI text into plain text segments and safe in-app room message links.
+ * Only exact https://chat.robbooker.com/chat?room=<known-slug>#chat-message-<uuid> links
+ * become links; everything else stays plain text.
+ */
+export function parseAiMessageText(text: string): AiTextPart[] {
+  const parts: AiTextPart[] = [];
+  let cursor = 0;
+  ROOM_LINK_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ROOM_LINK_RE.exec(text)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const slug = match[1];
+    const id = match[2];
+    const label = ROOM_LABELS.get(slug);
+    const badPrefix = start > 0 && /[A-Za-z0-9._-]/.test(text[start - 1]);
+    if (!label || badPrefix) {
+      continue;
+    }
+    if (start > cursor) {
+      parts.push({ kind: "text", text: text.slice(cursor, start) });
+    }
+    parts.push({
+      kind: "link",
+      href: `/chat?room=${slug}#chat-message-${id}`,
+      label: `Open in ${label}`,
+    });
+    cursor = end;
+  }
+  if (cursor < text.length || parts.length === 0) {
+    parts.push({ kind: "text", text: text.slice(cursor) });
+  }
+  return parts;
+}
+
+export function mergeChatMessages<T extends { id: string; seq: number }>(existing: T[], incoming: T[]): T[] {
+  const bySeq = new Map<number, T>();
+  for (const m of existing) bySeq.set(m.seq, m);
+  for (const m of incoming) bySeq.set(m.seq, m);
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** Part B4: schedule a knock retry whenever knockIn is a finite non-negative number (including 0). */
+export function shouldScheduleKnock(knockIn: unknown): knockIn is number {
+  return typeof knockIn === "number" && Number.isFinite(knockIn) && knockIn >= 0;
+}
+
+export function unreadBadgeText(unread: number | undefined | null): string | null {
+  if (typeof unread !== "number" || !Number.isFinite(unread) || unread <= 0) return null;
+  return unread > 99 ? "99+" : String(Math.floor(unread));
+}
+
+export const UNREAD_STORAGE_PREFIX = "your-ai-unread:";
+
+/** Only list responses advance the list cursor so an answer arriving between sends is never skipped. */
+export function nextListCursor(current: number, listMessages: Array<{ seq: number }>): number {
+  let max = current;
+  for (const m of listMessages) {
+    if (m.seq > max) max = m.seq;
+  }
+  return max;
+}
+
+/** Keeps clientId paired with the exact text being sent; a new text always gets a new clientId. */
+export function nextSendClientId(
+  pending: { text: string; id: string } | null,
+  text: string,
+  makeId: () => string,
+): { text: string; id: string } {
+  if (pending && pending.text === text) return pending;
+  return { text, id: makeId() };
+}
+
+export type ChatWaitingMode = "none" | "timeout" | "no_wake" | "wake_failed" | "reading";
+
+export function chatWaitingMode(input: {
+  waiting: boolean;
+  timedOut: boolean;
+  hasWake: boolean;
+  lastDelivery: YourAiDelivery | null;
+}): ChatWaitingMode {
+  if (!input.waiting) return "none";
+  if (input.timedOut) return "timeout";
+  if (!input.hasWake) return "no_wake";
+  if (input.lastDelivery === "failed") return "wake_failed";
+  return "reading";
+}
+
+export function chatPollDelayMs(timedOut: boolean): number {
+  return timedOut ? 30_000 : 4_000;
+}
+

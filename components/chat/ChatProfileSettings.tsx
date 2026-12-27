@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { chatName, CHAT_NAME_HELP } from "@/lib/chatDisplayName";
 import { newerChatMember, validChatMember } from "@/lib/chatMemberName";
+import { UNREAD_STORAGE_PREFIX, unreadBadgeText } from "@/lib/bringAi/yourAiState";
 import { noteFeature } from "@/lib/chatUsage";
 import { useChatIdentity } from "./ChatUpdates";
 import styles from "./ChatProfileSettings.module.css";
@@ -12,6 +13,16 @@ import styles from "./ChatProfileSettings.module.css";
 const loadPicture = () => import("./ChatAvatarPicker");
 const loadLocation = () => import("./ChatLocationSettings");
 const loadLook = () => import("./ChatLookPicker");
+
+function readYourAiUnread(accountId?: string | null): string | null {
+  if (!accountId || typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(UNREAD_STORAGE_PREFIX + accountId);
+    return raw ? unreadBadgeText(Number(raw)) : null;
+  } catch {
+    return null;
+  }
+}
 /**
  * A part of the dialog, fetched when the dialog opens. A fetch that fails (no connection) leaves
  * `failed` set, so a line is shown in its place and the chat carries on; it is tried again the
@@ -53,6 +64,7 @@ export default function ChatProfileSettings({
   const live = identity?.accountId === accountId ? identity?.member : null;
   const current = member && live?.id === member.id ? newerChatMember(member, live) : member;
   const name = current?.display_name ?? "";
+  const yourAiBadge = showYourAi ? readYourAiUnread(accountId) : null;
   const [open, setOpen] = useState(false),
     [editing, setEditing] = useState(false),
     [draft, setDraft] = useState(""),
@@ -319,7 +331,14 @@ export default function ChatProfileSettings({
         {showYourAi && (
           <>
             <a href="/chat/your-ai" className={styles.yourAiRow} data-profile-your-ai>
-              <span>Your AI</span>
+              <span className={styles.yourAiLeft}>
+                <span>Your AI</span>
+                {yourAiBadge && (
+                  <span className={styles.yourAiBadge} data-profile-your-ai-unread>
+                    {yourAiBadge}
+                  </span>
+                )}
+              </span>
               <span aria-hidden="true">&rarr;</span>
             </a>
             <hr className={styles.rule} />

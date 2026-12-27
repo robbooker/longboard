@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ChatLook } from "@/lib/chatTheme";
 import {
+  UNREAD_STORAGE_PREFIX,
   WAITING_STORAGE_KEY,
   createRoomSwitchQueue,
   displayRooms,
@@ -10,18 +11,18 @@ import {
   isLimitedSignIn,
   isWaitingActive,
   resolveYourAiScreen,
+  unreadBadgeText,
   type YourAiScreen,
   type YourAiStatus,
 } from "@/lib/bringAi/yourAiState";
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
+import { BUSY_MSG, SIGNED_OUT_MSG, postYourAi } from "./request";
 import styles from "./YourAi.module.css";
 
 const POLL_DELAY_MS = 4_000;
 const POLL_TIMEOUT_MS = 15_000;
 const COPIED_MS = 2_000;
-const SIGNED_OUT_MSG = "You are signed out. Sign in to chat again, then come back here.";
-const BUSY_MSG = "Please try again in a moment.";
 
 type Props = {
   initialTheme: ChatLook | null;
@@ -30,12 +31,8 @@ type Props = {
   address: string;
 };
 
-type ApiResult =
-  | { kind: "ok"; data: YourAiStatus }
-  | { kind: "unauthorized"; message: string }
-  | { kind: "forbidden"; message: string; step: boolean }
-  | { kind: "not_found" }
-  | { kind: "error"; message: string };
+const callSettings = (body: Record<string, unknown>, signal?: AbortSignal) =>
+  postYourAi<YourAiStatus>("/api/ai/settings", body, signal);
 
 function readWaitingFlag(): boolean {
   try {
@@ -64,47 +61,6 @@ function clearWaitingFlag() {
   }
 }
 
-async function callSettings(body: Record<string, unknown>, signal?: AbortSignal): Promise<ApiResult> {
-  try {
-    const res = await fetch("/api/ai/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal,
-    });
-    if (res.status === 404) return { kind: "not_found" };
-    const data = await res.json().catch(() => null);
-    if (res.status === 401) {
-      const msg =
-        typeof data?.error === "string" && data.error.trim() && data.error !== "temporarily_unavailable"
-          ? data.error
-          : SIGNED_OUT_MSG;
-      return { kind: "unauthorized", message: msg };
-    }
-    if (res.status === 403) {
-      const msg =
-        typeof data?.error === "string" && data.error.trim()
-          ? data.error
-          : "Your current membership does not include this feature.";
-      return { kind: "forbidden", message: msg, step: typeof data?.reason === "string" };
-    }
-    if (!res.ok || !data || typeof data !== "object") {
-      const raw = typeof data?.error === "string" ? data.error.trim() : "";
-      const msg =
-        !raw || raw === "temporarily_unavailable"
-          ? BUSY_MSG
-          : raw;
-      return { kind: "error", message: msg };
-    }
-    return { kind: "ok", data: data as YourAiStatus };
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      return { kind: "error", message: "" };
-    }
-    return { kind: "error", message: "Could not reach the Booker App. Try again." };
-  }
-}
-
 export default function YourAiClient({ initialTheme, accountId, fontVariableClass, address }: Props) {
   const { theme, palette } = useChatTheme(initialTheme, accountId);
   const [screen, setScreen] = useState<YourAiScreen | null>(null);
@@ -121,6 +77,12 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const [roomError, setRoomError] = useState("");
   const [roomUncertain, setRoomUncertain] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [wakeOpen, setWakeOpen] = useState(false);
+  const [wakeAddress, setWakeAddress] = useState("");
+  const [wakeKey, setWakeKey] = useState("");
+  const [wakeBusy, setWakeBusy] = useState(false);
+  const [wakeError, setWakeError] = useState("");
+  const [wakeSavedNote, setWakeSavedNote] = useState("");
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const addressRef = useRef<HTMLDivElement>(null);
@@ -131,6 +93,8 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const prevConfirmRef = useRef(false);
   const nameInputId = useId();
   const confirmHeadingId = useId();
+  const wakeAddressId = useId();
+  const wakeKeyId = useId();
 
   const queueRef = useRef<ReturnType<typeof createRoomSwitchQueue> | null>(null);
   if (!queueRef.current) {
@@ -141,6 +105,8 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           const result = await callSettings({ status: true });
           if (result.kind === "ok") {
             setStatus(result.data);
+            const nextScreen = resolveYourAiScreen(result.data, "settings");
+            if (nextScreen !== "settings") setScreen(nextScreen);
             return { ok: true, disabledRooms: result.data.disabledRooms };
           }
           if (result.kind === "unauthorized") {
@@ -155,10 +121,12 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           }
           return { ok: false, error: result.message || BUSY_MSG };
         },
-        send: async (nextDisabled) => {
-          const result = await callSettings({ disabledRooms: nextDisabled });
+        send: async (rooms) => {
+          const result = await callSettings({ rooms });
           if (result.kind === "ok") {
             setStatus(result.data);
+            const nextScreen = resolveYourAiScreen(result.data, "settings");
+            if (nextScreen !== "settings") setScreen(nextScreen);
             return { ok: true, disabledRooms: result.data.disabledRooms };
           }
           if (result.kind === "unauthorized") {
@@ -192,11 +160,27 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       if (next.name && !draftName) {
         setDraftName(next.name);
       }
+      if (typeof next.unread === "number") {
+        try {
+          window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(Math.max(0, next.unread)));
+        } catch {
+          // ignore storage errors
+        }
+      }
       if (next.connected) clearWaitingFlag();
       const waitingActive = current === null ? readWaitingFlag() : false;
-      setScreen(resolveYourAiScreen(next, current, waitingActive));
+      const nextScreen = resolveYourAiScreen(next, current, waitingActive);
+      setScreen(nextScreen);
+      if (current === null && nextScreen === "settings") {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          if (params.get("wake") === "1") setWakeOpen(true);
+        } catch {
+          // ignore
+        }
+      }
     },
-    [draftName],
+    [accountId, draftName],
   );
 
   // Initial status fetch
@@ -253,7 +237,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           void fetch("/api/ai/settings", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ disabledRooms: roomsToSave }),
+            body: JSON.stringify({ rooms: roomsToSave }),
             keepalive: true,
           });
         } catch {
@@ -532,6 +516,75 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     }
   }
 
+  async function handleSaveWake(event: FormEvent) {
+    event.preventDefault();
+    if (wakeBusy) return;
+    const addr = wakeAddress.trim();
+    const key = wakeKey.trim();
+    if (!addr || !key) {
+      setWakeError("Paste both the wake-up address and the key.");
+      return;
+    }
+    setWakeBusy(true);
+    setWakeError("");
+    setWakeSavedNote("");
+    const result = await callSettings({ wake: { address: addr, key } });
+    setWakeBusy(false);
+    if (result.kind === "ok") {
+      setStatus(result.data);
+      setWakeAddress("");
+      setWakeKey("");
+      setWakeSavedNote("Saved. Send a test to confirm it reaches your AI.");
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
+    } else if (result.kind === "not_found") {
+      setScreen("unavailable");
+    } else {
+      setWakeError(result.message || BUSY_MSG);
+    }
+  }
+
+  async function handleWakeTest() {
+    if (wakeBusy) return;
+    setWakeBusy(true);
+    setWakeError("");
+    const result = await callSettings({ wakeTest: true });
+    setWakeBusy(false);
+    if (result.kind === "ok") {
+      window.location.assign("/chat/your-ai/chat");
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
+    } else if (result.kind === "not_found") {
+      setScreen("unavailable");
+    } else {
+      setWakeError(result.message || BUSY_MSG);
+    }
+  }
+
+  async function handleWakeRemove() {
+    if (wakeBusy) return;
+    setWakeBusy(true);
+    setWakeError("");
+    setWakeSavedNote("");
+    const result = await callSettings({ wakeRemove: true });
+    setWakeBusy(false);
+    if (result.kind === "ok") {
+      setStatus(result.data);
+      setWakeAddress("");
+      setWakeKey("");
+      setWakeSavedNote("Wake-up address removed.");
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
+    } else if (result.kind === "not_found") {
+      setScreen("unavailable");
+    } else {
+      setWakeError(result.message || BUSY_MSG);
+    }
+  }
+
   function closeConfirm() {
     setConfirmDisconnect(false);
   }
@@ -541,9 +594,15 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const formattedConnectedApp = formatConnectedApp(status?.connectedApp);
   const isLapsed = status?.lapsed === true;
   const limitedSignIn = status ? isLimitedSignIn(status) : false;
+  const unreadLabel = unreadBadgeText(status?.unread);
+  const wake = status?.wake ?? null;
   const rooms = displayRooms(status?.rooms ?? []);
   const isPaused = Boolean(status?.paused || status?.adminPaused);
-  const headingText = screen === "name" || screen === "waiting" ? "Connect your AI" : "Your AI";
+  const headingText = wakeOpen
+    ? "Wake-up address"
+    : screen === "name" || screen === "waiting"
+      ? "Connect your AI"
+      : "Your AI";
 
   return (
     <main
@@ -813,10 +872,16 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               </div>
 
               <div className={`${styles.card} ${styles.cardRaised}`}>
-                <h3>You are in control</h3>
+                <h3>Chat inside the Booker App</h3>
                 <p className={styles.text}>
-                  You can choose which rooms {botName} may read, pause it, or disconnect it anytime in Your AI settings.
+                  You can message {botName} privately right here. If you want the Booker App to wake {botName} when you write, you can also add its wake-up address and key.
                 </p>
+                <div className={styles.btnRow}>
+                  <a href="/chat/your-ai/chat" className={`${styles.btn} ${styles.btnSoft}`}>
+                    <span>Open chat with {botName}</span>
+                    {unreadLabel && <span className={styles.unreadBadge}>{unreadLabel}</span>}
+                  </a>
+                </div>
               </div>
 
               <div className={styles.spacer} />
@@ -880,7 +945,105 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 )}
               </div>
 
-              {confirmDisconnect ? (
+              {wakeOpen ? (
+                <form onSubmit={handleSaveWake} style={{ display: "contents" }} data-your-ai-wake>
+                  <div className={styles.card}>
+                    <h3>Let the Booker App wake {botName}</h3>
+                    <p className={styles.muted}>
+                      Catching up inside your AI app already works. Ask your AI for a wake-up address and key, then paste both below.
+                    </p>
+                    {wake && (
+                      <p className={styles.text}>
+                        Saved for <strong>{wake.host}</strong>
+                        {wake.ok === true
+                          ? " (tested)"
+                          : wake.ok === false
+                            ? " (last test did not reach your AI)"
+                            : " (not tested yet)"}
+                      </p>
+                    )}
+                    <div className={styles.field}>
+                      <label htmlFor={wakeAddressId}>Wake-up address</label>
+                      <input
+                        id={wakeAddressId}
+                        name="wake-address"
+                        className={styles.input}
+                        type="url"
+                        value={wakeAddress}
+                        onChange={(e) => {
+                          setWakeAddress(e.target.value);
+                          if (wakeError) setWakeError("");
+                        }}
+                        placeholder="https://..."
+                        autoComplete="off"
+                        disabled={wakeBusy}
+                      />
+                    </div>
+                    <div className={styles.field}>
+                      <label htmlFor={wakeKeyId}>Key</label>
+                      <input
+                        id={wakeKeyId}
+                        name="wake-key"
+                        className={styles.input}
+                        type="password"
+                        value={wakeKey}
+                        onChange={(e) => {
+                          setWakeKey(e.target.value);
+                          if (wakeError) setWakeError("");
+                        }}
+                        placeholder="Paste key"
+                        autoComplete="new-password"
+                        disabled={wakeBusy}
+                      />
+                      <p className={styles.muted}>The key is never shown again after you save it.</p>
+                    </div>
+                    <p
+                      className={`${styles.feedbackSlot} ${wakeError ? styles.feedbackError : styles.feedbackStatus}`}
+                      role={wakeError ? "alert" : "status"}
+                    >
+                      {wakeError || wakeSavedNote}
+                    </p>
+                    <div className={styles.btnRow}>
+                      <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={wakeBusy}>
+                        {wakeBusy ? "Saving..." : "Save"}
+                      </button>
+                      {wake && (
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${styles.btnSoft}`}
+                          disabled={wakeBusy}
+                          onClick={handleWakeTest}
+                        >
+                          Send a test
+                        </button>
+                      )}
+                    </div>
+                    {wake && (
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnDanger} ${styles.btnFull}`}
+                        disabled={wakeBusy}
+                        onClick={handleWakeRemove}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <div className={styles.spacer} />
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnFull}`}
+                    onClick={() => {
+                      setWakeOpen(false);
+                      setWakeError("");
+                      setWakeSavedNote("");
+                      setWakeKey("");
+                    }}
+                  >
+                    Back to Your AI
+                  </button>
+                </form>
+              ) : confirmDisconnect ? (
                 <div
                   className={styles.confirmCard}
                   role="dialog"
@@ -920,6 +1083,20 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </div>
               ) : isLapsed ? (
                 <>
+                  {wake && (
+                    <div className={`${styles.card} ${styles.cardRaised}`}>
+                      <h3>Wake-up address</h3>
+                      <p className={styles.muted}>Saved for {wake.host}.</p>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnDanger}`}
+                        disabled={wakeBusy}
+                        onClick={handleWakeRemove}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
                   <p
                     className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
                     role={error ? "alert" : undefined}
@@ -945,11 +1122,102 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </>
               ) : (
                 <>
+                  {!limitedSignIn && (
+                    <div className={`${styles.card} ${styles.cardRaised}`}>
+                      <h3>Private chat</h3>
+                      <div className={styles.btnRow}>
+                        <a href="/chat/your-ai/chat" className={`${styles.btn} ${styles.btnPrimary}`} data-open-ai-chat>
+                          <span>Open chat with {botName}</span>
+                          {unreadLabel && <span className={styles.unreadBadge} data-your-ai-unread>{unreadLabel}</span>}
+                        </a>
+                      </div>
+                      {wake ? (
+                        <>
+                          <p className={styles.muted}>
+                            Wake-up address saved ({wake.host}).
+                            {wake.ok === true
+                              ? " Tested."
+                              : wake.ok === false
+                                ? " Last test did not reach your AI."
+                                : " Not tested yet."}
+                          </p>
+                          <div className={styles.btnRow}>
+                            {!isPaused && (
+                              <button
+                                type="button"
+                                className={`${styles.btn} ${styles.btnSoft}`}
+                                disabled={wakeBusy}
+                                onClick={handleWakeTest}
+                              >
+                                Send a test
+                              </button>
+                            )}
+                            {!isPaused && (
+                              <button
+                                type="button"
+                                className={styles.btn}
+                                onClick={() => {
+                                  setWakeError("");
+                                  setWakeSavedNote("");
+                                  setWakeOpen(true);
+                                }}
+                              >
+                                Update
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={`${styles.btn} ${styles.btnDanger}`}
+                              disabled={wakeBusy}
+                              onClick={handleWakeRemove}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <p className={styles.muted}>
+                            {botName} checks in on its own, or you can add a wake-up address so the Booker App can wake it.
+                          </p>
+                          {!isPaused && (
+                            <button
+                              type="button"
+                              className={`${styles.btn} ${styles.btnSoft}`}
+                              onClick={() => {
+                                setWakeError("");
+                                setWakeSavedNote("");
+                                setWakeOpen(true);
+                              }}
+                            >
+                              Set up wake-up
+                            </button>
+                          )}
+                        </>
+                      )}
+                      {wakeError && (
+                        <p className={`${styles.feedbackSlot} ${styles.feedbackError}`} role="alert">
+                          {wakeError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {limitedSignIn ? (
                     <div className={`${styles.card} ${styles.cardRaised}`}>
                       <p className={styles.text}>
                         To see and change the rooms, sign in with your Rob Booker email and password.
                       </p>
+                      {wake && (
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${styles.btnDanger}`}
+                          disabled={wakeBusy}
+                          onClick={handleWakeRemove}
+                        >
+                          Remove wake-up address
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className={`${styles.card} ${isPaused || roomUncertain ? styles.cardDimmed : ""}`}>
@@ -972,7 +1240,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                                 className={styles.switchBtn}
                                 disabled={isPaused || roomUncertain}
                                 data-room-switch={room.slug}
-                                onClick={() => queueRef.current?.toggle(room.slug)}
+                                onClick={() => queueRef.current?.set(room.slug, !enabled)}
                               >
                                 <span className={styles.switchTrack} aria-hidden="true" />
                               </button>
