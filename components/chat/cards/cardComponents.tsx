@@ -20,6 +20,7 @@ const LiveVideoCard = dynamic(() => import("./LiveVideoCard"), { ssr: false });
 import publicStyles from "../PublicChat.module.css";
 import styles from "./cards.module.css";
 import DmInboxCard, { type DmInboxCardProps } from "./DmInboxCard";
+import type { CardResume } from "./CardStackFrame";
 
 // Loaded only when someone puts the table on a card, as the single chat does.
 const ChatGainersTable = dynamic(() => import("../ChatGainersTable"), { ssr: false });
@@ -55,6 +56,8 @@ export type CardBodyProps = {
   onSkipLatest: (handler: (() => void) | null) => void;
   /** A name in a chat card was asked to message privately. */
   onPrivateMessage: (otherId: string) => void;
+  /** Card stacks: where a chat card was left, so it comes back there (CardStackFrame). */
+  resume?: CardResume;
   /** #660: for a Direct messages card: the conversations, and which one this card has open. */
   dms?: Pick<DmInboxCardProps, "conversations" | "openId" | "onOpen" | "onBack">;
 };
@@ -66,7 +69,7 @@ export type CardComponent = {
 };
 
 /** A room or a DM: the same PublicChat pane Quad shows. */
-function ChatCardBody({ type, source, visible, active, chat, allowedRooms, onSkipLatest, onPrivateMessage }: CardBodyProps) {
+function ChatCardBody({ type, source, visible, active, chat, allowedRooms, onSkipLatest, onPrivateMessage, resume }: CardBodyProps) {
   const room = type === "room" ? (source as ChatRoom) : chat.room;
   return (
     <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name={type === "dm" ? "DM card" : "Room card"} detail={source}>
@@ -89,6 +92,7 @@ function ChatCardBody({ type, source, visible, active, chat, allowedRooms, onSki
         onSkipLatest,
         conversationId: type === "dm" ? source : undefined,
         onPrivateMessage,
+        ...resume,
       }}
     />
     </PanelErrorBoundary>

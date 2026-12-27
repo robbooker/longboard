@@ -134,11 +134,11 @@ try{
  assert.ok(await p.$eval(dmList,a=>a.textContent.includes('Bob')&&a.textContent.includes('Dave')),'the single chat with its DM list');
  await p.goto(base+'/chat/quad');await p.waitForSelector('select');await unread('3 unread DMs');
 
- // Two panes set to Direct messages (it may repeat; rooms and single conversations may not).
+ // Two panes set to Direct messages (card stacks: anything may be on more than one pane).
  await p.select(`${pane(2)} select`,'dms');await p.waitForSelector(`${pane(2)} [data-dm-card="list"]`);
  await p.select(`${pane(4)} select`,'dms');await p.waitForSelector(`${pane(4)} [data-dm-card="list"]`);
  assert.equal(await p.$eval(`${pane(1)} select option[value="dms"]`,o=>o.disabled),false,'Direct messages stays available');
- assert.equal(await p.$eval(`${pane(2)} select option[value="room:main"]`,o=>o.disabled),true,'a room is still one pane only');
+ assert.equal(await p.$eval(`${pane(2)} select option[value="room:main"]`,o=>o.disabled),false,'card stacks: a room may be on more than one pane');
  assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.getItem('rb-chat-quad-v1:test-account'))),['room:main','dms',`dm:${carol.id}`,'dms'],'saved the way pane choices are saved');
  // The list, with unread marked as in the DM list.
  assert.deepEqual(await rows(pane(2)),listed({Bob:'2',Dave:'1'}));
@@ -277,11 +277,11 @@ try{
  // Open, reply, back, all in the one card; the others stay as they were.
  await openIn(card(2),'Bob');await openIn(card(5),'Dave');
  assert.equal(await state(card(4)),'list');
- // The Six picker treats a conversation open in a Direct messages card as on another card.
+ // The Six picker treats a conversation open in a Direct messages card as in use there.
  await p.click(`${card(6)} button[aria-label="Change card 6"]`);await p.waitForSelector(`${card(6)} [data-card-picker]`);
  await p.click(`${card(6)} [data-card-picker] input[value="dm"]`);
- assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] option:disabled`,o=>o.map(e=>e.value)),[carol.id,bob.id,dave.id].sort(),'Carol has a card; Bob and Dave are open in Direct messages cards');
- assert.equal(await p.$eval(`${card(6)} [data-card-picker] select`,e=>e.value),erin.id,'the first one free is offered');
+ assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] option:disabled`,o=>o.map(e=>e.value)),[bob.id,dave.id].sort(),'Bob and Dave are open in Direct messages cards; Carol, who has a card of her own, may have another (card stacks)');
+ assert.equal(await p.$eval(`${card(6)} [data-card-picker] select`,e=>e.value),carol.id,'the first one free is offered (Bob is open in a Direct messages card; Carol is not)');
  await p.keyboard.press('Escape');await p.waitForSelector(`${card(6)} [data-card-picker]`,{hidden:true});
  assert.equal(await p.$eval(`${card(2)} [data-dm-card="conversation"] strong`,e=>e.textContent),'Bob');
  assert.equal(await p.$eval(`${card(5)} [data-dm-card="conversation"] strong`,e=>e.textContent),'Dave');

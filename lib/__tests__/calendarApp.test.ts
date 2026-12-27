@@ -60,7 +60,7 @@ describe("Calendar of Events app", () => {
     }
   });
 
-  it("can be put on a Six card and a Quad pane by a member who has it, once per view", () => {
+  it("can be put on a Six card and a Quad pane by a member who has it, on more than one if they like", () => {
     const options: CardOptions = { rooms: ["social"], conversations: [], gainersTable: false, apps: ["reader", "calendar"] };
     expect(availableCardTypes(options).map((d) => d.type)).toContain("app");
     expect(CARD_DEFINITIONS.app.sources(options)).toEqual([
@@ -68,7 +68,7 @@ describe("Calendar of Events app", () => {
       { source: "calendar", label: "Calendar of Events" },
     ]);
     const card = { type: "app" as const, source: "calendar" };
-    expect(validateCardLayout([card, card, null, null, null, null], options)).toEqual([card, null, null, null, null, null]);
+    expect(validateCardLayout([card, card, null, null, null, null], options)).toEqual([card, card, null, null, null, null]);
     expect(quadKeyToCard("app:calendar")).toEqual(card);
 
     const choices = quadChoices(["social"], [], ["calendar"]);

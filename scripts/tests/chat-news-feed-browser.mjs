@@ -174,7 +174,8 @@ try{
  assert.ok(await p.$eval('section[data-card="1"] [data-news-feed]',e=>e.scrollHeight>e.clientHeight&&getComputedStyle(e).overflowY==='auto'),'the card scrolls inside itself');
  await p.click('section[data-card="4"] button[aria-label="Choose card 4"]');await p.waitForSelector('section[data-card="4"] [data-card-picker]');
  await p.click('section[data-card="4"] [data-card-picker] input[value="news"]');
- assert.match(await p.$eval('section[data-card="4"] [data-card-picker]',e=>e.textContent),/Already on another card/,'one News Feed per view');
+ // Card stacks: the News Feed may be on a second card too, so the picker offers it again.
+ assert.doesNotMatch(await p.$eval('section[data-card="4"] [data-card-picker]',e=>e.textContent),/Already on another card/);assert.equal(await p.$eval('section[data-card="4"] [data-card-picker] button[type=submit]',e=>e.disabled),false,'the News Feed can be on more than one card');
  await p.keyboard.press('Escape');
  // Move it: clear card 1, pick the News Feed for card 4; the layout is saved with it.
  await p.click('section[data-card="1"] button[aria-label="Remove card 1"]');

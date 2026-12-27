@@ -2,7 +2,7 @@
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { handleChatKeyDown } from "@/lib/chatKeyboard";
 import { roomHasSummaries, type ChatRoom, type PublicChatMessage } from "@/lib/publicChat";
-import { useRef, useState, type Dispatch, type FormEvent, type RefObject, type SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type FormEvent, type RefObject, type SetStateAction } from "react";
 import { AttachmentPicker } from "../ChatAttachments";
 import composerStyles from "../ChatComposer.module.css";
 import { GifComposer } from "../ChatGif";
@@ -76,6 +76,8 @@ export default function RoomComposer({
   const voiceStart = useRef<(() => void) | null>(null);
   const typingChannel = member ? chatTypingRoomChannel(room) : null;
   const onTyping = useTypingSender(typingChannel);
+  // A pane's own id: the same room may be on two panes (card stacks).
+  const feedbackId = useId();
   const [pollOpen, setPollOpen] = useState(false);
   // #549: public-webinar-only sign-ins have a clean text-only composer (no "+" menu, no polls/files/voice/GIFs).
   const showAddMenu = canAttach || canCreatePolls;
@@ -148,7 +150,7 @@ export default function RoomComposer({
             value={body}
             rows={1}
             aria-label={`Message ${roomLabel}`}
-            aria-describedby={pane ? `feedback-${room}` : "longboard-chat-feedback"}
+            aria-describedby={pane ? feedbackId : "longboard-chat-feedback"}
             aria-invalid={sendState === "error" || overLimit}
             onKeyDown={(event) => {
               // ↑ in an empty box edits your last message, like Slack (QUICK-SWITCH).
@@ -200,7 +202,7 @@ export default function RoomComposer({
       <ComposerLinkPreview body={body} />
       <div className={styles.composerHint} data-has-feedback={Boolean(feedback)}>
         <p
-          id={pane ? `feedback-${room}` : "longboard-chat-feedback"}
+          id={pane ? feedbackId : "longboard-chat-feedback"}
           className={styles.feedback}
           data-error={Boolean(error) || overLimit}
           aria-live="polite"

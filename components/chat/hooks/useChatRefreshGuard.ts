@@ -1,7 +1,11 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { readChatDraft, saveChatDraft } from "@/lib/chatRefreshDrafts";
-/** Only text drafts are persisted, never received messages or file objects. */
+import { joinDraftTwins } from "@/lib/chatDraftTwins";
+/**
+ * Only text drafts are persisted, never received messages or file objects.
+ * The same conversation on two panes (card stacks) shares one draft: lib/chatDraftTwins.ts.
+ */
 export function useChatRefreshGuard(
   owner: string | undefined,
   scope: string | null,
@@ -9,10 +13,24 @@ export function useChatRefreshGuard(
   setText: (text: string) => void,
   busy: boolean,
   beforeRefresh?: () => void,
+  /** Sets the text to exactly what a twin composer holds. Needed when `setText` merges instead. */
+  mirror: (text: string) => void = setText,
 ) {
-  const latest = useRef({ owner, scope, text, setText, busy, beforeRefresh });
-  latest.current = { owner, scope, text, setText, busy, beforeRefresh };
+  const latest = useRef({ owner, scope, text, setText, busy, beforeRefresh, mirror });
+  latest.current = { owner, scope, text, setText, busy, beforeRefresh, mirror };
   const restored = useRef("");
+  const twins = useRef<ReturnType<typeof joinDraftTwins> | null>(null);
+  useEffect(() => {
+    if (!owner || !scope) return;
+    const joined = joinDraftTwins(`${owner}:${scope}`, (next) => {
+      if (latest.current.text !== next) latest.current.mirror(next);
+    });
+    twins.current = joined;
+    return () => {
+      joined.leave();
+      if (twins.current === joined) twins.current = null;
+    };
+  }, [owner, scope]);
   useEffect(() => {
     const token = owner && scope ? `${owner}:${scope}` : "";
     if (!token) {
@@ -37,6 +55,7 @@ export function useChatRefreshGuard(
     } catch {
       /* Refresh guard reports persistence failure. */
     }
+    twins.current?.publish(latest.current.text);
   }, [owner, scope, text]);
   useEffect(() => {
     const guard = (event: Event) => {

@@ -1,5 +1,5 @@
-// #379 Six view: the card registry. A card is one slot of a multi-card view (Six today; Quad keeps
-// its own saved format, see quadKeyToCard below). Each card type says what it is, which sources a
+// #379 Six view: the card registry. A card is what one spot of a multi-card view shows (Six today;
+// Quad keeps its own saved format, see quadKeyToCard below). A spot may hold a stack of cards. Each card type says what it is, which sources a
 // member may pick for it, and how to check a saved source. Rendering lives in
 // components/chat/cards/cardComponents.tsx, keyed by the same type, so this file stays free of
 // React and the server route (app/api/chat/card-layout) validates with exactly these rules.
@@ -13,6 +13,7 @@ import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 import type { DirectConversation } from "./chatDirectMessages";
 import { DMS_CARD_LABEL, DMS_QUAD_KEY, liveVideoLabel, quadChoices } from "./chatQuad";
 import { chatAppsIn, type ChatAppId } from "./chatApps";
+import { STACK_CAP, emptyStack, stackFilter, stackOf, type CardStack } from "./chatCardStacks";
 
 /** Card types in this release. Future: "shortscout-stock" (source: ticker), "chart" (source: ticker + timeframe). */
 export const CARD_TYPES = ["room", "dms", "dm", "video", "gainers-table", "news", "app"] as const;
@@ -20,8 +21,14 @@ export type CardType = (typeof CARD_TYPES)[number];
 
 /** One filled slot. `source` is what the card shows: a room slug, a conversation id, "" for a one-of-a-kind card. */
 export type CardSlot = { type: CardType; source: string };
+/**
+ * A saved spot. `type` and `source` are the card it shows. A spot holding more than one card (a
+ * card stack, lib/chatCardStacks.ts) also carries the whole stack in order and which one is shown
+ * (`at`); a spot with one card is saved exactly as it was before stacks.
+ */
+export type SavedCardSlot = CardSlot & { stack?: CardSlot[]; at?: number };
 /** A saved layout: one entry per slot, null for an empty slot. */
-export type CardLayout = (CardSlot | null)[];
+export type CardLayout = (SavedCardSlot | null)[];
 
 /** What the member can reach, as the server decided it. Every card type reads only this. */
 export type CardOptions = {
@@ -54,12 +61,6 @@ export type CardDefinition = {
   hasSource: boolean;
   /** Which sources this member may pick. Empty: the type is not offered to this member. */
   sources: (options: CardOptions) => CardSource[];
-  /**
-   * May the same type + source fill two slots? Chat cards may not: two live copies of one room would
-   * fight over drafts and read marks. A future chart card could allow it (same ticker, two timeframes
-   * are different sources anyway).
-   */
-  allowDuplicates?: boolean;
 };
 
 export const CARD_DEFINITIONS: Record<CardType, CardDefinition> = {
@@ -75,13 +76,12 @@ export const CARD_DEFINITIONS: Record<CardType, CardDefinition> = {
       })),
   },
   // #660: the member's whole DM list; a conversation opens inside the card. Several cards may show
-  // it (each opens its own conversation), so it is the one chat card allowed to repeat.
+  // it (each opens its own conversation).
   dms: {
     type: "dms",
     label: DMS_CARD_LABEL,
     description: "All your private conversations; open one right in this card",
     hasSource: false,
-    allowDuplicates: true,
     sources: (options) => (options.dms ? [{ source: "", label: DMS_CARD_LABEL }] : []),
   },
   dm: {
@@ -136,7 +136,7 @@ export const CARD_DEFINITIONS: Record<CardType, CardDefinition> = {
     sources: (options) => chatAppsIn(options.apps).map((app) => ({ source: app.id, label: app.label })),
   },
   // "shortscout-stock": { label: "ShortScout stock", hasSource: true, sources: tickers the member follows… },
-  // "chart": { label: "Chart", hasSource: true, allowDuplicates: true, sources: … },
+  // "chart": { label: "Chart", hasSource: true, sources: … },
 };
 
 export const SIX_SLOTS = 6;
@@ -160,41 +160,78 @@ export function cardSource(slot: CardSlot, options: CardOptions): CardSource | n
 /**
  * Checks a saved or submitted layout against what the member can reach now. Bad entries become
  * empty slots in place, so the cards around them don't move: unknown types, sources the member
- * can't reach (rooms they left, DMs that were blocked, Gainers Table without Gainers), repeats,
- * and anything that isn't a card. Always returns exactly `size` slots.
+ * can't reach (rooms they left, DMs that were blocked, Gainers Table without Gainers), and anything
+ * that isn't a card. In a spot holding a stack, the cards the member can't reach are dropped from
+ * the stack and the rest stay. The same card may be in more than one spot. Always returns exactly
+ * `size` slots.
  */
 export function validateCardLayout(value: unknown, options: CardOptions, size = SIX_SLOTS): CardLayout {
-  const seen = new Set<string>();
   const allowed = new Map(CARD_TYPES.map((type) => [type, new Set(CARD_DEFINITIONS[type].sources(options).map((s) => s.source))]));
+  const card = (entry: unknown): CardSlot | null => {
+    if (!entry || typeof entry !== "object") return null;
+    const { type, source } = entry as { type?: unknown; source?: unknown };
+    return isCardType(type) && typeof source === "string" && allowed.get(type)!.has(source) ? { type, source } : null;
+  };
   return Array.from({ length: size }, (_, i) => {
     const entry: unknown = Array.isArray(value) ? value[i] : null;
     if (!entry || typeof entry !== "object") return null;
-    const { type, source } = entry as { type?: unknown; source?: unknown };
-    if (!isCardType(type) || typeof source !== "string" || !allowed.get(type)!.has(source)) return null;
-    const slot = { type, source };
-    if (!CARD_DEFINITIONS[type].allowDuplicates) {
-      if (seen.has(cardKey(slot))) return null;
-      seen.add(cardKey(slot));
-    }
-    return slot;
+    const saved = (entry as { stack?: unknown }).stack;
+    if (!Array.isArray(saved)) return card(entry);
+    // A stack: `at` is counted in the saved list, so the card being shown is found before any are dropped.
+    const whole = stackOf(saved.filter((c): c is CardSlot => !!c && typeof c === "object" && isCardType((c as CardSlot).type) && typeof (c as CardSlot).source === "string"), (entry as { at?: unknown }).at, cardKey);
+    return stackToSavedSlot(stackFilter(whole, (c) => !!card(c)));
   });
 }
 
-/** Strict shape check for what a browser sends: a list of at most `size` cards or nulls. */
+/** One spot's stack as it is saved: null when empty, the plain card when it holds one. */
+export function stackToSavedSlot(stack: CardStack<CardSlot>): SavedCardSlot | null {
+  const cards = stack.cards.map(({ type, source }) => ({ type, source }));
+  if (!cards.length) return null;
+  const at = Math.min(stack.at, cards.length - 1);
+  return cards.length === 1 ? cards[0] : { ...cards[at], stack: cards, at };
+}
+
+/** A saved spot as a stack. */
+export function savedSlotToStack(slot: SavedCardSlot | null): CardStack<CardSlot> {
+  if (!slot) return emptyStack<CardSlot>();
+  return Array.isArray(slot.stack) && slot.stack.length ? stackOf(slot.stack, slot.at, cardKey) : { cards: [{ type: slot.type, source: slot.source }], at: 0 };
+}
+export const layoutToStacks = (layout: CardLayout): CardStack<CardSlot>[] => layout.map(savedSlotToStack);
+export const stacksToLayout = (stacks: readonly CardStack<CardSlot>[]): CardLayout => stacks.map(stackToSavedSlot);
+
+const isPlainCardShape = (entry: unknown, keys: readonly string[]) =>
+  !!entry &&
+  typeof entry === "object" &&
+  !Array.isArray(entry) &&
+  typeof (entry as CardSlot).type === "string" &&
+  typeof (entry as CardSlot).source === "string" &&
+  (entry as CardSlot).source.length <= 80 &&
+  Object.keys(entry).every((k) => keys.includes(k));
+
+/**
+ * Strict shape check for what a browser sends: a list of at most `size` cards or nulls. A card may
+ * carry its stack: up to STACK_CAP plain cards and the place of the one shown.
+ */
 export function isCardLayoutShape(value: unknown, size = SIX_SLOTS): value is unknown[] {
   return (
     Array.isArray(value) &&
     value.length <= size &&
-    value.every(
-      (entry) =>
-        entry === null ||
-        (typeof entry === "object" &&
-          !Array.isArray(entry) &&
-          typeof (entry as CardSlot).type === "string" &&
-          typeof (entry as CardSlot).source === "string" &&
-          (entry as CardSlot).source.length <= 80 &&
-          Object.keys(entry).every((k) => k === "type" || k === "source")),
-    )
+    value.every((entry) => {
+      if (entry === null) return true;
+      if (!isPlainCardShape(entry, ["type", "source", "stack", "at"])) return false;
+      const { stack, at } = entry as { stack?: unknown; at?: unknown };
+      if (stack === undefined) return at === undefined;
+      return (
+        Array.isArray(stack) &&
+        stack.length >= 1 &&
+        stack.length <= STACK_CAP &&
+        stack.every((c) => isPlainCardShape(c, ["type", "source"])) &&
+        typeof at === "number" &&
+        Number.isInteger(at) &&
+        at >= 0 &&
+        at < stack.length
+      );
+    })
   );
 }
 
@@ -215,6 +252,12 @@ export function defaultSixLayout(quadSaved: unknown, options: CardOptions): Card
   const wanted: CardSlot[] = Array.isArray(quadSaved) ? quadSaved.map(quadKeyToCard).filter((c): c is CardSlot => !!c) : [];
   wanted.push({ type: "gainers-table", source: "" });
   for (const room of CARD_DEFINITIONS.room.sources(options)) wanted.push({ type: "room", source: room.source });
-  const valid = validateCardLayout(wanted, options, wanted.length).filter((c): c is CardSlot => !!c);
+  // Each card once here: this is a first layout, so a repeat would only waste a spot.
+  const seen = new Set<string>();
+  const valid = validateCardLayout(wanted, options, wanted.length).filter((c): c is CardSlot => {
+    if (!c || (c.type !== "dms" && seen.has(cardKey(c)))) return false;
+    seen.add(cardKey(c));
+    return true;
+  });
   return validateCardLayout(valid.slice(0, SIX_SLOTS), options);
 }

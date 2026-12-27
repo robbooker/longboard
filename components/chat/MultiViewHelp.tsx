@@ -1,6 +1,12 @@
 "use client";
 // The "?" (Ask Booker Bot) in the toolbar of the Dual, Quad and Six views. Only this button is part
 // of the page; the panel and everything it needs download when the "?" is first pressed.
+//
+// Card stacks: each pane (Dual, Quad) or card spot (Six) can hold several cards. Booker Bot works
+// on the card that is showing. Asked to open a room, it shows that room's card if a stack already
+// has it, adds it to the stack you last used when there is space, and only takes the place of the
+// card showing when that stack is full (it says so before you agree). Its words for this are in
+// lib/chatHelperMultiView.ts.
 import dynamic from "next/dynamic";
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { MultiViewHelperHost } from "@/lib/chatHelperMultiView";

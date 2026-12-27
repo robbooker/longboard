@@ -60,7 +60,7 @@ describe("six layout validation", () => {
     ];
     expect(validateCardLayout(layout, options)).toEqual([...layout, null, null]);
   });
-  it("empties unknown types, unreachable sources, blocked DMs and repeats in place", () => {
+  it("empties unknown types, unreachable sources and blocked DMs in place, and keeps the same card in two spots", () => {
     expect(
       validateCardLayout(
         [
@@ -73,20 +73,20 @@ describe("six layout validation", () => {
         ],
         options,
       ),
-    ).toEqual([null, null, null, null, { type: "room", source: "main" }, null]);
+    ).toEqual([null, null, null, null, { type: "room", source: "main" }, { type: "room", source: "main" }]);
   });
-  it("#383: gives the News Feed only to members who can see Gainers, once, with no source", () => {
+  it("#383: gives the News Feed only to members who can see Gainers, with no source", () => {
     const news = { type: "news", source: "" };
     expect(CARD_DEFINITIONS.news.sources(options)).toEqual([{ source: "", label: "News Feed" }]);
     expect(validateCardLayout([news], { ...options, gainersTable: false })[0]).toBeNull();
-    expect(validateCardLayout([news, news, { type: "news", source: "AAPL" }], options).slice(0, 3)).toEqual([news, null, null]);
+    expect(validateCardLayout([news, news, { type: "news", source: "AAPL" }], options).slice(0, 3)).toEqual([news, news, null]);
   });
-  it("#406: offers the Reader app only to members the server says may use it, once", () => {
+  it("#406: offers the Reader app only to members the server says may use it", () => {
     const reader = { type: "app", source: "reader" };
     expect(CARD_DEFINITIONS.app.sources(options)).toEqual([{ source: "reader", label: "Reader" }]);
     expect(CARD_DEFINITIONS.app.sources({ ...options, apps: [] })).toEqual([]);
     expect(availableCardTypes({ ...options, apps: [] }).map((d) => d.type)).not.toContain("app");
-    expect(validateCardLayout([reader, reader, { type: "app", source: "chess" }], options).slice(0, 3)).toEqual([reader, null, null]);
+    expect(validateCardLayout([reader, reader, { type: "app", source: "chess" }], options).slice(0, 3)).toEqual([reader, reader, null]);
     expect(validateCardLayout([reader], { ...options, apps: [] })[0]).toBeNull();
   });
   it("#506: offers a room's live video only where live video is set up, for rooms the member can read", () => {
@@ -96,17 +96,17 @@ describe("six layout validation", () => {
     expect(availableCardTypes(options).map((d) => d.type)).not.toContain("video");
     expect(CARD_DEFINITIONS.video.sources(live).map((s) => s.source)).toEqual(["main", "social", "gainers"]);
     expect(CARD_DEFINITIONS.video.sources(live)[0].label).toBe("LB live video");
-    // The room's chat and its video are different cards; the same video twice is not.
-    expect(validateCardLayout([{ type: "room", source: "main" }, video, video], live).slice(0, 3)).toEqual([{ type: "room", source: "main" }, video, null]);
+    // The room's chat and its video are different cards, and the same video may be in two spots.
+    expect(validateCardLayout([{ type: "room", source: "main" }, video, video], live).slice(0, 3)).toEqual([{ type: "room", source: "main" }, video, video]);
     // A room the member can't read, or live video switched off: cleared.
     expect(validateCardLayout([{ type: "video", source: "shortscout" }], live)[0]).toBeNull();
     expect(validateCardLayout([video], options)[0]).toBeNull();
     expect(quadKeyToCard("video:main")).toEqual(video);
   });
-  it("gives the Gainers Table only to members who can see Gainers, once", () => {
+  it("gives the Gainers Table only to members who can see Gainers", () => {
     const table = { type: "gainers-table", source: "" };
     expect(validateCardLayout([table], { ...options, gainersTable: false })[0]).toBeNull();
-    expect(validateCardLayout([table, table], options).slice(0, 2)).toEqual([table, null]);
+    expect(validateCardLayout([table, table], options).slice(0, 2)).toEqual([table, table]);
     expect(validateCardLayout([{ type: "gainers-table", source: "x" }], options)[0]).toBeNull();
   });
   it("survives corrupt saved data", () => {

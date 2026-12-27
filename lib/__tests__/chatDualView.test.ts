@@ -27,7 +27,8 @@ describe('Dual view',()=>{
  it('keeps two panes in the saved layout',()=>{
   const options=quadChoices(['main','gainers'],[]);
   expect(validateQuadLayout(['room:gainers','room:main','room:main'],options,2)).toEqual(['room:gainers','room:main']);
-  expect(validateQuadLayout(['room:main','room:main'],options,2)).toEqual(['room:main','']);
+  // Card stacks: the same room may be on both panes.
+  expect(validateQuadLayout(['room:main','room:main'],options,2)).toEqual(['room:main','room:main']);
   expect(validateQuadLayout(null,options,2)).toEqual(['','']);
  });
 });

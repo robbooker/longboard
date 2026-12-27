@@ -53,6 +53,8 @@ import {
   cardKey,
   cardSource,
   defaultSixLayout,
+  layoutToStacks,
+  stacksToLayout,
   validateCardLayout,
   type CardDefinition,
   type CardLayout,
@@ -60,6 +62,8 @@ import {
   type CardSlot,
   type CardType,
 } from "@/lib/chatCards";
+import { STACK_FULL_NOTE, applyStackEdit, emptyStack, keepStackPositions, onNewCardPage, stackGo, stackIsFull, stacksStructure, visibleCard, type CardStack, type StackEdit } from "@/lib/chatCardStacks";
+import CardStackFrame from "./cards/CardStackFrame";
 import type { DirectConversation } from "@/lib/chatDirectMessages";
 import type { ChatRoom } from "@/lib/publicChat";
 import quad from "./QuadChat.module.css";
@@ -67,7 +71,8 @@ import { useChatTheme } from "./room/useChatTheme";
 import publicStyles from "./PublicChat.module.css";
 import styles from "./SixChat.module.css";
 
-const EMPTY: CardLayout = Array(SIX_SLOTS).fill(null);
+type SixStack = CardStack<CardSlot>;
+const noStacks = (): SixStack[] => Array.from({ length: SIX_SLOTS }, () => emptyStack<CardSlot>());
 const NO_CONVERSATIONS: DirectConversation[] = [];
 
 /** #494: the single chat's bell, on the Six view's shared activity. */
@@ -96,7 +101,7 @@ function CardPicker({
   index,
   current,
   options,
-  layout,
+  adding,
   openInCards,
   onApply,
   onClose,
@@ -104,7 +109,8 @@ function CardPicker({
   index: number;
   current: CardSlot | null;
   options: CardOptions;
-  layout: CardLayout;
+  /** Card stacks: this is the new card page, so the choice is added to the stack, not put in place of a card. */
+  adding?: boolean;
   /** #660: the conversations open in Direct messages cards; they are in use, like one on a card. */
   openInCards: Array<string | null>;
   onApply: (slot: CardSlot) => void;
@@ -114,18 +120,18 @@ function CardPicker({
   const types = availableCardTypes(options);
   const [type, setType] = useState<CardType>(current?.type ?? types[0]?.type ?? "room");
   const definition = CARD_DEFINITIONS[type];
-  const taken = new Set(layout.flatMap((slot, i) => (slot && i !== index ? [cardKey(slot)] : [])));
-  const inUse = (kind: CardDefinition, value: string) =>
-    (!kind.allowDuplicates && taken.has(cardKey({ type: kind.type, source: value }))) ||
-    (kind.type === "dm" && openInCards.includes(value));
+  // The same room, DM or app may be on more than one card. Only a conversation that is open inside
+  // a Direct messages card stays there (#660).
+  const inUse = (kind: CardDefinition, value: string) => kind.type === "dm" && openInCards.includes(value);
   const sources = definition.sources(options).map((s) => ({ ...s, taken: inUse(definition, s.source) }));
   const firstFree = sources.find((s) => !s.taken)?.source ?? "";
   const [source, setSource] = useState(current?.source ?? firstFree);
   const chosen = sources.find((s) => s.source === source && !s.taken);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    panel.current?.querySelector<HTMLInputElement>("input:checked, input")?.focus();
-  }, []);
+    // The new card page is reached by swiping or by the arrows: the keyboard stays where it was.
+    if (!adding) panel.current?.querySelector<HTMLInputElement>("input:checked, input")?.focus();
+  }, [adding]);
   return (
     <div
       ref={panel}
@@ -146,7 +152,7 @@ function CardPicker({
           if (chosen) onApply({ type, source: chosen.source });
         }}
       >
-        <h3 id={`${id}-title`}>Card {index + 1}: what should it show?</h3>
+        <h3 id={`${id}-title`}>{adding ? "New card: what do you want here?" : `Card ${index + 1}: what should it show?`}</h3>
         <fieldset>
           <legend>Card type</legend>
           {types.map((t) => (
@@ -184,7 +190,7 @@ function CardPicker({
                 <option key={s.source} value={s.source} disabled={s.taken}>
                   {type === "room" ? "# " : ""}
                   {s.label}
-                  {s.taken ? " (on another card)" : ""}
+                  {s.taken ? " (open in Direct messages)" : ""}
                 </option>
               ))}
             </select>
@@ -192,7 +198,7 @@ function CardPicker({
         )}
         {!chosen && (
           <p className={styles.pickerNote} role="status">
-            {definition.hasSource ? "Everything of this type is already on a card." : "Already on another card."}
+            Choose something else: this one is open in a Direct messages card.
           </p>
         )}
         <div className={styles.pickerActions}>
@@ -200,7 +206,7 @@ function CardPicker({
             Cancel
           </button>
           <button type="submit" disabled={!chosen} className={styles.primary}>
-            Show on card {index + 1}
+            {adding ? "Add card" : `Show on card ${index + 1}`}
           </button>
         </div>
       </form>
@@ -221,12 +227,18 @@ function SixContents(props: PublicChatProps) {
       ? identity.member
       : props.bootstrap?.member;
   const [options, setOptions] = useState<CardOptions | null>(null),
-    [layout, setLayout] = useState<CardLayout>(EMPTY),
+    [stacks, setStacks] = useState<SixStack[]>(noStacks),
     [widths, setWidths] = useState<SixWidths | null>(null);
-  const layoutNow = useRef(layout),
+  // Card stacks: each spot holds a stack of cards and shows one. `layout` is what each spot shows
+  // right now (null on its new card page); `saved` is the whole of it, as it is stored.
+  const layout = useMemo<(CardSlot | null)[]>(() => stacks.map(visibleCard), [stacks]);
+  const saved = useMemo(() => stacksToLayout(stacks), [stacks]);
+  const optionsNow = useRef<CardOptions | null>(null);
+  const stacksNow = useRef(stacks),
     widthsNow = useRef(widths),
     widthsTimer = useRef(0);
-  layoutNow.current = layout;
+  stacksNow.current = stacks;
+  optionsNow.current = options;
   widthsNow.current = widths;
   const [ready, setReady] = useState(false),
     [error, setError] = useState(""),
@@ -238,7 +250,13 @@ function SixContents(props: PublicChatProps) {
   // another card to read it does not move it. A phone shows one card, so there it is that one.
   const [touched, setTouched] = useState(0);
   const restored = useRef(false),
-    saves = useRef(0),
+    // Card stacks, two devices: the account copy's version as this page last saw it (undefined: not
+    // known, so saves go as they did before versions), the edits made here that the account copy
+    // does not have yet, widths waiting to be saved, and whether a save is on its way.
+    version = useRef<string | null | undefined>(undefined),
+    unsaved = useRef<Array<{ index: number; edit: StackEdit<CardSlot>; was: string | null }>>([]),
+    widthsUnsaved = useRef<{ value: SixWidths | null } | null>(null),
+    saving = useRef(false),
     root = useRef<HTMLDivElement>(null),
     changeButtons = useRef<Array<HTMLButtonElement | null>>([]);
   const observedNames = useRef(new Map<string, string>());
@@ -287,8 +305,10 @@ function SixContents(props: PublicChatProps) {
       try {
         const response = await fetch("/api/chat/card-layout?view=six", { cache: "no-store" });
         if (response.ok) {
-          const body = (await response.json()) as { layout: unknown; saved: boolean; widths?: unknown };
+          const body = (await response.json()) as { layout: unknown; saved: boolean; widths?: unknown; version?: string | null };
           serverRead = true;
+          // Which save this is: sent back with each save, so a newer one is never overwritten unseen.
+          if (body.version !== undefined) version.current = body.version;
           if (body.saved) saved = body.layout;
           if (body.saved && "widths" in body) savedWidths = body.widths;
         }
@@ -296,10 +316,12 @@ function SixContents(props: PublicChatProps) {
       if (!saved) saved = local(storageKey);
       if (savedWidths === undefined) savedWidths = local(widthsKey);
       if (!serverRead && saved) setNotice("Your saved layout couldn't be read from the server; showing this browser's copy.");
-      return {
-        layout: saved ? validateCardLayout(saved, next) : defaultSixLayout(local(quadKey), next),
-        widths: parseSixWidths(savedWidths),
-      };
+      let first = saved ? validateCardLayout(saved, next) : defaultSixLayout(local(quadKey), next);
+      // Which card of each stack is showing belongs to this device: the account's copy says what the
+      // stacks hold, this browser's copy says where each one was left.
+      const mine = serverRead && saved ? local(storageKey) : null;
+      if (mine) first = stacksToLayout(keepStackPositions(layoutToStacks(first), layoutToStacks(validateCardLayout(mine, next)), cardKey));
+      return { layout: first, widths: parseSixWidths(savedWidths) };
     },
     [storageKey, quadKey, widthsKey],
   );
@@ -311,7 +333,7 @@ function SixContents(props: PublicChatProps) {
         const response = await fetch("/api/chat/quad-options", { cache: "no-store" });
         if (response.status === 401 || response.status === 403) {
           setOptions(null);
-          setLayout(EMPTY);
+          setStacks(noStacks());
           window.location.replace("/chat/login");
           return;
         }
@@ -356,9 +378,15 @@ function SixContents(props: PublicChatProps) {
           restored.current = true;
           const first = await restore(next);
           if (cancelled) return;
-          setLayout(first.layout);
+          setStacks(layoutToStacks(first.layout));
           setWidths(first.widths);
-        } else setLayout((current) => validateCardLayout(current, next));
+        } else
+          setStacks((current) => {
+            // Cards the member can no longer open leave their stacks; nothing else moves.
+            const before = stacksToLayout(current),
+              checked = validateCardLayout(before, next);
+            return JSON.stringify(checked) === JSON.stringify(before) ? current : layoutToStacks(checked);
+          });
         setOptions(next);
         setReady(true);
         setError("");
@@ -377,9 +405,9 @@ function SixContents(props: PublicChatProps) {
   useEffect(() => {
     if (!ready) return;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(layout));
+      localStorage.setItem(storageKey, JSON.stringify(saved));
     } catch {}
-  }, [layout, ready, storageKey]);
+  }, [saved, ready, storageKey]);
 
   // #470: and the card widths (removed when they're even).
   useEffect(() => {
@@ -392,54 +420,89 @@ function SixContents(props: PublicChatProps) {
   useEffect(() => () => clearTimeout(widthsTimer.current), []);
 
   /**
+   * Saves what has changed here to the account's copy: the cards as they are now, and widths if any
+   * are waiting. One save at a time, each saying which copy it was made from. If the member's other
+   * device has saved since (the server answers 409 with the cards as they are now), nothing was
+   * written: the edits made here are done again on top of those cards, shown, and saved from there.
+   * So a page left open for days cannot wipe out cards added somewhere else.
+   */
+  const flush = useCallback(async () => {
+    if (saving.current) return;
+    saving.current = true;
+    let forWidths = false;
+    try {
+      for (let clashes = 0; unsaved.current.length || widthsUnsaved.current; ) {
+        const edits = unsaved.current.length,
+          wide = widthsUnsaved.current,
+          layout = stacksToLayout(stacksNow.current);
+        forWidths = !edits;
+        const response = await fetch("/api/chat/card-layout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ view: "six", layout, ...(wide ? { widths: wide.value } : {}), ...(version.current === undefined ? {} : { base: version.current }) }),
+        });
+        const known = optionsNow.current;
+        if (response.status === 409 && known && ++clashes <= 4) {
+          const body = (await response.json()) as { layout: unknown; version?: string | null };
+          version.current = body.version ?? null;
+          const theirs = keepStackPositions(layoutToStacks(validateCardLayout(body.layout ?? [], known)), stacksNow.current, cardKey);
+          let merged = theirs;
+          for (const { index, edit, was } of unsaved.current) {
+            const { stack, result } = applyStackEdit(merged[index], edit, was, cardKey);
+            if (result === "full") setNotice(STACK_FULL_NOTE);
+            merged = merged.map((each, i) => (i === index ? stack : each));
+          }
+          stacksNow.current = merged;
+          setStacks(merged);
+          // Everything done here turned out to be there already: nothing left to save.
+          if (stacksStructure(merged, cardKey) === stacksStructure(theirs, cardKey)) unsaved.current = [];
+          continue;
+        }
+        if (!response.ok) throw Error();
+        const body = (await response.json()) as { layout: CardLayout; version?: string | null };
+        if (body.version !== undefined) version.current = body.version;
+        unsaved.current.splice(0, edits);
+        if (widthsUnsaved.current === wide) widthsUnsaved.current = null;
+        // The server checks every card and sends back what it kept.
+        if (!unsaved.current.length && JSON.stringify(body.layout) !== JSON.stringify(layout)) {
+          const kept = layoutToStacks(body.layout);
+          stacksNow.current = kept;
+          setStacks(kept);
+          setNotice("A card you chose isn't available to you, so it was cleared.");
+        }
+      }
+    } catch {
+      setNotice(forWidths ? "Card widths are saved in this browser only; the server copy couldn't be updated." : "Saved in this browser only; the server copy couldn't be updated.");
+      unsaved.current = [];
+      widthsUnsaved.current = null;
+    } finally {
+      saving.current = false;
+    }
+  }, []);
+
+  /**
    * #470/#474: new card widths (null: even). They show at once; the account copy is saved when a
    * drag ends, or after a short pause in arrow key presses, with the cards as they are (so an account
    * with nothing saved yet gets a whole row). A failed save leaves this browser's copy.
    */
-  const changeWidths = useCallback((next: SixWidths | null, delay: number) => {
-    widthsNow.current = next;
-    setWidths(next);
-    clearTimeout(widthsTimer.current);
-    widthsTimer.current = window.setTimeout(async () => {
-      try {
-        const response = await fetch("/api/chat/card-layout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ view: "six", layout: layoutNow.current, widths: next }),
-        });
-        if (!response.ok) throw Error();
-      } catch {
-        setNotice("Card widths are saved in this browser only; the server copy couldn't be updated.");
-      }
-    }, delay);
-  }, []);
+  const changeWidths = useCallback(
+    (next: SixWidths | null, delay: number) => {
+      widthsNow.current = next;
+      setWidths(next);
+      clearTimeout(widthsTimer.current);
+      widthsTimer.current = window.setTimeout(() => {
+        widthsUnsaved.current = { value: next };
+        void flush();
+      }, delay);
+    },
+    [flush],
+  );
   /** One row's cards changed (the other row keeps its widths). */
   const onEdgeChange = useCallback(
     (row: number, shares: SixRowWidths, how: "drag" | "key") =>
       changeWidths(withSixRow(widthsNow.current, row, shares), how === "drag" ? 0 : 600),
     [changeWidths],
   );
-
-  /** The member changed a card: save on the server, which checks it and sends back what it kept. */
-  const save = useCallback(async (next: CardLayout) => {
-    const attempt = ++saves.current;
-    try {
-      const response = await fetch("/api/chat/card-layout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ view: "six", layout: next }),
-      });
-      if (!response.ok) throw Error();
-      const body = (await response.json()) as { layout: CardLayout };
-      if (attempt !== saves.current) return;
-      if (JSON.stringify(body.layout) !== JSON.stringify(next)) {
-        setLayout(body.layout);
-        setNotice("A card you chose isn't available to you, so it was cleared.");
-      }
-    } catch {
-      if (attempt === saves.current) setNotice("Saved in this browser only; the server copy couldn't be updated.");
-    }
-  }, []);
 
   const guard = useCallback(() => {
     if (root.current?.querySelector("dialog[open]")) {
@@ -455,15 +518,56 @@ function SixContents(props: PublicChatProps) {
     return true;
   }, []);
 
-  function change(index: number, slot: CardSlot | null) {
+  /** Shows a spot's new stack, checked against what the member can open. */
+  function show(index: number, stack: SixStack) {
+    if (!options) return;
+    const before = stacksNow.current;
+    if (before[index] === stack) return;
+    const wanted = before.map((v, i) => (i === index ? stack : v));
+    const checked = validateCardLayout(stacksToLayout(wanted), options);
+    const next = JSON.stringify(checked) === JSON.stringify(stacksToLayout(wanted)) ? wanted : layoutToStacks(checked);
+    stacksNow.current = next;
+    setStacks(next);
+  }
+  /**
+   * The member changed what a spot holds: shown at once and saved to the account. The edit itself is
+   * kept until the save is through, in case it has to be done again on a newer copy (see `flush`).
+   */
+  function edit(index: number, change: StackEdit<CardSlot>) {
     if (!options || !guard()) return false;
+    const stack = stacksNow.current[index],
+      shown = visibleCard(stack),
+      was = shown ? cardKey(shown) : null;
+    const { stack: next, result } = applyStackEdit(stack, change, was, cardKey);
+    // Nothing was placed (a full stack): say so, and do not claim otherwise.
+    setNotice(result === "full" ? STACK_FULL_NOTE : "");
+    if (result === "full") return false;
+    const structure = stacksStructure(stacksNow.current, cardKey);
+    show(index, next);
+    // Showing a card the stack already has changes nothing that is saved.
+    if (stacksStructure(stacksNow.current, cardKey) !== structure) {
+      unsaved.current.push({ index, edit: change, was });
+      void flush();
+    }
+    return true;
+  }
+  /** Puts a card in place of the one being shown (null takes that card out of the stack). */
+  const change = (index: number, slot: CardSlot | null) => edit(index, slot ? { kind: "replace", card: slot } : { kind: "remove" });
+  /** Adds a card to the spot's stack and shows it (one already there is just shown). */
+  const add = (index: number, slot: CardSlot) => edit(index, { kind: "add", card: slot });
+  /** A card for Booker Bot or a name pressed in a chat: shown where the stack has it, else added, else (a full stack) put in place of the card being shown. */
+  const place = (index: number, slot: CardSlot) => edit(index, { kind: "place", card: slot });
+  /**
+   * Moves along the spot's stack. The card being left is closed, so nothing unsent may be lost.
+   * Which card is showing is this device's own business: it is kept in this browser and never sent,
+   * so flipping through a stack here cannot disturb, or undo, what another device has saved.
+   */
+  function go(index: number, at: number) {
+    const stack = stacksNow.current[index];
+    if (!options || (!onNewCardPage(stack) && !guard())) return false;
     setNotice("");
-    const next = validateCardLayout(
-      layout.map((v, i) => (i === index ? slot : v)),
-      options,
-    );
-    setLayout(next);
-    void save(next);
+    setPicking(null);
+    show(index, stackGo(stack, at));
     return true;
   }
   function closePicker(index: number) {
@@ -476,16 +580,24 @@ function SixContents(props: PublicChatProps) {
    * showing that conversation comes to the front; otherwise the single chat opens it.
    */
   const layoutRef = useRef(layout),
-    guardRef = useRef(guard);
+    guardRef = useRef(guard),
+    goRef = useRef(go);
   layoutRef.current = layout;
   guardRef.current = guard;
+  goRef.current = go;
   const dmOpenRef = useRef<Array<string | null>>([]);
   useEffect(() => {
     const openDm = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       if (!id) return;
       const inCard = dmOpenRef.current.indexOf(id);
-      const index = inCard >= 0 ? inCard : layoutRef.current.findIndex((slot) => slot?.type === "dm" && slot.source === id);
+      let index = inCard >= 0 ? inCard : layoutRef.current.findIndex((slot) => slot?.type === "dm" && slot.source === id);
+      if (index < 0) {
+        // Card stacks: the conversation is further back in a stack. Bring that card to the front.
+        const spot = stacksNow.current.findIndex((stack) => stack.cards.some((card) => card.type === "dm" && card.source === id));
+        const at = spot >= 0 ? stacksNow.current[spot].cards.findIndex((card) => card.type === "dm" && card.source === id) : -1;
+        if (spot >= 0 && goRef.current(spot, at)) index = spot;
+      }
       if (index >= 0) {
         setActive(index);
         requestAnimationFrame(() => {
@@ -624,6 +736,10 @@ function SixContents(props: PublicChatProps) {
                 label: (slot && options && cardSource(slot, options)?.label) || null,
                 room: slot?.type === "room" ? (slot.source as ChatRoom) : null,
                 jumpToLatest: skipHandlers[index],
+                // Card stacks: the rooms further back in this spot's stack, and whether it is full.
+                stacked: stacks[index].cards.flatMap((card) => (card.type === "room" && card !== slot ? [card.source as ChatRoom] : [])),
+                full: stackIsFull(stacks[index]),
+                replaces: stackIsFull(stacks[index]) && options ? (cardSource(slot ?? stacks[index].cards.at(-1)!, options)?.label ?? null) : null,
               })),
               active: mobile ? active : touched,
               guard,
@@ -634,7 +750,7 @@ function SixContents(props: PublicChatProps) {
                   root.current?.querySelector(`section[data-card="${index + 1}"]`)?.scrollIntoView({ block: "nearest" }),
                 );
               },
-              place: (index, room) => change(index, { type: "room", source: room }),
+              place: (index, room) => place(index, { type: "room", source: room }),
             }}
           />
         )}
@@ -677,9 +793,13 @@ function SixContents(props: PublicChatProps) {
                 const source = slot ? cardSource(slot, options) : null;
                 const definition = slot ? CARD_DEFINITIONS[slot.type] : null;
                 const component = slot ? CARD_COMPONENTS[slot.type] : null;
-                const title = source?.label ?? "Empty card";
+                const cardTitle = source?.label ?? "Empty card";
                 const visible = mobile ? index === active : true;
                 const headingId = `six-card-${index}-title`;
+                const stack = stacks[index];
+                // The new card page of a stack that has cards: the picker is the page.
+                const adding = !slot && stack.cards.length > 0;
+                const title = adding ? "New card" : cardTitle;
                 return (
                   <section
                     key={index}
@@ -699,7 +819,17 @@ function SixContents(props: PublicChatProps) {
                     data-card={index + 1}
                     data-card-type={slot?.type ?? ""}
                   >
-                    <header className={`${quad.paneHeader} ${styles.cardHeader}`}>
+                    <CardStackFrame
+                      place={`card ${index + 1}`}
+                      labels={stack.cards.map((card) => cardSource(card, options)?.label ?? "Card")}
+                      at={stack.at}
+                      full={stackIsFull(stack)}
+                      cardKey={slot ? cardKey(slot) : ""}
+                      memoryKey={`six:${index}`}
+                      onGo={(at) => go(index, at)}
+                      headerClassName={`${quad.paneHeader} ${styles.cardHeader}`}
+                      bodyClassName={quad.body}
+                      header={<>
                       <h2 id={headingId} className={styles.cardTitle}>
                         <span className={quad.srOnly}>Card {index + 1}: </span>
                         {definition && (slot?.type === "room" || slot?.type === "dm") && (
@@ -718,6 +848,7 @@ function SixContents(props: PublicChatProps) {
                           onClick={() => skipHandlers[index]?.()}
                         />
                       )}
+                      {!adding && (
                       <button
                         ref={(node) => {
                           changeButtons.current[index] = node;
@@ -729,6 +860,7 @@ function SixContents(props: PublicChatProps) {
                       >
                         {slot ? "Change" : "Choose"}
                       </button>
+                      )}
                       {slot && (
                         <button
                           className={styles.headerButton}
@@ -739,14 +871,14 @@ function SixContents(props: PublicChatProps) {
                           ✕
                         </button>
                       )}
-                    </header>
-                    <div className={quad.body}>
-                      {picking === index && (
+                      </>}
+                    >
+                      {(resume) => (<>
+                      {picking === index && !adding && (
                         <CardPicker
                           index={index}
                           current={slot}
                           options={options}
-                          layout={layout}
                           openInCards={dms.open}
                           onClose={() => closePicker(index)}
                           onApply={(next) => {
@@ -754,6 +886,22 @@ function SixContents(props: PublicChatProps) {
                           }}
                         />
                       )}
+                      {adding &&
+                        (stackIsFull(stack) ? (
+                          <div className={quad.empty} data-new-card="full" role="status">
+                            {STACK_FULL_NOTE}
+                          </div>
+                        ) : (
+                          <CardPicker
+                            index={index}
+                            current={null}
+                            options={options}
+                            adding
+                            openInCards={dms.open}
+                            onClose={() => go(index, stack.cards.length - 1)}
+                            onApply={(next) => add(index, next)}
+                          />
+                        ))}
                       {slot && source && component ? (
                         <PanelErrorBoundary
                           key={cardKey(slot)}
@@ -771,6 +919,7 @@ function SixContents(props: PublicChatProps) {
                           chat={props}
                           allowedRooms={allowedRooms}
                           onSkipLatest={registerSkip[index]}
+                          resume={resume}
                           dms={
                             slot.type === "dms"
                               ? {
@@ -799,12 +948,12 @@ function SixContents(props: PublicChatProps) {
                             const existing =
                               inCard >= 0 ? inCard : layout.findIndex((c) => c?.type === "dm" && c.source === dm.source);
                             if (existing >= 0) setActive(existing);
-                            else change(index, { type: "dm", source: dm.source });
+                            else place(index, { type: "dm", source: dm.source });
                           }}
                         />
                         </PanelErrorBoundary>
                       ) : (
-                        picking !== index && (
+                        picking !== index && !adding && (
                           <div className={quad.empty}>
                             Choose what this card shows: a room, your direct messages, the Gainers Table, the News Feed or an
                             app like the Reader.
@@ -812,7 +961,8 @@ function SixContents(props: PublicChatProps) {
                           </div>
                         )
                       )}
-                    </div>
+                      </>)}
+                    </CardStackFrame>
                   </section>
                 );
               })}

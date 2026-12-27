@@ -31,18 +31,18 @@ describe("Gainer Balloons in Apps", () => {
     expect(await chatAppsFor(who({}))).toEqual([]);
     expect(await chatAppsFor(who({ longboard: true, botRooms: ["social"] }))).toEqual([]);
   });
-  it("can be chosen for a Dual or Quad pane and a Six card, once per view", () => {
+  it("can be chosen for a Dual or Quad pane and a Six card, on more than one if they like", () => {
     const choices = quadChoices(["main"], [], ["balloons"]);
     expect(choices.map((c) => c.key)).toEqual(["room:main", "app:balloons"]);
     expect(validateQuadLayout(["room:main", "app:balloons"], choices, 2)).toEqual(["room:main", "app:balloons"]);
-    expect(validateQuadLayout(["app:balloons", "app:balloons", "", ""], choices, 4)).toEqual(["app:balloons", "", "", ""]);
+    expect(validateQuadLayout(["app:balloons", "app:balloons", "", ""], choices, 4)).toEqual(["app:balloons", "app:balloons", "", ""]);
     // Without the app, a saved pane is emptied.
     expect(validateQuadLayout(["app:balloons", "room:main"], quadChoices(["main"], [], []), 2)).toEqual(["", "room:main"]);
 
     const options: CardOptions = { rooms: ["main"], conversations: [], gainersTable: true, apps: ["balloons"] };
     expect(CARD_DEFINITIONS.app.sources(options)).toEqual([{ source: "balloons", label: "Gainer Balloons" }]);
     const card = { type: "app" as const, source: "balloons" };
-    expect(validateCardLayout([card, card, null, null, null, null], options)).toEqual([card, null, null, null, null, null]);
+    expect(validateCardLayout([card, card, null, null, null, null], options)).toEqual([card, card, null, null, null, null]);
     expect(validateCardLayout([card], { ...options, apps: [] })[0]).toBeNull();
   });
 });

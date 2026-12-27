@@ -111,9 +111,10 @@ try{
  assert.ok(writes.at(-1).body.layout.every(c=>c===null),'clearing is saved');
  const choose=async(i,type,source)=>{await p.click(`${card(i)} button[aria-label="Choose card ${i}"]`);await p.waitForSelector(`${card(i)} [data-card-picker]`);await p.click(`${card(i)} [data-card-picker] input[value="${type}"]`);if(source!==undefined)await p.select(`${card(i)} [data-card-picker] select`,source);await p.click(`${card(i)} [data-card-picker] button[type=submit]`);await p.waitForSelector(`${card(i)} [data-card-picker]`,{hidden:true});};
  await choose(1,'room','main');await choose(2,'room','shortscout');
- // The picker greys out what's already on another card.
+ // Card stacks: what is on another card can be chosen here too (the same room may be on two cards).
  await p.click(`${card(3)} button[aria-label="Choose card 3"]`);await p.click(`${card(3)} [data-card-picker] input[value="room"]`);
- assert.deepEqual(await p.$$eval(`${card(3)} [data-card-picker] option:disabled`,o=>o.map(e=>e.value)),['main','shortscout']);
+ assert.deepEqual(await p.$$eval(`${card(3)} [data-card-picker] option:disabled`,o=>o.map(e=>e.value)),[]);
+ assert.deepEqual(await p.$$eval(`${card(3)} [data-card-picker] select option`,o=>o.map(e=>e.value)).then(v=>['main','shortscout'].every(room=>v.includes(room))),true);
  await p.click(`${card(3)} [data-card-picker] input[value="gainers-table"]`);
  assert.equal(await p.$(`${card(3)} [data-card-picker] select`),null,'the Gainers Table has nothing to choose');
  if(shots)await p.screenshot({path:join(shots,'t379-picker.png')});
