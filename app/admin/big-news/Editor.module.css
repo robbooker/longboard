@@ -1,7 +1,6 @@
 .page {
-  max-width: 1100px;
-  margin: auto;
-  padding: 32px 24px;
+  /* The dark page fills the window; what is on it keeps to 1100px in the middle. */
+  padding: 32px max(24px, calc((100% - 1052px) / 2));
   min-height: 100vh;
   color: var(--chat-text);
   background: var(--chat-bg);
