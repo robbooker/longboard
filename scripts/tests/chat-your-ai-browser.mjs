@@ -57,11 +57,15 @@ const waitScreen = (p, name) =>
 try {
   console.log('Browser', await browser.version(), 'mode=' + mode);
 
-  // Signed out check: /chat/your-ai redirects to /chat/login.
+  // Signed out check: when off, /chat/your-ai is 404; when on, it redirects to /chat/login.
   {
     const r = await fetch(base + '/chat/your-ai', { redirect: 'manual' });
-    assert.equal(r.status, 307, 'signed out redirected');
-    assert.equal(new URL(r.headers.get('location'), base).pathname, '/chat/login');
+    if (mode === 'off') {
+      assert.equal(r.status, 404, 'signed out when off is 404');
+    } else {
+      assert.equal(r.status, 307, 'signed out redirected');
+      assert.equal(new URL(r.headers.get('location'), base).pathname, '/chat/login');
+    }
   }
 
   const p = await openPage(desktop);
@@ -84,6 +88,10 @@ try {
     await p.waitForSelector('[data-profile-your-ai]', { visible: true });
     const rowHref = await p.$eval('[data-profile-your-ai]', (el) => el.getAttribute('href'));
     assert.equal(rowHref, '/chat/your-ai');
+    if (shots) {
+      await pause(150);
+      await p.screenshot({ path: `${shots}/11-profile-settings-row.png` });
+    }
 
     // 2. Intercept /api/ai/settings with a controlled fake state to test all transitions reliably.
     let state = {
@@ -101,6 +109,7 @@ try {
     let statusPolls = 0;
     let failNextRoomSave = false;
     let return403 = null;
+    let return401 = false;
     let failLoad = false;
     const roomRequests = [];
 
@@ -109,6 +118,14 @@ try {
       const url = new URL(req.url());
       if (url.pathname === '/api/ai/settings' && req.method() === 'POST') {
         const body = JSON.parse(req.postData() || '{}');
+        if (return401) {
+          req.respond({
+            status: 401,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'You are signed out. Sign in to chat again, then come back here.' }),
+          });
+          return;
+        }
         if (return403) {
           req.respond({ status: 403, contentType: 'application/json', body: JSON.stringify(return403) });
           return;
@@ -314,9 +331,34 @@ try {
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => document.body.innerText.includes('Please try again in a moment.'));
     assert.equal(await p.$eval('[data-your-ai-screen]', (el) => el.dataset.yourAiScreen), 'loading');
+    if (shots) await p.screenshot({ path: `${shots}/6-unavailable-phone.png` });
     failLoad = false;
     await clickButton(p, 'Try again');
     await waitScreen(p, 'settings');
+
+    // Review C point 4: limited sign-in (connected, not lapsed, empty rooms)
+    const savedRooms = state.rooms;
+    state = { ...state, rooms: [], connected: true, paused: false, adminPaused: false, lapsed: false };
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'settings');
+    const limitedText = await p.evaluate(() => document.body.innerText);
+    assert.ok(limitedText.includes('To see and change the rooms, sign in with your Rob Booker email and password.'), 'limited sign-in note shown');
+    assert.ok(!limitedText.includes('Rooms Robin may read'), 'no empty room card on limited sign-in');
+    assert.ok(limitedText.includes('Pause') && limitedText.includes('Disconnect'), 'Pause and Disconnect stay on limited sign-in');
+    if (shots) await p.screenshot({ path: `${shots}/4-limited-signin-phone.png` });
+    state = { ...state, rooms: savedRooms };
+
+    // Review C point 7: 401 during waiting shows signed-out message with sign-in link
+    state = { ...state, connected: false, connectedApp: null, paused: false, adminPaused: false, lapsed: false };
+    return401 = true;
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'signed_out');
+    const signedOutText = await p.evaluate(() => document.body.innerText);
+    assert.ok(signedOutText.includes('You are signed out. Sign in to chat again, then come back here.'), '401 signed-out message shown');
+    const loginHref = await p.$eval('a[href="/chat/login"]', (el) => el.getAttribute('href'));
+    assert.equal(loginHref, '/chat/login');
+    if (shots) await p.screenshot({ path: `${shots}/7-signed-out-phone.png` });
+    return401 = false;
 
     // adminPaused state: shows "An admin paused your AI." and no Resume button
     state = { ...state, name: 'Robin', connected: true, paused: false, adminPaused: true, lapsed: false };

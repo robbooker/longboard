@@ -2,9 +2,13 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ChatLook } from "@/lib/chatTheme";
 import {
+  WAITING_STORAGE_KEY,
   createRoomSwitchQueue,
   displayRooms,
+  formatConnectedApp,
   formatLastSeen,
+  isLimitedSignIn,
+  isWaitingActive,
   resolveYourAiScreen,
   type YourAiScreen,
   type YourAiStatus,
@@ -13,8 +17,11 @@ import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
 import styles from "./YourAi.module.css";
 
-const POLL_MS = 4_000;
+const POLL_DELAY_MS = 4_000;
+const POLL_TIMEOUT_MS = 15_000;
 const COPIED_MS = 2_000;
+const SIGNED_OUT_MSG = "You are signed out. Sign in to chat again, then come back here.";
+const BUSY_MSG = "Please try again in a moment.";
 
 type Props = {
   initialTheme: ChatLook | null;
@@ -25,9 +32,37 @@ type Props = {
 
 type ApiResult =
   | { kind: "ok"; data: YourAiStatus }
+  | { kind: "unauthorized"; message: string }
   | { kind: "forbidden"; message: string; step: boolean }
   | { kind: "not_found" }
   | { kind: "error"; message: string };
+
+function readWaitingFlag(): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(WAITING_STORAGE_KEY);
+    const active = isWaitingActive(raw);
+    if (raw && !active) window.sessionStorage.removeItem(WAITING_STORAGE_KEY);
+    return active;
+  } catch {
+    return false;
+  }
+}
+
+function setWaitingFlag() {
+  try {
+    window.sessionStorage.setItem(WAITING_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearWaitingFlag() {
+  try {
+    window.sessionStorage.removeItem(WAITING_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 async function callSettings(body: Record<string, unknown>, signal?: AbortSignal): Promise<ApiResult> {
   try {
@@ -39,6 +74,13 @@ async function callSettings(body: Record<string, unknown>, signal?: AbortSignal)
     });
     if (res.status === 404) return { kind: "not_found" };
     const data = await res.json().catch(() => null);
+    if (res.status === 401) {
+      const msg =
+        typeof data?.error === "string" && data.error.trim() && data.error !== "temporarily_unavailable"
+          ? data.error
+          : SIGNED_OUT_MSG;
+      return { kind: "unauthorized", message: msg };
+    }
     if (res.status === 403) {
       const msg =
         typeof data?.error === "string" && data.error.trim()
@@ -47,10 +89,11 @@ async function callSettings(body: Record<string, unknown>, signal?: AbortSignal)
       return { kind: "forbidden", message: msg, step: typeof data?.reason === "string" };
     }
     if (!res.ok || !data || typeof data !== "object") {
+      const raw = typeof data?.error === "string" ? data.error.trim() : "";
       const msg =
-        typeof data?.error === "string" && data.error.trim()
-          ? data.error
-          : "Could not save that right now. Try again.";
+        !raw || raw === "temporarily_unavailable"
+          ? BUSY_MSG
+          : raw;
       return { kind: "error", message: msg };
     }
     return { kind: "ok", data: data as YourAiStatus };
@@ -68,6 +111,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const [status, setStatus] = useState<YourAiStatus | null>(null);
   const [disabledRooms, setDisabledRooms] = useState<string[]>([]);
   const [ineligible, setIneligible] = useState({ message: "", step: false });
+  const [signedOutMessage, setSignedOutMessage] = useState(SIGNED_OUT_MSG);
   const [draftName, setDraftName] = useState("");
   const [copied, setCopied] = useState(false);
   const [copyNote, setCopyNote] = useState("");
@@ -75,6 +119,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [roomError, setRoomError] = useState("");
+  const [roomUncertain, setRoomUncertain] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -91,22 +136,48 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   if (!queueRef.current) {
     queueRef.current = createRoomSwitchQueue(
       [],
-      async (nextDisabled) => {
-        const result = await callSettings({ disabledRooms: nextDisabled });
-        if (result.kind === "ok") {
-          setStatus(result.data);
-          return { ok: true, disabledRooms: result.data.disabledRooms };
-        }
-        if (result.kind === "forbidden") return { ok: false, error: result.message };
-        if (result.kind === "not_found") {
-          setScreen("unavailable");
-          return { ok: false, error: "This page is not available right now." };
-        }
-        return { ok: false, error: result.message || "Could not save room setting. Try again." };
+      {
+        fetchStatus: async () => {
+          const result = await callSettings({ status: true });
+          if (result.kind === "ok") {
+            setStatus(result.data);
+            return { ok: true, disabledRooms: result.data.disabledRooms };
+          }
+          if (result.kind === "unauthorized") {
+            setSignedOutMessage(result.message);
+            setScreen("signed_out");
+            return { ok: false, error: result.message };
+          }
+          if (result.kind === "forbidden") return { ok: false, error: result.message };
+          if (result.kind === "not_found") {
+            setScreen("unavailable");
+            return { ok: false, error: "This page is not available right now." };
+          }
+          return { ok: false, error: result.message || BUSY_MSG };
+        },
+        send: async (nextDisabled) => {
+          const result = await callSettings({ disabledRooms: nextDisabled });
+          if (result.kind === "ok") {
+            setStatus(result.data);
+            return { ok: true, disabledRooms: result.data.disabledRooms };
+          }
+          if (result.kind === "unauthorized") {
+            setSignedOutMessage(result.message);
+            setScreen("signed_out");
+            return { ok: false, error: result.message };
+          }
+          if (result.kind === "forbidden") return { ok: false, error: result.message };
+          if (result.kind === "not_found") {
+            setScreen("unavailable");
+            return { ok: false, error: "This page is not available right now." };
+          }
+          return { ok: false, error: result.message || "Could not save room setting. Try again." };
+        },
       },
       (update) => {
         setDisabledRooms(update.disabledRooms);
         setRoomError(update.error ?? "");
+        setRoomUncertain(Boolean(update.uncertain));
       },
     );
   }
@@ -121,7 +192,9 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       if (next.name && !draftName) {
         setDraftName(next.name);
       }
-      setScreen(resolveYourAiScreen(next, current));
+      if (next.connected) clearWaitingFlag();
+      const waitingActive = current === null ? readWaitingFlag() : false;
+      setScreen(resolveYourAiScreen(next, current, waitingActive));
     },
     [draftName],
   );
@@ -134,6 +207,9 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       if (controller.signal.aborted) return;
       if (result.kind === "ok") {
         applyStatus(result.data, null);
+      } else if (result.kind === "unauthorized") {
+        setSignedOutMessage(result.message);
+        setScreen("signed_out");
       } else if (result.kind === "forbidden") {
         setIneligible(result);
         setScreen("ineligible");
@@ -147,55 +223,142 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
 
-  // Poll every 4s on waiting screen (2b) while page is visible
+  // Point 1 & 2: Refresh status when settings screen becomes visible again, and keepalive flush on pagehide
   useEffect(() => {
-    if (screen !== "waiting") return;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    if (screen !== "settings") return;
     let controller: AbortController | null = null;
-
-    const poll = () => {
+    const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
+      if (queueRef.current?.isBusy()) return;
       controller?.abort();
       controller = new AbortController();
       callSettings({ status: true }, controller.signal).then((result) => {
         if (controller?.signal.aborted) return;
         if (result.kind === "ok") {
-          setStatus(result.data);
-          queueRef.current?.sync(result.data.disabledRooms);
-          setDisabledRooms(result.data.disabledRooms);
-          if (result.data.connected) {
-            setScreen("connected");
-          }
+          applyStatus(result.data, "settings");
+        } else if (result.kind === "unauthorized") {
+          setSignedOutMessage(result.message);
+          setScreen("signed_out");
+        } else if (result.kind === "forbidden") {
+          setIneligible(result);
+          setScreen("ineligible");
         } else if (result.kind === "not_found") {
           setScreen("unavailable");
         }
       });
     };
-
-    const start = () => {
-      if (timer !== undefined) return;
-      timer = setInterval(poll, POLL_MS);
+    const onPageHide = () => {
+      queueRef.current?.flushOnUnload((roomsToSave) => {
+        try {
+          void fetch("/api/ai/settings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ disabledRooms: roomsToSave }),
+            keepalive: true,
+          });
+        } catch {
+          // best effort on unload
+        }
+      });
     };
-    const stop = () => {
-      if (timer !== undefined) {
-        clearInterval(timer);
-        timer = undefined;
-      }
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
       controller?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
     };
+  }, [screen, applyStatus]);
+
+  // Point 7: Sequential polling on waiting screen (2b):
+  // starts next check only after last answered (or timed out at 15s), stops when hidden, handles 401/403/paused/lapsed.
+  useEffect(() => {
+    if (screen !== "waiting") return;
+    let cancelled = false;
+    let nextTimer: ReturnType<typeof setTimeout> | undefined;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | null = null;
+    let inFlight = false;
+
+    const clearTimers = () => {
+      if (nextTimer !== undefined) {
+        clearTimeout(nextTimer);
+        nextTimer = undefined;
+      }
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = undefined;
+      }
+    };
+
+    const scheduleNext = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      if (nextTimer !== undefined) return;
+      nextTimer = setTimeout(() => {
+        nextTimer = undefined;
+        void runOnce();
+      }, POLL_DELAY_MS);
+    };
+
+    const runOnce = async () => {
+      if (cancelled || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      const reqController = new AbortController();
+      controller = reqController;
+      timeoutTimer = setTimeout(() => reqController.abort(), POLL_TIMEOUT_MS);
+      try {
+        const result = await callSettings({ status: true }, reqController.signal);
+        if (cancelled) return;
+        if (result.kind === "ok") {
+          setStatus(result.data);
+          queueRef.current?.sync(result.data.disabledRooms);
+          setDisabledRooms(result.data.disabledRooms);
+          const nextScreen = resolveYourAiScreen(result.data, "waiting");
+          if (nextScreen !== "waiting") {
+            clearWaitingFlag();
+            setScreen(nextScreen);
+            return;
+          }
+        } else if (result.kind === "unauthorized") {
+          setSignedOutMessage(result.message);
+          setScreen("signed_out");
+          return;
+        } else if (result.kind === "forbidden") {
+          clearWaitingFlag();
+          setIneligible(result);
+          setScreen("ineligible");
+          return;
+        } else if (result.kind === "not_found") {
+          clearWaitingFlag();
+          setScreen("unavailable");
+          return;
+        }
+      } finally {
+        if (timeoutTimer !== undefined) {
+          clearTimeout(timeoutTimer);
+          timeoutTimer = undefined;
+        }
+        if (controller === reqController) controller = null;
+        inFlight = false;
+      }
+      scheduleNext();
+    };
+
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        poll();
-        start();
+        void runOnce();
       } else {
-        stop();
+        clearTimers();
+        controller?.abort();
       }
     };
 
-    if (document.visibilityState === "visible") start();
+    if (document.visibilityState === "visible") scheduleNext();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      stop();
+      cancelled = true;
+      clearTimers();
+      controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [screen]);
@@ -281,7 +444,19 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       setStatus(result.data);
       queueRef.current?.sync(result.data.disabledRooms);
       setDisabledRooms(result.data.disabledRooms);
-      setScreen(result.data.adminPaused ? "settings" : result.data.connected ? "connected" : "waiting");
+      if (result.data.adminPaused) {
+        clearWaitingFlag();
+        setScreen("settings");
+      } else if (result.data.connected) {
+        clearWaitingFlag();
+        setScreen("connected");
+      } else {
+        setWaitingFlag();
+        setScreen("waiting");
+      }
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
     } else if (result.kind === "forbidden") {
       setIneligible(result);
       setScreen("ineligible");
@@ -300,6 +475,9 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     setBusy(false);
     if (result.kind === "ok") {
       applyStatus(result.data, "settings");
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
     } else if (result.kind === "forbidden") {
       setError(result.message);
     } else if (result.kind === "not_found") {
@@ -316,12 +494,17 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     const result = await callSettings({ disconnect: true });
     setBusy(false);
     if (result.kind === "ok") {
+      clearWaitingFlag();
       setConfirmDisconnect(false);
       setStatus(result.data);
       queueRef.current?.sync(result.data.disabledRooms);
       setDisabledRooms(result.data.disabledRooms);
       setDraftName(result.data.name ?? "");
       setScreen("intro");
+    } else if (result.kind === "unauthorized") {
+      setConfirmDisconnect(false);
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
     } else if (result.kind === "forbidden") {
       setConfirmDisconnect(false);
       setError(result.message);
@@ -332,14 +515,32 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     }
   }
 
+  async function handleRecheckRooms() {
+    setRoomError("");
+    const result = await callSettings({ status: true });
+    if (result.kind === "ok") {
+      setStatus(result.data);
+      queueRef.current?.sync(result.data.disabledRooms);
+      setDisabledRooms(result.data.disabledRooms);
+      setRoomUncertain(false);
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
+    } else {
+      setRoomUncertain(true);
+      setRoomError("Could not check. Try again.");
+    }
+  }
+
   function closeConfirm() {
     setConfirmDisconnect(false);
   }
 
   const botName = status?.name?.trim() || draftName.trim() || "Your AI";
   const botInitial = botName.charAt(0).toUpperCase() || "A";
-  const connectedApp = status?.connectedApp?.trim() || null;
+  const formattedConnectedApp = formatConnectedApp(status?.connectedApp);
   const isLapsed = status?.lapsed === true;
+  const limitedSignIn = status ? isLimitedSignIn(status) : false;
   const rooms = displayRooms(status?.rooms ?? []);
   const isPaused = Boolean(status?.paused || status?.adminPaused);
   const headingText = screen === "name" || screen === "waiting" ? "Connect your AI" : "Your AI";
@@ -389,6 +590,19 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <p className={styles.text}>This page is not available right now.</p>
               <a href="/chat" className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`}>
                 Back to chat
+              </a>
+            </div>
+          )}
+
+          {/* Signed out (401) */}
+          {screen === "signed_out" && (
+            <div className={styles.card}>
+              <h2>Sign in to chat</h2>
+              <p className={styles.text} role="alert">
+                {signedOutMessage}
+              </p>
+              <a href="/chat/login" className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}>
+                Sign in to chat
               </a>
             </div>
           )}
@@ -559,6 +773,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 type="button"
                 className={`${styles.btn} ${styles.btnFull}`}
                 onClick={() => {
+                  clearWaitingFlag();
                   setError("");
                   setScreen("name");
                 }}
@@ -587,7 +802,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                         </span>
                       </div>
                       <span className={styles.muted}>
-                        {connectedApp ? `Connected with ${connectedApp}` : "Ready inside your AI app"}
+                        {formattedConnectedApp ? `Connected with ${formattedConnectedApp}` : "Connected"}
                       </span>
                     </div>
                   </div>
@@ -630,9 +845,13 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                         <span className={styles.aiMark}>AI</span>
                       </div>
                       <span className={styles.muted}>
-                        {connectedApp ? `Connected with ${connectedApp}` : formatLastSeen(status.lastSeen)}
+                        {formattedConnectedApp
+                          ? `Connected with ${formattedConnectedApp}`
+                          : status.connected
+                            ? "Connected"
+                            : formatLastSeen(status.lastSeen)}
                       </span>
-                      {connectedApp && (
+                      {(formattedConnectedApp || status.connected) && (
                         <span className={styles.muted}>{formatLastSeen(status.lastSeen)}</span>
                       )}
                     </div>
@@ -726,41 +945,58 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </>
               ) : (
                 <>
-                  <div className={`${styles.card} ${isPaused ? styles.cardDimmed : ""}`}>
-                    <h3>Rooms {botName} may read</h3>
-                    <p className={styles.muted}>Never private messages between members.</p>
-                    <div className={styles.switchList}>
-                      {rooms.map((room) => {
-                        const enabled = !disabledRooms.includes(room.slug);
-                        const labelId = `your-ai-room-${room.slug}`;
-                        return (
-                          <div key={room.slug} className={styles.switchRow}>
-                            <span id={labelId} className={styles.switchLabel}>
-                              {room.label}
-                            </span>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={enabled}
-                              aria-labelledby={labelId}
-                              className={styles.switchBtn}
-                              disabled={isPaused}
-                              data-room-switch={room.slug}
-                              onClick={() => queueRef.current?.toggle(room.slug)}
-                            >
-                              <span className={styles.switchTrack} aria-hidden="true" />
-                            </button>
-                          </div>
-                        );
-                      })}
+                  {limitedSignIn ? (
+                    <div className={`${styles.card} ${styles.cardRaised}`}>
+                      <p className={styles.text}>
+                        To see and change the rooms, sign in with your Rob Booker email and password.
+                      </p>
                     </div>
-                    <p
-                      className={`${styles.feedbackSlot} ${roomError ? styles.feedbackError : styles.feedbackStatus}`}
-                      role={roomError ? "alert" : undefined}
-                    >
-                      {roomError}
-                    </p>
-                  </div>
+                  ) : (
+                    <div className={`${styles.card} ${isPaused || roomUncertain ? styles.cardDimmed : ""}`}>
+                      <h3>Rooms {botName} may read</h3>
+                      <p className={styles.muted}>Never private messages between members.</p>
+                      <div className={styles.switchList}>
+                        {rooms.map((room) => {
+                          const enabled = !disabledRooms.includes(room.slug);
+                          const labelId = `your-ai-room-${room.slug}`;
+                          return (
+                            <div key={room.slug} className={styles.switchRow}>
+                              <span id={labelId} className={styles.switchLabel}>
+                                {room.label}
+                              </span>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={enabled}
+                                aria-labelledby={labelId}
+                                className={styles.switchBtn}
+                                disabled={isPaused || roomUncertain}
+                                data-room-switch={room.slug}
+                                onClick={() => queueRef.current?.toggle(room.slug)}
+                              >
+                                <span className={styles.switchTrack} aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <p
+                        className={`${styles.feedbackSlot} ${roomError ? styles.feedbackError : styles.feedbackStatus}`}
+                        role={roomError ? "alert" : undefined}
+                      >
+                        {roomError}
+                      </p>
+                      {roomUncertain && (
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`}
+                          onClick={handleRecheckRooms}
+                        >
+                          Try again
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   <p
                     className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}

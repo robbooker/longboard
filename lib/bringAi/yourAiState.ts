@@ -13,7 +13,18 @@ export type YourAiStatus = {
   lapsed?: boolean;
 };
 
-export type YourAiScreen = "intro" | "name" | "waiting" | "connected" | "settings" | "ineligible" | "unavailable";
+export type YourAiScreen =
+  | "intro"
+  | "name"
+  | "waiting"
+  | "connected"
+  | "settings"
+  | "ineligible"
+  | "signed_out"
+  | "unavailable";
+
+export const WAITING_STORAGE_KEY = "your-ai-waiting";
+export const WAITING_TTL_MS = 60 * 60 * 1000;
 
 const ROOM_LABELS = new Map<string, string>(CHAT_ROOMS.map((room) => [room.slug, room.label]));
 
@@ -32,25 +43,58 @@ export function displayRooms(slugs: string[]): Array<{ slug: string; label: stri
   return out;
 }
 
+/** Returns true when a sessionStorage timestamp for the waiting screen is still within 1 hour. */
+export function isWaitingActive(raw: string | null, now = Date.now()): boolean {
+  if (!raw) return false;
+  const ts = Number(raw);
+  if (!Number.isFinite(ts)) return false;
+  return now - ts >= 0 && now - ts < WAITING_TTL_MS;
+}
+
+/** True when a Longboard member signed in via a limited session (ShortScout) so rooms cannot be listed. */
+export function isLimitedSignIn(status: YourAiStatus): boolean {
+  return Boolean(status.connected && !status.lapsed && displayRooms(status.rooms).length === 0);
+}
+
+/** Formats connectedApp for members: hides raw ai_... ids, turning "ai_... (host)" into "an app at <host>". */
+export function formatConnectedApp(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const unnamedWithHost = /^ai_[\w-]+\s*\(([^)]+)\)$/.exec(trimmed);
+  if (unnamedWithHost) {
+    const host = unnamedWithHost[1].trim();
+    return host ? `an app at ${host}` : null;
+  }
+  if (/^ai_[\w-]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 const hasSettings = (status: YourAiStatus) =>
   Boolean(status.connected || status.lapsed || status.paused || status.adminPaused);
 
 /**
  * Decides which screen to show from a settings status payload.
- * - Initial load (current === null): connected or paused -> settings (7, the only place with Resume),
- *   named but never connected -> waiting (2b), else -> intro (1).
- * - While waiting (2b): connected turning true advances to connected (2c).
+ * - Initial load (current === null): connected/lapsed/paused -> settings (7),
+ *   active sessionStorage waiting note -> waiting (2b), else -> intro (1).
+ * - While waiting (2b): connected -> connected (2c), paused/adminPaused/lapsed -> settings (7).
  * - On connected (2c): stays on 2c until the member taps Done.
  * - On settings (7): if disconnected remotely, returns to intro (1).
  */
-export function resolveYourAiScreen(status: YourAiStatus, current: YourAiScreen | null): YourAiScreen {
+export function resolveYourAiScreen(
+  status: YourAiStatus,
+  current: YourAiScreen | null,
+  waitingActive = false,
+): YourAiScreen {
   if (current === null) {
     if (hasSettings(status)) return "settings";
-    if (status.name?.trim() && !status.lastSeen) return "waiting";
+    if (waitingActive) return "waiting";
     return "intro";
   }
   if (current === "waiting") {
-    return status.connected ? "connected" : "waiting";
+    if (status.connected) return "connected";
+    if (status.lapsed || status.paused || status.adminPaused) return "settings";
+    return "waiting";
   }
   if (current === "connected") {
     return status.connected ? "connected" : "intro";
@@ -82,90 +126,161 @@ export type RoomSwitchUpdate = {
   disabledRooms: string[];
   error: string | null;
   saving: boolean;
+  uncertain?: boolean;
 };
 
-export type RoomSwitchSend = (disabledRooms: string[]) => Promise<{ ok: true; disabledRooms?: string[] } | { ok: false; error: string }>;
+export type RoomSwitchOps = {
+  fetchStatus: () => Promise<{ ok: true; disabledRooms: string[] } | { ok: false; error: string }>;
+  send: (disabledRooms: string[]) => Promise<{ ok: true; disabledRooms?: string[] } | { ok: false; error: string }>;
+};
+
+function applyChanges(base: string[], changes: Map<string, boolean>): string[] {
+  const next = new Set(base);
+  for (const [slug, disabled] of changes) {
+    if (disabled) next.add(slug);
+    else next.delete(slug);
+  }
+  return [...next];
+}
 
 /**
- * Serialized optimistic room switch queue.
- * Toggling a room updates the list immediately and sends the full current disabledRooms list,
- * one request at a time. Rapid taps while a request is in flight are coalesced into one follow-up
- * request so no tap is ever lost. If a save fails with no newer tap pending, the list is restored
- * to the last server-confirmed state with a short error message.
+ * Change-based serialized room switch queue.
+ * Holds per-room pending changes (slug -> disabled) instead of a stale full list.
+ * Before each save, fetches fresh status from the server, merges pending changes onto it,
+ * sends the merged list (one request at a time), and shows what the server answered.
+ * On failure, re-fetches truth from the server; if that also fails, marks switches uncertain
+ * ("Could not check. Try again.") so a switch never shows off while a room is readable.
  */
 export function createRoomSwitchQueue(
   initialDisabled: string[],
-  send: RoomSwitchSend,
+  ops: RoomSwitchOps,
   onUpdate: (update: RoomSwitchUpdate) => void,
 ) {
   let committed = [...initialDisabled];
-  let desired = [...initialDisabled];
+  let pending = new Map<string, boolean>();
+  let inflightChanges = new Map<string, boolean>();
   let inFlight = false;
-  let dirty = false;
+  let uncertain = false;
+  // A failed change must be told even when a later tap is saved right after it.
+  let lost: string | null = null;
+
+  const displayed = () => {
+    const merged = new Map(inflightChanges);
+    for (const [k, v] of pending) merged.set(k, v);
+    return applyChanges(committed, merged);
+  };
+
+  async function recoverWithTruth(saveError: string) {
+    try {
+      const truth = await ops.fetchStatus();
+      if (truth.ok) {
+        committed = [...truth.disabledRooms];
+        uncertain = false;
+        if (pending.size === 0) {
+          onUpdate({ disabledRooms: [...committed], error: saveError, saving: false, uncertain: false });
+        }
+        return;
+      }
+    } catch {
+      // fall through to uncertain state
+    }
+    uncertain = true;
+    onUpdate({
+      disabledRooms: [...committed],
+      error: "Could not check. Try again.",
+      saving: false,
+      uncertain: true,
+    });
+  }
 
   async function flush() {
-    if (inFlight || !dirty) return;
+    if (inFlight || pending.size === 0) return;
     inFlight = true;
-    dirty = false;
-    const sending = [...desired];
+    inflightChanges = pending;
+    pending = new Map();
+
     try {
-      const result = await send(sending);
+      const fresh = await ops.fetchStatus();
+      if (!fresh.ok) {
+        inflightChanges = new Map();
+        inFlight = false;
+        if (pending.size > 0) {
+          lost = fresh.error;
+          void flush();
+        } else {
+          await recoverWithTruth(fresh.error || "Could not check. Try again.");
+        }
+        return;
+      }
+      committed = [...fresh.disabledRooms];
+      const merged = applyChanges(committed, inflightChanges);
+      const result = await ops.send(merged);
       if (result.ok) {
-        committed = result.disabledRooms ? [...result.disabledRooms] : sending;
-        if (!dirty) {
-          desired = [...committed];
+        committed = result.disabledRooms ? [...result.disabledRooms] : merged;
+        inflightChanges = new Map();
+        uncertain = false;
+        if (pending.size === 0) {
           inFlight = false;
-          onUpdate({ disabledRooms: [...desired], error: null, saving: false });
+          onUpdate({ disabledRooms: [...committed], error: lost, saving: false, uncertain: false });
+          lost = null;
           return;
         }
       } else {
-        if (!dirty) {
-          desired = [...committed];
-          inFlight = false;
-          onUpdate({ disabledRooms: [...desired], error: result.error, saving: false });
-          return;
-        }
-      }
-    } catch {
-      if (!dirty) {
-        desired = [...committed];
+        inflightChanges = new Map();
         inFlight = false;
-        onUpdate({
-          disabledRooms: [...desired],
-          error: "Could not save room setting. Try again.",
-          saving: false,
-        });
+        if (pending.size > 0) {
+          lost = result.error;
+          void flush();
+        } else {
+          await recoverWithTruth(result.error);
+        }
         return;
       }
+    } catch {
+      inflightChanges = new Map();
+      inFlight = false;
+      if (pending.size > 0) {
+        lost = "Could not save room setting. Try again.";
+        void flush();
+      } else {
+        await recoverWithTruth("Could not save room setting. Try again.");
+      }
+      return;
     }
+
     inFlight = false;
-    if (dirty) {
+    if (pending.size > 0) {
       void flush();
     }
   }
 
   return {
     toggle(slug: string) {
-      if (desired.includes(slug)) {
-        desired = desired.filter((item) => item !== slug);
-      } else {
-        desired = [...desired, slug];
-      }
-      dirty = true;
-      onUpdate({ disabledRooms: [...desired], error: null, saving: true });
+      const nowDisabled = displayed().includes(slug);
+      pending.set(slug, !nowDisabled);
+      uncertain = false;
+      onUpdate({ disabledRooms: displayed(), error: null, saving: true, uncertain: false });
       void flush();
     },
     sync(serverDisabled: string[]) {
       committed = [...serverDisabled];
-      if (!inFlight && !dirty) {
-        desired = [...serverDisabled];
+      uncertain = false;
+      if (!inFlight && pending.size === 0) {
+        onUpdate({ disabledRooms: [...committed], error: null, saving: false, uncertain: false });
       }
     },
+    flushOnUnload(sendKeepalive: (disabledRooms: string[]) => void) {
+      if (!inFlight && pending.size === 0) return;
+      sendKeepalive(displayed());
+    },
     current() {
-      return [...desired];
+      return displayed();
     },
     isBusy() {
-      return inFlight || dirty;
+      return inFlight || pending.size > 0;
+    },
+    isUncertain() {
+      return uncertain;
     },
   };
 }
