@@ -10,3 +10,34 @@ export function canBringAi(access: ChatEntitlements) {
       ["ss-mastermind", "ic", "bsc-inner-circle"].some((key) => access.member?.includes(key)))
   );
 }
+
+/** Whether the /chat/your-ai page and its Profile settings row are open for this viewer. */
+export function canOpenYourAiPage(
+  auth: { access: ChatEntitlements; apiToken?: boolean; agent?: unknown },
+  audience = process.env.BRING_AI_AUDIENCE,
+) {
+  if (auth.apiToken || auth.agent || auth.access.botRooms) return false;
+  if (audience === "admins") return auth.access.admin === true;
+  if (audience === "members") return true;
+  return false;
+}
+
+const CANONICAL_ISSUER = "https://chat.robbooker.com";
+const CANONICAL_HOST = "chat.robbooker.com";
+
+/**
+ * In production, /api/ai/settings only accepts requests from the canonical chat host.
+ * Redirects any other host to https://chat.robbooker.com/chat/your-ai when the feature is on.
+ */
+export function yourAiCanonicalRedirect(
+  host: string | null,
+  audience = process.env.BRING_AI_AUDIENCE,
+  vercelEnv = process.env.VERCEL_ENV,
+): string | null {
+  if (audience !== "admins" && audience !== "members") return null;
+  if (vercelEnv !== "production") return null;
+  if (!host) return null;
+  const hostname = host.split(",")[0].trim().replace(/:\d+$/, "").toLowerCase();
+  if (!hostname || hostname === CANONICAL_HOST) return null;
+  return `${CANONICAL_ISSUER}/chat/your-ai`;
+}

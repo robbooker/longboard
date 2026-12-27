@@ -13,6 +13,7 @@ import { loadSidebarPagesWithin } from "@/lib/chatPagesServer";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { canSeeUpgradeRow } from "@/lib/members/upgradeOffer";
 import { canUseGoalGrid } from "@/lib/goalGrid/access";
+import { canOpenYourAiPage } from "@/lib/bringAi/access";
 import { chatLoginPageQuery, GAMES_LOGIN_PAGE, GAMES_PATH } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
@@ -211,6 +212,7 @@ export default async function ChatPage({
         innerCircleUpgrade={await innerCircleUpgrade}
         // The "Goal Grid" row in Apps, the quick switcher and the Helper: the page's own rule, yes or no.
         goalGrid={canUseGoalGrid(auth)}
+        showYourAi={canOpenYourAiPage(auth)}
         developerAccess={await developerAccess}
         key={auth.user.id}
         room={room}

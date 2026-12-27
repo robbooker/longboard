@@ -1,0 +1,1051 @@
+"use client";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import type { ChatLook } from "@/lib/chatTheme";
+import {
+  WAITING_STORAGE_KEY,
+  createRoomSwitchQueue,
+  displayRooms,
+  formatConnectedApp,
+  formatLastSeen,
+  isLimitedSignIn,
+  isWaitingActive,
+  resolveYourAiScreen,
+  type YourAiScreen,
+  type YourAiStatus,
+} from "@/lib/bringAi/yourAiState";
+import { useChatTheme } from "../room/useChatTheme";
+import publicStyles from "../PublicChat.module.css";
+import styles from "./YourAi.module.css";
+
+const POLL_DELAY_MS = 4_000;
+const POLL_TIMEOUT_MS = 15_000;
+const COPIED_MS = 2_000;
+const SIGNED_OUT_MSG = "You are signed out. Sign in to chat again, then come back here.";
+const BUSY_MSG = "Please try again in a moment.";
+
+type Props = {
+  initialTheme: ChatLook | null;
+  accountId: string;
+  fontVariableClass: string;
+  address: string;
+};
+
+type ApiResult =
+  | { kind: "ok"; data: YourAiStatus }
+  | { kind: "unauthorized"; message: string }
+  | { kind: "forbidden"; message: string; step: boolean }
+  | { kind: "not_found" }
+  | { kind: "error"; message: string };
+
+function readWaitingFlag(): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(WAITING_STORAGE_KEY);
+    const active = isWaitingActive(raw);
+    if (raw && !active) window.sessionStorage.removeItem(WAITING_STORAGE_KEY);
+    return active;
+  } catch {
+    return false;
+  }
+}
+
+function setWaitingFlag() {
+  try {
+    window.sessionStorage.setItem(WAITING_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearWaitingFlag() {
+  try {
+    window.sessionStorage.removeItem(WAITING_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function callSettings(body: Record<string, unknown>, signal?: AbortSignal): Promise<ApiResult> {
+  try {
+    const res = await fetch("/api/ai/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (res.status === 404) return { kind: "not_found" };
+    const data = await res.json().catch(() => null);
+    if (res.status === 401) {
+      const msg =
+        typeof data?.error === "string" && data.error.trim() && data.error !== "temporarily_unavailable"
+          ? data.error
+          : SIGNED_OUT_MSG;
+      return { kind: "unauthorized", message: msg };
+    }
+    if (res.status === 403) {
+      const msg =
+        typeof data?.error === "string" && data.error.trim()
+          ? data.error
+          : "Your current membership does not include this feature.";
+      return { kind: "forbidden", message: msg, step: typeof data?.reason === "string" };
+    }
+    if (!res.ok || !data || typeof data !== "object") {
+      const raw = typeof data?.error === "string" ? data.error.trim() : "";
+      const msg =
+        !raw || raw === "temporarily_unavailable"
+          ? BUSY_MSG
+          : raw;
+      return { kind: "error", message: msg };
+    }
+    return { kind: "ok", data: data as YourAiStatus };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return { kind: "error", message: "" };
+    }
+    return { kind: "error", message: "Could not reach the Booker App. Try again." };
+  }
+}
+
+export default function YourAiClient({ initialTheme, accountId, fontVariableClass, address }: Props) {
+  const { theme, palette } = useChatTheme(initialTheme, accountId);
+  const [screen, setScreen] = useState<YourAiScreen | null>(null);
+  const [status, setStatus] = useState<YourAiStatus | null>(null);
+  const [disabledRooms, setDisabledRooms] = useState<string[]>([]);
+  const [ineligible, setIneligible] = useState({ message: "", step: false });
+  const [signedOutMessage, setSignedOutMessage] = useState(SIGNED_OUT_MSG);
+  const [draftName, setDraftName] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [copyNote, setCopyNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState("");
+  const [roomError, setRoomError] = useState("");
+  const [roomUncertain, setRoomUncertain] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const addressRef = useRef<HTMLDivElement>(null);
+  const disconnectTriggerRef = useRef<HTMLButtonElement>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const prevScreenRef = useRef<YourAiScreen | null>(null);
+  const prevConfirmRef = useRef(false);
+  const nameInputId = useId();
+  const confirmHeadingId = useId();
+
+  const queueRef = useRef<ReturnType<typeof createRoomSwitchQueue> | null>(null);
+  if (!queueRef.current) {
+    queueRef.current = createRoomSwitchQueue(
+      [],
+      {
+        fetchStatus: async () => {
+          const result = await callSettings({ status: true });
+          if (result.kind === "ok") {
+            setStatus(result.data);
+            return { ok: true, disabledRooms: result.data.disabledRooms };
+          }
+          if (result.kind === "unauthorized") {
+            setSignedOutMessage(result.message);
+            setScreen("signed_out");
+            return { ok: false, error: result.message };
+          }
+          if (result.kind === "forbidden") return { ok: false, error: result.message };
+          if (result.kind === "not_found") {
+            setScreen("unavailable");
+            return { ok: false, error: "This page is not available right now." };
+          }
+          return { ok: false, error: result.message || BUSY_MSG };
+        },
+        send: async (nextDisabled) => {
+          const result = await callSettings({ disabledRooms: nextDisabled });
+          if (result.kind === "ok") {
+            setStatus(result.data);
+            return { ok: true, disabledRooms: result.data.disabledRooms };
+          }
+          if (result.kind === "unauthorized") {
+            setSignedOutMessage(result.message);
+            setScreen("signed_out");
+            return { ok: false, error: result.message };
+          }
+          if (result.kind === "forbidden") return { ok: false, error: result.message };
+          if (result.kind === "not_found") {
+            setScreen("unavailable");
+            return { ok: false, error: "This page is not available right now." };
+          }
+          return { ok: false, error: result.message || "Could not save room setting. Try again." };
+        },
+      },
+      (update) => {
+        setDisabledRooms(update.disabledRooms);
+        setRoomError(update.error ?? "");
+        setRoomUncertain(Boolean(update.uncertain));
+      },
+    );
+  }
+
+  const applyStatus = useCallback(
+    (next: YourAiStatus, current: YourAiScreen | null) => {
+      setStatus(next);
+      queueRef.current?.sync(next.disabledRooms);
+      if (!queueRef.current?.isBusy()) {
+        setDisabledRooms(next.disabledRooms);
+      }
+      if (next.name && !draftName) {
+        setDraftName(next.name);
+      }
+      if (next.connected) clearWaitingFlag();
+      const waitingActive = current === null ? readWaitingFlag() : false;
+      setScreen(resolveYourAiScreen(next, current, waitingActive));
+    },
+    [draftName],
+  );
+
+  // Initial status fetch
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    callSettings({ status: true }, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.kind === "ok") {
+        applyStatus(result.data, null);
+      } else if (result.kind === "unauthorized") {
+        setSignedOutMessage(result.message);
+        setScreen("signed_out");
+      } else if (result.kind === "forbidden") {
+        setIneligible(result);
+        setScreen("ineligible");
+      } else if (result.kind === "not_found") {
+        setScreen("unavailable");
+      } else if (result.message) {
+        setError(result.message);
+      }
+    });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
+
+  // Point 1 & 2: Refresh status when settings screen becomes visible again, and keepalive flush on pagehide
+  useEffect(() => {
+    if (screen !== "settings") return;
+    let controller: AbortController | null = null;
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      if (queueRef.current?.isBusy()) return;
+      controller?.abort();
+      controller = new AbortController();
+      callSettings({ status: true }, controller.signal).then((result) => {
+        if (controller?.signal.aborted) return;
+        if (result.kind === "ok") {
+          applyStatus(result.data, "settings");
+        } else if (result.kind === "unauthorized") {
+          setSignedOutMessage(result.message);
+          setScreen("signed_out");
+        } else if (result.kind === "forbidden") {
+          setIneligible(result);
+          setScreen("ineligible");
+        } else if (result.kind === "not_found") {
+          setScreen("unavailable");
+        }
+      });
+    };
+    const onPageHide = () => {
+      queueRef.current?.flushOnUnload((roomsToSave) => {
+        try {
+          void fetch("/api/ai/settings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ disabledRooms: roomsToSave }),
+            keepalive: true,
+          });
+        } catch {
+          // best effort on unload
+        }
+      });
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      controller?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [screen, applyStatus]);
+
+  // Point 7: Sequential polling on waiting screen (2b):
+  // starts next check only after last answered (or timed out at 15s), stops when hidden, handles 401/403/paused/lapsed.
+  useEffect(() => {
+    if (screen !== "waiting") return;
+    let cancelled = false;
+    let nextTimer: ReturnType<typeof setTimeout> | undefined;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | null = null;
+    let inFlight = false;
+
+    const clearTimers = () => {
+      if (nextTimer !== undefined) {
+        clearTimeout(nextTimer);
+        nextTimer = undefined;
+      }
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = undefined;
+      }
+    };
+
+    const scheduleNext = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      if (nextTimer !== undefined) return;
+      nextTimer = setTimeout(() => {
+        nextTimer = undefined;
+        void runOnce();
+      }, POLL_DELAY_MS);
+    };
+
+    const runOnce = async () => {
+      if (cancelled || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      const reqController = new AbortController();
+      controller = reqController;
+      timeoutTimer = setTimeout(() => reqController.abort(), POLL_TIMEOUT_MS);
+      try {
+        const result = await callSettings({ status: true }, reqController.signal);
+        if (cancelled) return;
+        if (result.kind === "ok") {
+          setStatus(result.data);
+          queueRef.current?.sync(result.data.disabledRooms);
+          setDisabledRooms(result.data.disabledRooms);
+          const nextScreen = resolveYourAiScreen(result.data, "waiting");
+          if (nextScreen !== "waiting") {
+            clearWaitingFlag();
+            setScreen(nextScreen);
+            return;
+          }
+        } else if (result.kind === "unauthorized") {
+          setSignedOutMessage(result.message);
+          setScreen("signed_out");
+          return;
+        } else if (result.kind === "forbidden") {
+          clearWaitingFlag();
+          setIneligible(result);
+          setScreen("ineligible");
+          return;
+        } else if (result.kind === "not_found") {
+          clearWaitingFlag();
+          setScreen("unavailable");
+          return;
+        }
+      } finally {
+        if (timeoutTimer !== undefined) {
+          clearTimeout(timeoutTimer);
+          timeoutTimer = undefined;
+        }
+        if (controller === reqController) controller = null;
+        inFlight = false;
+      }
+      scheduleNext();
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void runOnce();
+      } else {
+        clearTimers();
+        controller?.abort();
+      }
+    };
+
+    if (document.visibilityState === "visible") scheduleNext();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      clearTimers();
+      controller?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [screen]);
+
+  // Focus heading when screen changes
+  useEffect(() => {
+    if (screen && prevScreenRef.current !== null && prevScreenRef.current !== screen) {
+      headingRef.current?.focus({ preventScroll: true });
+    }
+    prevScreenRef.current = screen;
+  }, [screen]);
+
+  // Escape closes disconnect confirmation (7c) and returns focus to Disconnect button on commit
+  useEffect(() => {
+    if (confirmDisconnect) {
+      prevConfirmRef.current = true;
+      confirmCancelRef.current?.focus({ preventScroll: true });
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setConfirmDisconnect(false);
+        }
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    }
+    if (prevConfirmRef.current) {
+      prevConfirmRef.current = false;
+      disconnectTriggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [confirmDisconnect]);
+
+  useEffect(() => () => clearTimeout(copiedTimerRef.current), []);
+
+  async function handleCopy() {
+    setCopyNote("");
+    let ok = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(address);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok && addressRef.current) {
+      const range = document.createRange();
+      range.selectNodeContents(addressRef.current);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      }
+      if (!ok) {
+        setCopyNote("Address selected. Press Copy on your device.");
+      }
+    }
+    if (ok) {
+      setCopied(true);
+      clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopied(false), COPIED_MS);
+    }
+  }
+
+  async function handleSaveName(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const trimmed = draftName.trim();
+    if (trimmed.length < 2 || trimmed.length > 28) {
+      setError("Choose a name between 2 and 28 characters.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    let result = await callSettings({ name: trimmed });
+    // Connecting anew ends an earlier pause: a paused AI cannot be allowed on the approval page.
+    if (result.kind === "ok" && result.data.paused) result = await callSettings({ paused: false });
+    setBusy(false);
+    if (result.kind === "ok") {
+      setStatus(result.data);
+      queueRef.current?.sync(result.data.disabledRooms);
+      setDisabledRooms(result.data.disabledRooms);
+      if (result.data.adminPaused) {
+        clearWaitingFlag();
+        setScreen("settings");
+      } else if (result.data.connected) {
+        clearWaitingFlag();
+        setScreen("connected");
+      } else {
+        setWaitingFlag();
+        setScreen("waiting");
+      }
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
+    } else if (result.kind === "forbidden") {
+      setIneligible(result);
+      setScreen("ineligible");
+    } else if (result.kind === "not_found") {
+      setScreen("unavailable");
+    } else {
+      setError(result.message || "Could not save that name. Try again.");
+    }
+  }
+
+  async function handlePauseToggle(nextPaused: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    const result = await callSettings({ paused: nextPaused });
+    setBusy(false);
+    if (result.kind === "ok") {
+      applyStatus(result.data, "settings");
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
+    } else if (result.kind === "forbidden") {
+      setError(result.message);
+    } else if (result.kind === "not_found") {
+      setScreen("unavailable");
+    } else {
+      setError(result.message || "Could not update pause state. Try again.");
+    }
+  }
+
+  async function handleDisconnect() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    const result = await callSettings({ disconnect: true });
+    setBusy(false);
+    if (result.kind === "ok") {
+      clearWaitingFlag();
+      setConfirmDisconnect(false);
+      setStatus(result.data);
+      queueRef.current?.sync(result.data.disabledRooms);
+      setDisabledRooms(result.data.disabledRooms);
+      setDraftName(result.data.name ?? "");
+      setScreen("intro");
+    } else if (result.kind === "unauthorized") {
+      setConfirmDisconnect(false);
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
+    } else if (result.kind === "forbidden") {
+      setConfirmDisconnect(false);
+      setError(result.message);
+    } else if (result.kind === "not_found") {
+      setScreen("unavailable");
+    } else {
+      setError(result.message || "Could not disconnect right now. Try again.");
+    }
+  }
+
+  async function handleRecheckRooms() {
+    setRoomError("");
+    const result = await callSettings({ status: true });
+    if (result.kind === "ok") {
+      setStatus(result.data);
+      queueRef.current?.sync(result.data.disabledRooms);
+      setDisabledRooms(result.data.disabledRooms);
+      setRoomUncertain(false);
+    } else if (result.kind === "unauthorized") {
+      setSignedOutMessage(result.message);
+      setScreen("signed_out");
+    } else {
+      setRoomUncertain(true);
+      setRoomError("Could not check. Try again.");
+    }
+  }
+
+  function closeConfirm() {
+    setConfirmDisconnect(false);
+  }
+
+  const botName = status?.name?.trim() || draftName.trim() || "Your AI";
+  const botInitial = botName.charAt(0).toUpperCase() || "A";
+  const formattedConnectedApp = formatConnectedApp(status?.connectedApp);
+  const isLapsed = status?.lapsed === true;
+  const limitedSignIn = status ? isLimitedSignIn(status) : false;
+  const rooms = displayRooms(status?.rooms ?? []);
+  const isPaused = Boolean(status?.paused || status?.adminPaused);
+  const headingText = screen === "name" || screen === "waiting" ? "Connect your AI" : "Your AI";
+
+  return (
+    <main
+      className={`${publicStyles.page} ${styles.page} ${fontVariableClass}`}
+      data-theme={theme}
+      data-palette={palette}
+      data-your-ai-screen={screen ?? "loading"}
+    >
+      <div className={styles.shell}>
+        <header className={styles.header}>
+          <a href="/chat" className={styles.backLink} aria-label="Back to chat">
+            &larr;
+          </a>
+          <h1 ref={headingRef} tabIndex={-1} className={styles.heading}>
+            {headingText}
+          </h1>
+        </header>
+
+        <div className={styles.body}>
+          {screen === null && (
+            <div className={styles.card}>
+              {error ? (
+                <>
+                  <p className={styles.text} role="alert">
+                    {error}
+                  </p>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`}
+                    onClick={() => setAttempt((n) => n + 1)}
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : (
+                <p className={styles.muted}>Loading your AI settings...</p>
+              )}
+            </div>
+          )}
+
+          {screen === "unavailable" && (
+            <div className={styles.card}>
+              <h2>Not found</h2>
+              <p className={styles.text}>This page is not available right now.</p>
+              <a href="/chat" className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`}>
+                Back to chat
+              </a>
+            </div>
+          )}
+
+          {/* Signed out (401) */}
+          {screen === "signed_out" && (
+            <div className={styles.card}>
+              <h2>Sign in to chat</h2>
+              <p className={styles.text} role="alert">
+                {signedOutMessage}
+              </p>
+              <a href="/chat/login" className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}>
+                Sign in to chat
+              </a>
+            </div>
+          )}
+
+          {/* Screen 8: Member without Inner Circle (or 403 sentence from server) */}
+          {screen === "ineligible" && (
+            <div className={styles.card}>
+              {/* step: a member who may have this and only has to sign in fully or open the chat once. */}
+              <h2>{ineligible.step ? "One more step" : "Your AI is part of Inner Circle"}</h2>
+              <p className={styles.text}>{ineligible.message}</p>
+            </div>
+          )}
+
+          {/* Screen 1: Before connecting */}
+          {screen === "intro" && (
+            <>
+              <div className={styles.card}>
+                <h2>Bring your own AI into the Booker App</h2>
+                <ul className={styles.list}>
+                  <li>
+                    <span className={styles.bullet} aria-hidden="true" />
+                    <span>Catch up on rooms you missed while you were away.</span>
+                  </li>
+                  <li>
+                    <span className={styles.bullet} aria-hidden="true" />
+                    <span>Look up what the rooms said about a stock.</span>
+                  </li>
+                  <li>
+                    <span className={styles.bullet} aria-hidden="true" />
+                    <span>Check which stocks made the Gainers list today.</span>
+                  </li>
+                  <li>
+                    <span className={styles.bullet} aria-hidden="true" />
+                    <span>Choose which rooms it may read at any time.</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className={`${styles.card} ${styles.cardRaised}`}>
+                <h3>What it can see</h3>
+                <p className={styles.text}>Only the rooms you can open. Never private messages between members.</p>
+                <p className={styles.text}>What it reads goes to the company that runs your AI.</p>
+              </div>
+
+              <div className={`${styles.card} ${styles.cardRaised}`}>
+                <h3>What it cannot do</h3>
+                <p className={styles.text}>It never trades and never posts in rooms on its own.</p>
+              </div>
+
+              <p
+                className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
+                role={error ? "alert" : undefined}
+              >
+                {error}
+              </p>
+
+              <div className={styles.spacer} />
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+                onClick={() => {
+                  setError("");
+                  setScreen("name");
+                }}
+              >
+                Connect your AI
+              </button>
+            </>
+          )}
+
+          {/* Screen 2a: Name it and copy the address */}
+          {screen === "name" && (
+            <form onSubmit={handleSaveName} style={{ display: "contents" }}>
+              <div className={styles.card}>
+                <div className={styles.field}>
+                  <label htmlFor={nameInputId}>Name your AI</label>
+                  <input
+                    id={nameInputId}
+                    className={styles.input}
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => {
+                      setDraftName(e.target.value);
+                      if (error) setError("");
+                    }}
+                    placeholder="Robin"
+                    maxLength={28}
+                    autoComplete="off"
+                    disabled={busy}
+                  />
+                  <p className={styles.muted}>A short name so you recognize it in your settings.</p>
+                </div>
+              </div>
+
+              <div className={styles.card}>
+                <h3>Add the Booker App in your AI</h3>
+                <p className={styles.text}>
+                  Copy this address and paste it into your AI app, such as Grok Bot. Then sign in to the Booker App to allow it.
+                </p>
+                <div className={styles.copyRow}>
+                  <div ref={addressRef} className={styles.addressBox} data-your-ai-address>
+                    {address}
+                  </div>
+                  <button type="button" className={`${styles.btn} ${styles.btnSoft}`} onClick={handleCopy}>
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <p className={`${styles.feedbackSlot} ${styles.feedbackStatus}`} role="status" aria-live="polite">
+                  {copyNote}
+                </p>
+              </div>
+
+              <p
+                className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
+                role={error ? "alert" : undefined}
+              >
+                {error}
+              </p>
+
+              <div className={styles.spacer} />
+              <button
+                type="submit"
+                className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+                disabled={busy}
+              >
+                {busy ? "Saving..." : "Continue"}
+              </button>
+            </form>
+          )}
+
+          {/* Screen 2b: Waiting for sign-in */}
+          {screen === "waiting" && (
+            <>
+              <div className={`${styles.card} ${styles.cardAccent}`}>
+                <div className={styles.waitingTitle}>
+                  <span className={styles.dots} aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  <span>Waiting for you to sign in</span>
+                </div>
+                <p className={styles.text}>
+                  In your AI app, add the Booker App using the address below, then sign in and choose Allow for {botName}.
+                </p>
+                <p className={styles.muted}>
+                  This screen updates on its own once you allow it. You can leave and come back anytime.
+                </p>
+              </div>
+
+              <div className={`${styles.card} ${styles.cardRaised}`}>
+                <h3>Booker App address</h3>
+                <div className={styles.copyRow}>
+                  <div ref={addressRef} className={styles.addressBox} data-your-ai-address>
+                    {address}
+                  </div>
+                  <button type="button" className={`${styles.btn} ${styles.btnSoft}`} onClick={handleCopy}>
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <p className={`${styles.feedbackSlot} ${styles.feedbackStatus}`} role="status" aria-live="polite">
+                  {copyNote}
+                </p>
+              </div>
+
+              <div className={styles.spacer} />
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnFull}`}
+                onClick={() => {
+                  clearWaitingFlag();
+                  setError("");
+                  setScreen("name");
+                }}
+              >
+                Cancel
+              </button>
+            </>
+          )}
+
+          {/* Screen 2c: Connected */}
+          {screen === "connected" && (
+            <>
+              <div className={`${styles.card} ${styles.cardAccent}`}>
+                <div className={styles.identityRow}>
+                  <div className={styles.identityLeft}>
+                    <div className={styles.avatar} aria-hidden="true">
+                      {botInitial}
+                    </div>
+                    <div className={styles.identityText}>
+                      <div className={styles.nameRow}>
+                        <strong className={styles.botName}>{botName}</strong>
+                        <span className={styles.aiMark}>AI</span>
+                        <span className={styles.statusPill}>
+                          <span className={styles.dot} aria-hidden="true" />
+                          Connected
+                        </span>
+                      </div>
+                      <span className={styles.muted}>
+                        {formattedConnectedApp ? `Connected with ${formattedConnectedApp}` : "Connected"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <p className={styles.text}>
+                  Catching up on your rooms and looking up what the rooms said about a stock already work inside your AI app.
+                </p>
+              </div>
+
+              <div className={`${styles.card} ${styles.cardRaised}`}>
+                <h3>You are in control</h3>
+                <p className={styles.text}>
+                  You can choose which rooms {botName} may read, pause it, or disconnect it anytime in Your AI settings.
+                </p>
+              </div>
+
+              <div className={styles.spacer} />
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+                onClick={() => setScreen("settings")}
+              >
+                Done
+              </button>
+            </>
+          )}
+
+          {/* Screen 7 / 7b / 7c: Settings after connecting */}
+          {screen === "settings" && status && (
+            <>
+              <div className={`${styles.card} ${confirmDisconnect ? styles.cardDimmed : ""}`}>
+                <div className={styles.identityRow}>
+                  <div className={styles.identityLeft}>
+                    <div className={styles.avatar} aria-hidden="true">
+                      {botInitial}
+                    </div>
+                    <div className={styles.identityText}>
+                      <div className={styles.nameRow}>
+                        <strong className={styles.botName}>{botName}</strong>
+                        <span className={styles.aiMark}>AI</span>
+                      </div>
+                      <span className={styles.muted}>
+                        {formattedConnectedApp
+                          ? `Connected with ${formattedConnectedApp}`
+                          : status.connected
+                            ? "Connected"
+                            : formatLastSeen(status.lastSeen)}
+                      </span>
+                      {(formattedConnectedApp || status.connected) && (
+                        <span className={styles.muted}>{formatLastSeen(status.lastSeen)}</span>
+                      )}
+                    </div>
+                  </div>
+                  {!isLapsed && (
+                    <span className={`${styles.statusPill} ${isPaused ? styles.statusPaused : ""}`}>
+                      <span className={styles.dot} aria-hidden="true" />
+                      {isPaused ? "Paused" : "Active"}
+                    </span>
+                  )}
+                </div>
+                {isLapsed && (
+                  <p className={styles.text} role="status">
+                    Your access is not active right now, so your AI can&apos;t read anything.
+                  </p>
+                )}
+                {!isLapsed && status.adminPaused && (
+                  <p className={styles.text} role="status">
+                    An admin paused your AI.
+                  </p>
+                )}
+                {!isLapsed && !status.adminPaused && status.paused && (
+                  <p className={styles.text} role="status">
+                    {botName} is paused. It cannot read any rooms until you resume it.
+                  </p>
+                )}
+              </div>
+
+              {confirmDisconnect ? (
+                <div
+                  className={styles.confirmCard}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby={confirmHeadingId}
+                  data-your-ai-confirm
+                >
+                  <h2 id={confirmHeadingId}>Disconnect {botName}?</h2>
+                  <p className={styles.text}>
+                    {botName} will stop reading your rooms right away. Your room messages stay as they are, and you can connect again anytime.
+                  </p>
+                  <p
+                    className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
+                    role={error ? "alert" : undefined}
+                  >
+                    {error}
+                  </p>
+                  <div className={styles.btnRow}>
+                    <button
+                      ref={confirmCancelRef}
+                      type="button"
+                      className={styles.btn}
+                      disabled={busy}
+                      onClick={closeConfirm}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnDangerFill}`}
+                      disabled={busy}
+                      onClick={handleDisconnect}
+                    >
+                      {busy ? "Disconnecting..." : "Disconnect"}
+                    </button>
+                  </div>
+                </div>
+              ) : isLapsed ? (
+                <>
+                  <p
+                    className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
+                    role={error ? "alert" : undefined}
+                  >
+                    {error}
+                  </p>
+
+                  <div className={styles.spacer} />
+                  <div className={styles.btnRow}>
+                    <button
+                      ref={disconnectTriggerRef}
+                      type="button"
+                      className={`${styles.btn} ${styles.btnDanger} ${styles.btnFull}`}
+                      disabled={busy}
+                      onClick={() => {
+                        setError("");
+                        setConfirmDisconnect(true);
+                      }}
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {limitedSignIn ? (
+                    <div className={`${styles.card} ${styles.cardRaised}`}>
+                      <p className={styles.text}>
+                        To see and change the rooms, sign in with your Rob Booker email and password.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className={`${styles.card} ${isPaused || roomUncertain ? styles.cardDimmed : ""}`}>
+                      <h3>Rooms {botName} may read</h3>
+                      <p className={styles.muted}>Never private messages between members.</p>
+                      <div className={styles.switchList}>
+                        {rooms.map((room) => {
+                          const enabled = !disabledRooms.includes(room.slug);
+                          const labelId = `your-ai-room-${room.slug}`;
+                          return (
+                            <div key={room.slug} className={styles.switchRow}>
+                              <span id={labelId} className={styles.switchLabel}>
+                                {room.label}
+                              </span>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={enabled}
+                                aria-labelledby={labelId}
+                                className={styles.switchBtn}
+                                disabled={isPaused || roomUncertain}
+                                data-room-switch={room.slug}
+                                onClick={() => queueRef.current?.toggle(room.slug)}
+                              >
+                                <span className={styles.switchTrack} aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <p
+                        className={`${styles.feedbackSlot} ${roomError ? styles.feedbackError : styles.feedbackStatus}`}
+                        role={roomError ? "alert" : undefined}
+                      >
+                        {roomError}
+                      </p>
+                      {roomUncertain && (
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`}
+                          onClick={handleRecheckRooms}
+                        >
+                          Try again
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <p
+                    className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
+                    role={error ? "alert" : undefined}
+                  >
+                    {error}
+                  </p>
+
+                  <div className={styles.spacer} />
+                  <div className={styles.btnRow}>
+                    {!status.adminPaused &&
+                      (status.paused ? (
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${styles.btnPrimary}`}
+                          disabled={busy}
+                          onClick={() => handlePauseToggle(false)}
+                        >
+                          Resume
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${styles.btnSoft}`}
+                          disabled={busy}
+                          onClick={() => handlePauseToggle(true)}
+                        >
+                          Pause
+                        </button>
+                      ))}
+                    <button
+                      ref={disconnectTriggerRef}
+                      type="button"
+                      className={`${styles.btn} ${styles.btnDanger}`}
+                      disabled={busy}
+                      onClick={() => {
+                        setError("");
+                        setConfirmDisconnect(true);
+                      }}
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

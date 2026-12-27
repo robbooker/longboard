@@ -6,6 +6,7 @@ import { smoke } from "../../scripts/tests/bring-ai-connect.mjs";
 import { randomUUID } from "node:crypto";
 import { canBringAi } from "@/lib/bringAi/access";
 import { authorize, manage } from "@/lib/bringAi/browser";
+import { displayRooms } from "@/lib/bringAi/yourAiState";
 import { registration, exchange, documentAllowed, resourceInfo, serverInfo } from "@/lib/bringAi/oauth";
 import { issuer, resource } from "@/lib/bringAi/server";
 import { mcp, tools } from "@/lib/bringAi/mcp";
@@ -720,6 +721,170 @@ it("defaults omitted resources on both grants and accepts other client authentic
   params.set("resource", "other");
   const wrong = await post("/api/ai/authorize", params);
   expect([wrong.status, wrong.headers.get("location")]).toEqual([400, null]);
+});
+
+it("renders the approval page with escaped text, no script, unchanged headers, real room names, and self-registered warning", async () => {
+  const nastyRedirect = 'https://example.test/return?x=1&y="><script>alert(1)</script>';
+  const reg = await post(
+    "/api/ai/register",
+    JSON.stringify({ redirect_uris: [nastyRedirect] }),
+  );
+  const { client_id: nastyClient } = await reg.json();
+  await settings({ name: '<b>"Robin"&</b>' });
+  try {
+    const q = new URLSearchParams({
+      ...approval(),
+      client_id: nastyClient,
+      redirect_uri: nastyRedirect,
+    });
+    q.delete("answer");
+    const res = await authorize(new Request(issuer + "/api/ai/authorize?" + q));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("referrer-policy")).toBe("same-origin");
+    expect(res.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    );
+    const html = await res.text();
+    expect(html.toLowerCase()).not.toContain("<script");
+    expect(html).not.toContain('<b>"Robin"&</b>');
+    expect(html).toContain("&lt;b&gt;&quot;Robin&quot;&amp;&lt;/b&gt;");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("Goes back to");
+    expect(html).toContain("This app registered itself. Check its address carefully.");
+    expect(html).toContain("Never private messages between members.");
+    // Every room the AI can read has a name the member sees here and on the Your AI page.
+    const { rooms } = await (await settings({ status: true })).json();
+    expect(rooms.length).toBeGreaterThan(5);
+    expect(displayRooms(rooms)).toHaveLength(rooms.length);
+    for (const { label } of displayRooms(rooms)) expect(html).toContain(label.replaceAll("'", "&#39;"));
+  } finally {
+    await settings({ name: "My AI" });
+  }
+});
+
+it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, admin pause, unnamed app replace, valid CSS", async () => {
+  // Point 3: DCR app with name (cut at 60 chars) and without name, plus trust line in Goes back to
+  const longName = "Evil Reader " + "X".repeat(70);
+  const evilReg = await post(
+    "/api/ai/register",
+    JSON.stringify({ client_name: longName, redirect_uris: [redirect_uri] }),
+  );
+  const { client_id: evilClient } = await evilReg.json();
+  const unnamedReg = await post(
+    "/api/ai/register",
+    JSON.stringify({ redirect_uris: [redirect_uri] }),
+  );
+  const { client_id: unnamedClient } = await unnamedReg.json();
+  await settings({ name: "Robin" });
+  try {
+    const q1 = new URLSearchParams({ ...approval(), client_id: evilClient });
+    q1.delete("answer");
+    const r1 = await authorize(new Request(issuer + "/api/ai/authorize?" + q1));
+    const h1 = await r1.text();
+    expect(h1).toContain(`An app calling itself ${longName.slice(0, 60)} wants to connect as Robin.`);
+    expect(h1).not.toContain(longName);
+    expect(h1).not.toContain("Robin is asking to connect");
+    expect(h1).toContain("Only allow an app you trust and an account you control.");
+    // Point 11: valid CSS font declaration (no "font: ... inherit")
+    expect(h1).not.toMatch(/font\s*:[^;]+\s+inherit\b/);
+
+    const q2 = new URLSearchParams({ ...approval(), client_id: unnamedClient });
+    q2.delete("answer");
+    const h2 = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q2))).text();
+    expect(h2).toContain("An app without a name wants to connect as Robin.");
+
+    // Known-list app (grok.com)
+    const grokId = "https://grok.com/client.json";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          client_id: grokId,
+          client_name: "Grok Bot",
+          redirect_uris: [redirect_uri],
+        }),
+      ),
+    );
+    try {
+      const q3 = new URLSearchParams({ ...approval(), client_id: grokId });
+      q3.delete("answer");
+      const h3 = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q3))).text();
+      expect(h3).toContain("Grok Bot wants to connect as Robin.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Point 10: unnamed connected app shows "an app at <host>" on "This replaces" line
+    const cCode = await post("/api/ai/authorize", new URLSearchParams({ ...approval(), client_id: unnamedClient }));
+    const code = new URL(cCode.headers.get("location")!).searchParams.get("code")!;
+    await post(
+      "/api/ai/token",
+      new URLSearchParams({
+        client_id: unnamedClient,
+        code,
+        code_verifier,
+        redirect_uri,
+        resource,
+        grant_type: "authorization_code",
+      }),
+    );
+    const hReplace = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q1))).text();
+    expect(hReplace).toContain("This replaces an app at example.test, which will be disconnected.");
+    expect(hReplace).not.toContain(unnamedClient);
+
+    // Point 9: admin pause wording on approval page
+    const id = await scalar("(select id from chat_agents where kind='personal' and owner_id=$1)", alice);
+    await scalar("chat_agent_admin_pause($1,$2,true)", alice, id);
+    try {
+      const rAdmin = await authorize(new Request(issuer + "/api/ai/authorize?" + q1));
+      expect(rAdmin.status).toBe(403);
+      const hAdmin = await rAdmin.text();
+      expect(hAdmin).toContain("An admin paused your AI. Please ask in the app.");
+      expect(hAdmin).not.toContain("Resume it");
+    } finally {
+      await scalar("chat_agent_admin_pause($1,$2,false)", alice, id);
+    }
+
+    // Point 6: 503 failure gives HTML card on authorize (including failing fetch) and friendly JSON on settings
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("network boom");
+      }),
+    );
+    try {
+      const qFail = new URLSearchParams({ ...approval(), client_id: grokId });
+      qFail.delete("answer");
+      const rFail = await authorize(new Request(issuer + "/api/ai/authorize?" + qFail));
+      expect(rFail.status).toBe(503);
+      expect(rFail.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(rFail.headers.get("x-frame-options")).toBe("DENY");
+      const hFail = await rFail.text();
+      expect(hFail).toContain("Temporarily unavailable");
+      expect(hFail).toContain("Please try again in a moment.");
+      expect(hFail).not.toContain("temporarily_unavailable");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const savedClient = admin.client.getMockImplementation();
+    admin.client.mockReturnValueOnce(null);
+    const rSet503 = await settings({ status: true });
+    expect(rSet503.status).toBe(503);
+    expect(await rSet503.json()).toEqual({ error: "Please try again in a moment." });
+    admin.client.mockReturnValueOnce(null);
+    const rAuthPost503 = await post("/api/ai/authorize", new URLSearchParams({ ...approval(), client_id: evilClient }));
+    expect(rAuthPost503.status).toBe(503);
+    expect(rAuthPost503.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(await rAuthPost503.text()).toContain("Temporarily unavailable");
+    if (savedClient) admin.client.mockImplementation(savedClient);
+  } finally {
+    await settings({ disconnect: true });
+    await settings({ name: "My AI" });
+  }
 });
 
 const ownerPause = "You paused this AI in the Booker App. Resume it there.";

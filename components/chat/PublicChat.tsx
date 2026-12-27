@@ -379,6 +379,7 @@ export type PublicChatProps = {
   innerCircleUpgrade?: boolean;
   /** The "Goal Grid" row in Apps, in the quick switcher and for the Helper: the server's yes or no (canUseGoalGrid). */
   goalGrid?: boolean;
+  showYourAi?: boolean;
   /** #454: this account has developer access (lib/chatDeveloperAccess.ts): the Developers link in Pages. */
   developerAccess?: boolean;
   /** #549: false for public-webinar-only sign-ins (no DMs, file uploads, AI routes, or poll creation). */
@@ -4712,7 +4713,7 @@ export default function PublicChat(props: PublicChatProps) {
                 style={{ display: "contents" }}
               >
                 {/* #420: the Look section is for everyone; the name and picture need a linked member. */}
-                <ChatProfileSettings accountId={props.accountId} member={member ?? null} />
+                <ChatProfileSettings accountId={props.accountId} member={member ?? null} showYourAi={props.showYourAi} />
                 <ChatInstallGuide signedIn={!!props.accountId} />
                 <ChatAppControls version={props.appVersion ?? "development"} />
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}

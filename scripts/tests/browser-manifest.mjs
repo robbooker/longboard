@@ -117,6 +117,8 @@ export const PRESETS = {
     CHAT_OWNER_ACCOUNT_ID: '00000000-0000-4000-8000-000000000001',
     CHAT_STUDIO_MEMBER_ROOMS: 'main',
   },
+  // Bring Your Own AI: open to members in tests.
+  bringAiMembers: { BRING_AI_AUDIENCE: 'members' },
 };
 
 export const TESTS = [
@@ -561,4 +563,8 @@ export const TESTS = [
   // model stood in for (chat-goal-grid-preload.mjs): Add to grid fills the next empty cell, a friendly failure, what was sent;
   // zoom, Start over's two steps, print on one page; and on a phone the Grid and Tips tabs.
   { name: 'chat-goal-grid', area: 'goalgrid', env: ['goalGridTips'], timeout: 300 },
+  // Your AI (/chat/your-ai): Profile settings row, connect flow (1 -> 2a -> 2b -> 2c -> 7), room switches, pause, disconnect,
+  // 403 ineligible state (8), and when BRING_AI_AUDIENCE is off: 404 not found and no Profile settings row.
+  { name: 'chat-your-ai', variant: 'on', args: ['--mode=on'], env: ['bringAiMembers'], timeout: 300 },
+  { name: 'chat-your-ai', variant: 'off', args: ['--mode=off'], timeout: 240 },
 ];
