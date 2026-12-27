@@ -6,7 +6,10 @@ import SkipLatestButton from "./SkipLatestButton";
 import PublicChat, { type PublicChatProps } from "./PublicChat";
 import { ChatUpdatesProvider, useChatUpdates, useChatIdentity } from "./ChatUpdates";
 import { ChatActivityProvider } from "./ChatActivityContext";
-import { DMS_QUAD_KEY, quadChoices, validateQuadLayout, type QuadChoice } from "@/lib/chatQuad";
+import { DMS_QUAD_KEY, quadChoices, quadLayoutStorageKey, quadStacksFromSaved, quadStacksStorageKey, quadStacksToSaved, validateQuadStacks, type QuadChoice, type QuadStack } from "@/lib/chatQuad";
+import { STACK_FULL_NOTE, emptyStack, onNewCardPage, stackAdd, stackGo, stackIsFull, stackRemove, stackPlace, stackReplace, visibleCard } from "@/lib/chatCardStacks";
+import CardStackFrame from "./cards/CardStackFrame";
+import stackStyles from "./cards/CardStackFrame.module.css";
 import { type DirectConversation } from "@/lib/chatDirectMessages";
 import type { ChatRoom } from "@/lib/publicChat";
 import { useDmSound } from "./hooks/useDmSound";
@@ -31,6 +34,90 @@ import { noteFeature } from "@/lib/chatUsage";
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
 import publicStyles from "./PublicChat.module.css";
 import styles from "./QuadChat.module.css";
+const sameKey = (key: string) => key;
+/**
+ * The pane's choices as <option>s: rooms, Direct messages and DMs, then apps, then live video.
+ * The same room, DM or app may be on more than one pane. A conversation open inside a Direct
+ * messages pane is still offered there only (#660).
+ */
+function ChoiceOptions({ choices, openDms }: { choices: QuadChoice[]; openDms: Array<string | null> }) {
+  return (
+    <>
+      {choices.map((c) =>
+        c.app || c.video ? null : (
+          <option key={c.key} value={c.key} disabled={!!c.conversationId && openDms.includes(c.conversationId)}>
+            {c.room ? "# " : ""}
+            {c.label}
+          </option>
+        ),
+      )}
+      {/* #406: apps from the sidebar's Apps section (the Reader). */}
+      {choices.some((c) => c.app) && (
+        <optgroup label="Apps">
+          {choices.map((c) =>
+            c.app ? (
+              <option key={c.key} value={c.key}>
+                {c.label}
+              </option>
+            ) : null,
+          )}
+        </optgroup>
+      )}
+      {/* #506: just a room's live video (the webinar), with no chat. */}
+      {choices.some((c) => c.video) && (
+        <optgroup label="Live video only">
+          {choices.map((c) =>
+            c.video ? (
+              <option key={c.key} value={c.key}>
+                {c.label}
+              </option>
+            ) : null,
+          )}
+        </optgroup>
+      )}
+    </>
+  );
+}
+/** The new card page: the box that asks what goes here. The same choices as the pane's own picker. */
+function NewCardBox({ pane, choices, openDms, empty, full, onAdd }: { pane: number; choices: QuadChoice[]; openDms: Array<string | null>; empty: boolean; full: boolean; onAdd: (key: string) => void }) {
+  const [key, setKey] = useState("");
+  if (full)
+    return (
+      <div className={stackStyles.newCard} data-new-card="full">
+        <h3>This pane is full</h3>
+        <p role="status">{STACK_FULL_NOTE}</p>
+      </div>
+    );
+  return (
+    <form
+      className={stackStyles.newCard}
+      data-new-card
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (key) onAdd(key);
+      }}
+    >
+      <h3>What do you want here?</h3>
+      <label>
+        {empty ? `Pane ${pane + 1} shows` : `Add a card to pane ${pane + 1}`}
+        <select value={key} onChange={(event) => setKey(event.target.value)} data-new-card-select>
+          <option value="">Choose…</option>
+          <ChoiceOptions choices={choices} openDms={openDms} />
+        </select>
+      </label>
+      <div className={stackStyles.newCardActions}>
+        <button type="submit" data-primary disabled={!key}>
+          {empty ? "Show it" : "Add card"}
+        </button>
+      </div>
+      <p>
+        {choices.some((c) => c.app) ? "Choose a room, an existing DM or an app." : "Choose a room or an existing DM."} Only
+        conversations you can access appear here.
+        {!empty && " Swipe the top of the pane, or use its arrows, to move between your cards."}
+      </p>
+    </form>
+  );
+}
 // #492: Dual view is this page with two panes side by side.
 function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) {
   const panes = dual ? 2 : 4;
@@ -47,8 +134,13 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
       : props.bootstrap?.member;
   // #660: the conversation list itself, for the Direct messages panes and the Unread DMs button.
   const [conversations, setConversations] = useState<DirectConversation[]>([]);
+  // Card stacks: each pane holds a stack of cards and shows one. `layout` is what each pane shows
+  // right now ("" on its new card page), which is all the rest of the page needs to know.
   const [choices, setChoices] = useState<QuadChoice[]>([]),
-    [layout, setLayout] = useState<string[]>(() => Array(panes).fill(""));
+    [stacks, setStacks] = useState<QuadStack[]>(() => Array.from({ length: panes }, () => emptyStack<string>()));
+  const layout = useMemo(() => stacks.map((stack) => visibleCard(stack) ?? ""), [stacks]);
+  const stacksNow = useRef(stacks);
+  stacksNow.current = stacks;
   const [ready, setReady] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
@@ -71,7 +163,8 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
       ),
     [panes],
   );
-  const storageKey = `${dual ? "rb-chat-dual-v1" : "rb-chat-quad-v1"}:${props.accountId}`;
+  const storageKey = quadLayoutStorageKey(props.accountId, !!dual),
+    stacksKey = quadStacksStorageKey(props.accountId, !!dual);
   const { observe } = useDmSound(props.bootstrap!.member!.id);
   useEffect(() => {
     // #493: two chats fit from 600px (an open folding phone); below that, one at a time.
@@ -95,7 +188,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
         if (response.status === 401 || response.status === 403) {
           setChoices([]);
           setConversations([]);
-          setLayout(Array(panes).fill(""));
+          setStacks(Array.from({ length: panes }, () => emptyStack<string>()));
           window.location.replace("/chat/login");
           return;
         }
@@ -134,22 +227,28 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
         observe(data.conversations ?? []);
         if (!restored.current) {
           restored.current = true;
-          let saved: unknown;
-          try {
-            saved = JSON.parse(localStorage.getItem(storageKey) || "null");
-          } catch {}
-          setLayout(
-            validateQuadLayout(
-              saved ??
-                next
-                  .filter((c) => c.room)
-                  .slice(0, panes)
-                  .map((c) => c.key),
+          // The stacks this version saved; else the layout from before stacks (one card per pane),
+          // which becomes one-card stacks; else a first layout of the member's rooms.
+          const read = (key: string): unknown => {
+            try {
+              return JSON.parse(localStorage.getItem(key) || "null");
+            } catch {
+              return null;
+            }
+          };
+          setStacks(
+            quadStacksFromSaved(
+              read(stacksKey),
+              read(storageKey),
               next,
               panes,
+              next
+                .filter((c) => c.room)
+                .slice(0, panes)
+                .map((c) => c.key),
             ),
           );
-        } else setLayout((current) => validateQuadLayout(current, next, panes));
+        } else setStacks((current) => validateQuadStacks(current, next, panes));
         setReady(true);
         setError("");
       } catch (e) {
@@ -161,15 +260,18 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
       cancelled = true;
       stop();
     };
-  }, [updates, props.accountId, props.bootstrap?.member?.id, storageKey, observe, panes]);
+  }, [updates, props.accountId, props.bootstrap?.member?.id, storageKey, stacksKey, observe, panes]);
   useEffect(() => {
     if (!ready) return;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(layout));
+      localStorage.setItem(stacksKey, JSON.stringify(quadStacksToSaved(stacks)));
+      // What each pane shows, one key per pane, as before stacks: Six starts from it, and a browser
+      // still on the version before stacks keeps working.
+      localStorage.setItem(storageKey, JSON.stringify(quadStacksToSaved(stacks).panes.map((pane) => pane.cards[pane.at] ?? "")));
     } catch {
       setNotice("Layout cannot be saved in this browser.");
     }
-  }, [layout, ready, storageKey]);
+  }, [stacks, ready, storageKey, stacksKey]);
   const guard = useCallback(() => {
     if (root.current?.querySelector("dialog[open]")) {
       setNotice("Close the open dialog before changing conversations.");
@@ -183,16 +285,49 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     }
     return true;
   }, []);
+  const setStack = (index: number, next: QuadStack) =>
+    setStacks((current) => (current[index] === next ? current : validateQuadStacks(current.map((stack, i) => (i === index ? next : stack)), choices, panes)));
+  /** The pane's own picker: puts `key` in place of the card being shown ("" takes that card out). */
   function change(index: number, key: string) {
     if (!guard()) return false;
     setNotice("");
-    setLayout((current) =>
-      validateQuadLayout(
-        current.map((v, i) => (i === index ? key : v)),
-        choices,
-        panes,
-      ),
-    );
+    const stack = stacksNow.current[index];
+    if (!key) setStack(index, stackRemove(stack));
+    else {
+      const { stack: next, result } = stackReplace(stack, key, sameKey);
+      // Nothing was placed (a full stack on its "full" page): say so, and do not claim otherwise.
+      if (result === "full") {
+        setNotice(STACK_FULL_NOTE);
+        return false;
+      }
+      setStack(index, next);
+    }
+    return true;
+  }
+  /** Adds a card to the pane's stack and shows it (one already there is just shown). */
+  function add(index: number, key: string) {
+    if (!guard()) return false;
+    const { stack, result } = stackAdd(stacksNow.current[index], key, sameKey);
+    setNotice(result === "full" ? STACK_FULL_NOTE : "");
+    setStack(index, stack);
+    return result !== "full";
+  }
+  /** Moves along the pane's stack. The card being left is closed, so nothing unsent may be lost. */
+  function go(index: number, at: number) {
+    const stack = stacksNow.current[index];
+    if (!onNewCardPage(stack) && !guard()) return false;
+    setNotice("");
+    setStack(index, stackGo(stack, at));
+    return true;
+  }
+  /**
+   * A room for Booker Bot: the card that has it is shown, else it is added, else (a full pane) it
+   * takes the place of the card being shown, or of the last card while the "full" page is showing.
+   */
+  function place(index: number, key: string) {
+    if (!guard()) return false;
+    setNotice("");
+    setStack(index, stackPlace(stacksNow.current[index], key, sameKey).stack);
     return true;
   }
   // #660: the Direct messages panes (each with its own open conversation) and the Unread DMs button.
@@ -321,6 +456,10 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   label: choice?.label ?? null,
                   room: choice?.room ?? null,
                   jumpToLatest: choice && !choice.app && !choice.video ? skipHandlers[index] : null,
+                  // Card stacks: the rooms further back in this pane's stack, and whether it is full.
+                  stacked: stacks[index].cards.flatMap((card) => (card === key ? [] : (choices.find((c) => c.key === card)?.room ?? []))),
+                  full: stackIsFull(stacks[index]),
+                  replaces: stackIsFull(stacks[index]) ? (choices.find((c) => c.key === (key || stacks[index].cards.at(-1)))?.label ?? null) : null,
                 };
               }),
               active: mobile ? active : expanded ?? touched,
@@ -331,7 +470,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                 setTouched(index);
                 setExpanded((now) => (now === null ? null : index));
               },
-              place: (index, room) => change(index, `room:${room}`),
+              place: (index, room) => place(index, `room:${room}`),
             }}
           />
         )}
@@ -356,6 +495,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
           {layout.map((key, index) => {
             const choice = choices.find((c) => c.key === key);
             const visible = mobile ? index === active : expanded === null || expanded === index;
+            const stack = stacks[index];
             return (
               <section
                 key={index}
@@ -373,60 +513,23 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                 hidden={!visible}
                 aria-label={`Pane ${index + 1}: ${choice?.label ?? "Choose a conversation"}`}
               >
-                <header className={styles.paneHeader}>
+                <CardStackFrame
+                  place={`pane ${index + 1}`}
+                  labels={stack.cards.map((card) => choices.find((c) => c.key === card)?.label ?? "Card")}
+                  at={stack.at}
+                  full={stackIsFull(stack)}
+                  cardKey={key}
+                  memoryKey={`${dual ? "dual" : "quad"}:${index}`}
+                  onGo={(at) => go(index, at)}
+                  onRemove={() => change(index, "")}
+                  headerClassName={styles.paneHeader}
+                  bodyClassName={styles.body}
+                  header={<>
                   <label className={styles.selectLabel}>
                     <span className={styles.srOnly}>Conversation in pane {index + 1}</span>
                     <select value={key} onChange={(e) => change(index, e.target.value)}>
                       <option value="">Choose a conversation</option>
-                      {choices.map((c) =>
-                        c.app || c.video ? null : (
-                          <option
-                            key={c.key}
-                            value={c.key}
-                            // #660: the Direct messages list may be on more than one pane; a
-                            // conversation open in one of them is in use, like one on a pane.
-                            disabled={
-                              (!c.dms && layout.includes(c.key) && c.key !== key) ||
-                              (!!c.conversationId && dms.open.includes(c.conversationId))
-                            }
-                          >
-                            {c.room ? "# " : ""}
-                            {c.label}
-                          </option>
-                        ),
-                      )}
-                      {/* #406: apps from the sidebar's Apps section (the Reader). */}
-                      {choices.some((c) => c.app) && (
-                        <optgroup label="Apps">
-                          {choices.map((c) =>
-                            c.app ? (
-                              <option
-                                key={c.key}
-                                value={c.key}
-                                disabled={layout.includes(c.key) && c.key !== key}
-                              >
-                                {c.label}
-                              </option>
-                            ) : null,
-                          )}
-                        </optgroup>
-                      )}
-                      {/* #506: just a room's live video (the webinar), with no chat. */}
-                      {choices.some((c) => c.video) && (
-                        <optgroup label="Live video only">
-                          {choices.map((c) =>
-                            c.video ? (
-                              <option
-                                key={c.key}
-                                value={c.key}
-                                disabled={layout.includes(c.key) && c.key !== key}
-                              >
-                                {c.label}
-                              </option>
-                            ) : null,
-                          )}
-                        </optgroup>
-                      )}
+                      <ChoiceOptions choices={choices} openDms={dms.open} />
                     </select>
                   </label>
                   {/* #505: this pane's room is live: Watch live opens the stage in a tab of its own. */}
@@ -469,8 +572,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   >
                     {expanded === index ? "⊞" : "⤢"}
                   </button>
-                </header>
-                <div className={styles.body}>
+                  </>}
+                >
+                  {(resume) => (
                   <PanelErrorBoundary
                     key={key || "empty"}
                     name={`Quad pane ${index + 1}`}
@@ -521,6 +625,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                         active: active === index,
                         onSkipLatest: registerSkip[index],
                         conversationId: choice.conversationId,
+                        ...resume,
                         onPrivateMessage: (id) => {
                           const dm = choices.find((c) => c.otherId === id);
                           if (dm) {
@@ -529,22 +634,25 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                             if (existing >= 0) {
                               setActive(existing);
                               if (!mobile) setExpanded(existing);
-                            } else change(index, dm.key);
+                            } else place(index, dm.key);
                           } else
                             setNotice("Start a new DM in Single chat; it will then appear in the picker.");
                         },
                       }}
                     />
                   ) : (
-                    <div className={styles.empty}>
-                      {choices.some((c) => c.app)
-                        ? "Choose a room, an existing DM or an app above."
-                        : "Choose a room or an existing DM above."}
-                      <small>Only conversations you can access appear here.</small>
-                    </div>
+                    <NewCardBox
+                      pane={index}
+                      choices={choices}
+                      openDms={dms.open}
+                      empty={!stack.cards.length}
+                      full={stackIsFull(stack)}
+                      onAdd={(next) => add(index, next)}
+                    />
                   )}
                   </PanelErrorBoundary>
-                </div>
+                  )}
+                </CardStackFrame>
               </section>
             );
           })}

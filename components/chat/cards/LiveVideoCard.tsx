@@ -10,10 +10,13 @@
 //  - a card that is not on screen (another pane is expanded, or another card's tab is chosen on a
 //    narrow screen: it stays mounted, hidden) lets go of its connection after a short grace, so
 //    flipping between panes does not disconnect, and connects again when it is shown.
+// Card stacks: the same room's video can be on two panes. Only one of them connects and plays
+// (lib/chatLiveVideoClaims.ts); the other says where it is, and takes over when the first goes.
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 import { selectLiveVideoCardSource } from "@/lib/studioCard";
+import { claimLiveVideo } from "@/lib/chatLiveVideoClaims";
 import { useStageRoomsContext } from "../hooks/useStageLiveRooms";
 import styles from "./cards.module.css";
 
@@ -49,6 +52,21 @@ export default function LiveVideoCard({ room, visible = true }: { room: ChatRoom
     const timer = setTimeout(() => setHeld(false), hiddenGrace());
     return () => clearTimeout(timer);
   }, [visible, live]);
+  // Card stacks: this card's turn to play the room's video. A card asks while it is holding (or
+  // would hold) a connection, so one that is hidden past the grace gives its turn to the next.
+  // Null until it has asked: nothing connects on a guess, since a guess could be a second connection.
+  const [turn, setTurn] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!held) return;
+    const claim = claimLiveVideo(room, () => setTurn(claim.plays()));
+    setTurn(claim.plays());
+    return () => {
+      claim.release();
+      setTurn(null);
+    };
+  }, [room, held]);
+  const plays = held && turn === true,
+    elsewhere = held && turn === false;
   const refresh = useRef(() => undefined as void);
   refresh.current = () => rooms.refresh(room);
   const onStageRefresh = useRef(() => refresh.current()).current;
@@ -58,9 +76,10 @@ export default function LiveVideoCard({ room, visible = true }: { room: ChatRoom
       data-card-live-video={room}
       data-card-live-video-source={source}
       data-live={live || undefined}
-      data-card-live-video-held={(live && held) || undefined}
+      data-card-live-video-held={(live && plays) || undefined}
+      data-card-live-video-elsewhere={(live && elsewhere) || undefined}
     >
-      {source === "studio" && held ? (
+      {source === "studio" && plays ? (
         <StudioCardVideo
           key={room}
           room={room}
@@ -71,7 +90,7 @@ export default function LiveVideoCard({ room, visible = true }: { room: ChatRoom
           soundOn={soundOn}
           refused={studioRefused}
         />
-      ) : source === "streamyard" && held ? (
+      ) : source === "streamyard" && plays ? (
         // Watch-only, for an admin too: starting and ending the broadcast stay on the stage itself.
         <StageVideo
           fill
@@ -86,7 +105,12 @@ export default function LiveVideoCard({ room, visible = true }: { room: ChatRoom
         />
       ) : (
         <p className={styles.liveVideoNote} role="status" data-card-live-video-off>
-          {live ? (
+          {live && held && turn === null ? null : live && elsewhere ? (
+            <>
+              <strong># {label} is live on another card</strong>
+              <span>The video is playing there. It moves here by itself if that card is closed.</span>
+            </>
+          ) : live ? (
             <span>The video plays here when this card is shown.</span>
           ) : stage.answered ? (
             <>

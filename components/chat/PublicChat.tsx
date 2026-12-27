@@ -332,6 +332,13 @@ export type PublicChatProps = {
     conversationId?: string;
     onPrivateMessage?: (id: string) => void;
     onSkipLatest?: (handler: (() => void) | null) => void;
+    /**
+     * Card stacks: a card that was swiped away and is shown again goes back to the message being
+     * read when it was left (null or missing: it opens as any room does). Read once, on mount.
+     */
+    resumeAt?: string | null;
+    /** Card stacks: told the message being read as the list scrolls (null: at the newest message). */
+    onReadingSpot?: (messageId: string | null) => void;
   };
   hasSeparateShortScoutProfile?: boolean;
   /** #444: the linked ShortScout profile was merged into this one (membership settings only). */
@@ -875,6 +882,8 @@ function PublicChatContent({
       else url.searchParams.delete("thread");
       window.history.replaceState(window.history.state, "", url);
     },
+    // Card stacks: the same room on another pane shows exactly what is typed here.
+    setBody,
   );
   const restoredThread = useRef(false);
   useEffect(() => {
@@ -2324,6 +2333,15 @@ function PublicChatContent({
       void jumpToMessage(target.messageId);
     }
   }, [replyTarget, room, jumpToMessage]);
+  // Card stacks: back on a card that was left part-way up its list, return to that message once
+  // the room has opened (the same jump a search result or a message link makes).
+  const resumeAt = useRef(pane?.resumeAt ?? null);
+  useEffect(() => {
+    const id = resumeAt.current;
+    if (!id || loading || !openingReady || pane?.active === false || pane?.visible === false || inlineDm) return;
+    resumeAt.current = null;
+    void jumpToMessage(id);
+  }, [loading, openingReady, pane?.active, pane?.visible, inlineDm, jumpToMessage]);
   useEffect(() => {
     if (pane) return;
     const reveal = () => {
@@ -3542,6 +3560,8 @@ function PublicChatContent({
                         awaySeq.current = next.following ? Infinity : maxSeq;
                         scrollOwner.dispatch({ type: next.following ? "follow" : "read" });
                       }
+                      // Not while a spot to return to is still waiting, or the opening would overwrite it.
+                      if (!resumeAt.current) pane?.onReadingSpot?.(scrollOwner.readingSpot());
                       farFromBottom.current =
                         node.scrollHeight - node.scrollTop - node.clientHeight > node.clientHeight * 1.5;
                       scrollIntent.current = next.intent;

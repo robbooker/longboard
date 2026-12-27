@@ -116,25 +116,32 @@ try {
   await bob.click('section[data-card="2"] h2');
   const jumped = await act(bob, 'jump_to_latest', {}, 'Jump to latest messages', 'Done. Jumped to the latest messages in');
   assert.ok(jumped.includes(`Done. Jumped to the latest messages in ${titles[1]} (card 2).`), jumped);
-  // Every card is taken, so a new room would replace one. The offer names the card before Bob agrees:
-  // the one he last clicked (card 2).
+  // Every card is taken, so a new room joins one of them as a new card in its stack (card stacks:
+  // nothing is replaced until a stack is full). The offer names the card before Bob agrees: the one
+  // he last clicked (card 2).
   const titlesNow = () => bob.$$eval('section[data-card] h2', hs => hs.map(h => h.lastChild.textContent.trim()));
   assert.ok(!titles.includes("What's New?") && titles.every(Boolean), `six full cards, none of them What's New?: ${titles}`);
   const offer = () => bob.$$eval(`${PANEL} span`, ss => ss.map(s => s.textContent.trim()).filter(t => t.startsWith("Open What's New?")).at(-1));
-  await ask(bob, 'tool open_room {"room":"whats-new"}', `Open What's New? on card 2, in place of ${titles[1]}`);
+  await ask(bob, 'tool open_room {"room":"whats-new"}', `Open What's New? as a new card on card 2`);
   // Scrolling another card to read it does not move the offer away from the card he is working in.
   const five = await (await bob.$('section[data-card="5"]')).boundingBox();
   await bob.mouse.move(five.x + five.width / 2, five.y + five.height / 2);
   await bob.mouse.wheel({ deltaY: 200 });
   await new Promise(r => setTimeout(r, 400));
-  assert.equal(await offer(), `Open What's New? on card 2, in place of ${titles[1]}`);
+  assert.equal(await offer(), `Open What's New? as a new card on card 2`);
   // Clicking another card does, and the offer says so before he agrees.
   await bob.click('section[data-card="5"] h2');
-  await said(bob, `Open What's New? on card 5, in place of ${titles[4]}`);
+  await said(bob, `Open What's New? as a new card on card 5`);
   assert.equal(JSON.stringify(await titlesNow()), JSON.stringify(titles), 'nothing changed before "Yes, do it"');
   await bob.evaluate(sel => [...document.querySelectorAll(`${sel} button`)].find(b => b.textContent.trim() === 'Yes, do it').click(), PANEL);
-  await said(bob, `Done. What's New? is now on card 5, in place of ${titles[4]}.`);
+  await said(bob, `Done. What's New? is now on card 5. ${titles[4]} is still there: swipe the top of the card, or use its arrows, to go back to it.`);
   assert.deepEqual(await titlesNow(), titles.map((t, i) => (i === 4 ? "What's New?" : t)), 'only card 5 changed');
+  // The card it joined is one swipe (or one press of the arrow) back, and nothing was lost.
+  assert.deepEqual(await bob.$eval('section[data-card="5"] [data-card-strip]', e => [e.dataset.cardAt, e.dataset.cardCount]), ['2', '2'], 'card 2 of 2 is showing');
+  await bob.click('section[data-card="5"] button[aria-label="Previous card"]');
+  await bob.waitForFunction(t => document.querySelector('section[data-card="5"] h2').lastChild.textContent.trim() === t, {}, titles[4]);
+  await bob.click('section[data-card="5"] button[aria-label="Next card"]');
+  await bob.waitForFunction(() => document.querySelector('section[data-card="5"] h2').lastChild.textContent.trim() === "What's New?");
   // CHAT_HELPER_SHOTS: the panel at its tallest, to see what it covers in the top right card.
   if (shots) await bob.screenshot({ path: join(shots, 'six-helper-1440-long.png') });
 

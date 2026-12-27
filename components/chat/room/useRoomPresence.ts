@@ -1,11 +1,15 @@
 "use client";
-import { countChatters, type ChatRoom } from "@/lib/publicChat";
+import type { ChatRoom } from "@/lib/publicChat";
+import { NO_ROOM_PRESENCE, joinRoomPresence, type PresenceClient, type RoomPresenceView } from "@/lib/chatSharedPresence";
 import { withBrowserSupabase } from "@/lib/supabase/lazyClient";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import type { IdentityStatus } from "./types";
 
-/** Who is in the room right now, from the room's Supabase presence channel. */
+/**
+ * Who is in the room right now, from the room's Supabase presence channel. The channel is shared by
+ * every pane in this window showing the room (lib/chatSharedPresence.ts), so the same room on two
+ * panes is one channel, and it closes when the last pane showing it goes.
+ */
 export function useRoomPresence({
   guestId,
   identityStatus,
@@ -17,51 +21,18 @@ export function useRoomPresence({
   room: ChatRoom;
   conversationId: string | undefined;
 }) {
-  const [chatterCount, setChatterCount] = useState(0);
-  const [presenceReady, setPresenceReady] = useState(false);
-  const [onlineMemberIds, setOnlineMemberIds] = useState<Set<string>>(new Set());
+  const [view, setView] = useState<RoomPresenceView>(NO_ROOM_PRESENCE);
 
   useEffect(() => {
     if (conversationId) return;
     // #460: the Supabase library loads after the first screen (lib/supabase/lazyClient.ts).
     return withBrowserSupabase((supabase) => {
-      let channel: RealtimeChannel | null = null;
-      const presenceKey = guestId || `observer-${crypto.randomUUID()}`;
-
-      channel = supabase.channel(`longboard-public-chat-presence-${room}`, {
-        config: { presence: { key: presenceKey } },
-      });
-
-      channel
-        .on("presence", { event: "sync" }, () => {
-          setPresenceReady(true);
-          const presence = channel?.presenceState<{ guestId?: string }>() ?? {};
-          setChatterCount(countChatters(presence));
-          setOnlineMemberIds(
-            new Set(
-              Object.values(presence)
-                .flat()
-                .map((item) => item.guestId)
-                .filter((id): id is string => typeof id === "string"),
-            ),
-          );
-        })
-        .subscribe(async (status) => {
-          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-            setPresenceReady(false);
-            return;
-          }
-          if (status !== "SUBSCRIBED" || identityStatus !== "ready" || !guestId) return;
-          await channel?.track({ guestId, onlineAt: new Date().toISOString() });
-        });
-
+      const leave = joinRoomPresence(supabase as unknown as PresenceClient, room, guestId, identityStatus === "ready" && !!guestId, setView);
       return () => {
-        setPresenceReady(false);
-        setChatterCount(0);
-        setOnlineMemberIds(new Set());
-        if (channel) void supabase.removeChannel(channel);
+        leave();
+        setView(NO_ROOM_PRESENCE);
       };
     });
   }, [guestId, identityStatus, room, conversationId]);
-  return { chatterCount, presenceReady, onlineMemberIds };
+  return view;
 }

@@ -140,6 +140,12 @@ export function useChatScrollOwner(
       jumping: () => state.current.mode === "jumping",
       /** Stuck to the newest message: read receipts count and new content keeps the bottom in view. */
       following: () => scrollFollowing(state.current),
+      /** The message a reader is looking at (the first row in view), or null while following or with none. */
+      readingSpot: () => {
+        if (scrollFollowing(state.current)) return null;
+        const id = anchor.current?.row.isConnected ? anchor.current.row.id : "";
+        return id.startsWith("chat-message-") ? id.slice(13) : null;
+      },
     }),
     [dispatch, layout, hold, remember],
   );

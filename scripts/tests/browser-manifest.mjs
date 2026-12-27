@@ -336,6 +336,9 @@ export const TESTS = [
   // #492/#493: Dual view (two panes) on a desktop, an open and a closed folding phone.
   { name: 'chat-dual', fixture: 'none' },
   { name: 'chat-six', fixture: 'none' },
+  // Card stacks: each Dual and Quad pane and each Six spot holds a stack of cards (swipe, arrows, dots, keys), the new card
+  // box, the same room on two panes, removal, old saved layouts, the cap of eight, and what a stack of unseen cards costs (nothing).
+  { name: 'chat-card-stacks', fixture: 'none', timeout: 360 },
   // #470/#474: drag the edge beside a Six card to resize that card only (the other row stays); double-click puts it back; saved per account, Reset widths, phone unchanged.
   { name: 'chat-six-widths', fixture: 'none' },
   // #506: a Dual, Quad or Six view card that is just a room's live video; LiveKit is a stand-in inside the test.
