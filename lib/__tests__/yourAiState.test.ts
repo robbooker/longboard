@@ -56,6 +56,16 @@ describe("resolveYourAiScreen", () => {
     expect(resolveYourAiScreen(baseStatus({ name: "Robin", connected: false, lapsed: true, connectedApp: "Grok Bot" }), null)).toBe("settings");
   });
 
+  it("shows a paused AI its Resume button even when nothing is connected", () => {
+    for (const pause of [{ paused: true }, { adminPaused: true }])
+      expect(resolveYourAiScreen(baseStatus({ name: "Robin", ...pause }), null)).toBe("settings");
+    expect(resolveYourAiScreen(baseStatus({ name: "Robin" }), "settings")).toBe("intro");
+  });
+
+  it("does not wait for a sign-in after a disconnect", () => {
+    expect(resolveYourAiScreen(baseStatus({ name: "Robin", lastSeen: "2026-12-27T10:00:00Z" }), null)).toBe("intro");
+  });
+
   it("advances waiting to connected when connected turns true", () => {
     expect(resolveYourAiScreen(baseStatus({ name: "Robin", connected: false }), "waiting")).toBe("waiting");
     expect(resolveYourAiScreen(baseStatus({ name: "Robin", connected: true }), "waiting")).toBe("connected");

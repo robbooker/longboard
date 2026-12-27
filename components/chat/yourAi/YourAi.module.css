@@ -81,14 +81,9 @@
   overflow-wrap: anywhere;
 }
 
+/* Focus moves here for screen readers when the screen changes; it is not a control, so no ring. */
 .heading:focus {
   outline: none;
-}
-
-.heading:focus-visible {
-  outline: 3px solid var(--chat-palm);
-  outline-offset: 4px;
-  border-radius: 6px;
 }
 
 .body {

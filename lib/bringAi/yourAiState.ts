@@ -32,17 +32,21 @@ export function displayRooms(slugs: string[]): Array<{ slug: string; label: stri
   return out;
 }
 
+const hasSettings = (status: YourAiStatus) =>
+  Boolean(status.connected || status.lapsed || status.paused || status.adminPaused);
+
 /**
  * Decides which screen to show from a settings status payload.
- * - Initial load (current === null): connected -> settings (7), named -> waiting (2b), else -> intro (1).
+ * - Initial load (current === null): connected or paused -> settings (7, the only place with Resume),
+ *   named but never connected -> waiting (2b), else -> intro (1).
  * - While waiting (2b): connected turning true advances to connected (2c).
  * - On connected (2c): stays on 2c until the member taps Done.
  * - On settings (7): if disconnected remotely, returns to intro (1).
  */
 export function resolveYourAiScreen(status: YourAiStatus, current: YourAiScreen | null): YourAiScreen {
   if (current === null) {
-    if (status.connected || status.lapsed) return "settings";
-    if (status.name && status.name.trim().length > 0) return "waiting";
+    if (hasSettings(status)) return "settings";
+    if (status.name?.trim() && !status.lastSeen) return "waiting";
     return "intro";
   }
   if (current === "waiting") {
@@ -52,7 +56,7 @@ export function resolveYourAiScreen(status: YourAiStatus, current: YourAiScreen 
     return status.connected ? "connected" : "intro";
   }
   if (current === "settings") {
-    return status.connected || status.lapsed ? "settings" : "intro";
+    return hasSettings(status) ? "settings" : "intro";
   }
   return current;
 }

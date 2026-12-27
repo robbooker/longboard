@@ -101,6 +101,7 @@ try {
     let statusPolls = 0;
     let failNextRoomSave = false;
     let return403 = null;
+    let failLoad = false;
     const roomRequests = [];
 
     await p.setRequestInterception(true);
@@ -109,11 +110,11 @@ try {
       if (url.pathname === '/api/ai/settings' && req.method() === 'POST') {
         const body = JSON.parse(req.postData() || '{}');
         if (return403) {
-          req.respond({
-            status: 403,
-            contentType: 'application/json',
-            body: JSON.stringify({ error: return403 }),
-          });
+          req.respond({ status: 403, contentType: 'application/json', body: JSON.stringify(return403) });
+          return;
+        }
+        if (failLoad) {
+          req.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Please try again in a moment.' }) });
           return;
         }
         if (body.status) {
@@ -151,7 +152,8 @@ try {
           return;
         }
         if (body.disconnect === true) {
-          state = { ...state, connected: false, name: null, paused: false };
+          // Like the server: the name, the pause and the last visit stay.
+          state = { ...state, connected: false, connectedApp: null };
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
           return;
         }
@@ -281,7 +283,9 @@ try {
     const focusedText = await p.evaluate(() => document.activeElement?.textContent?.trim());
     assert.equal(focusedText, 'Disconnect', 'Escape returns focus to Disconnect button');
 
-    // Confirm disconnect -> back to 1
+    // Confirm disconnect while paused -> back to 1, and connecting anew ends the pause
+    await clickButton(p, 'Pause');
+    await p.waitForFunction(() => document.body.innerText.includes('Resume'));
     await clickButton(p, 'Disconnect');
     await p.waitForSelector('[data-your-ai-confirm]');
     await p.evaluate(() => {
@@ -289,6 +293,30 @@ try {
       btn.click();
     });
     await waitScreen(p, 'intro');
+    await clickButton(p, 'Connect your AI');
+    await waitScreen(p, 'name');
+    assert.equal(await p.$eval('input[type="text"]', (el) => el.value), 'Robin', 'the earlier name is filled in');
+    assert.equal(state.paused, true, 'still paused after the disconnect');
+    await clickButton(p, 'Continue');
+    await waitScreen(p, 'waiting');
+    assert.equal(state.paused, false, 'connecting anew ends the pause');
+
+    // Paused with nothing connected: Resume is there, and leads back to 1
+    state = { ...state, connected: false, connectedApp: null, paused: true };
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'settings');
+    await clickButton(p, 'Resume');
+    await waitScreen(p, 'intro');
+
+    // A failed first load says so and tries again; it never shows 1 to someone who is connected
+    state = { ...state, connected: true, connectedApp: 'Grok Bot' };
+    failLoad = true;
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => document.body.innerText.includes('Please try again in a moment.'));
+    assert.equal(await p.$eval('[data-your-ai-screen]', (el) => el.dataset.yourAiScreen), 'loading');
+    failLoad = false;
+    await clickButton(p, 'Try again');
+    await waitScreen(p, 'settings');
 
     // adminPaused state: shows "An admin paused your AI." and no Resume button
     state = { ...state, name: 'Robin', connected: true, paused: false, adminPaused: true, lapsed: false };
@@ -311,10 +339,17 @@ try {
     state = { ...state, lapsed: false };
 
     // Screen 8: 403 ineligible sentence shown verbatim
-    return403 = 'Your current membership does not include this feature. You can still use your usual chat rooms.';
+    return403 = { error: 'Open the chat once first, then connect your AI.', reason: 'open_chat' };
     await p.reload({ waitUntil: 'domcontentloaded' });
     await waitScreen(p, 'ineligible');
-    assert.ok((await p.evaluate(() => document.body.innerText)).includes(return403), '403 sentence shown verbatim');
+    const stepText = await p.evaluate(() => document.body.innerText);
+    assert.ok(stepText.includes('One more step') && stepText.includes(return403.error), 'a missing step is not called a missing membership');
+    assert.ok(!stepText.includes('part of Inner Circle'));
+    return403 = { error: 'Your current membership does not include this feature. You can still use your usual chat rooms.' };
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'ineligible');
+    const outText = await p.evaluate(() => document.body.innerText);
+    assert.ok(outText.includes('part of Inner Circle') && outText.includes(return403.error), '403 sentence shown verbatim');
     if (shots) await p.screenshot({ path: `${shots}/8-ineligible-phone.png` });
 
     // Also capture real approval page 3 (light & dark) and 3b when CHAT_SHOT_DIR is set

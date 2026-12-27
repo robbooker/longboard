@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
-import { back, client, validRequest } from "./oauth";
+import { back, client, registeredRedirect, validRequest } from "./oauth";
 import { browser, form, json, missing, params, resource, route, sameOrigin, settings } from "./server";
 import { displayRooms } from "./yourAiState";
 
@@ -42,10 +42,10 @@ button,a.btn{min-height:44px;padding:10px 16px;border-radius:10px;border:1px sol
 button.primary,a.btn.primary{background:var(--fill);border-color:var(--fill);color:var(--on-fill);font-weight:700}
 button:focus-visible,a.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}`;
 
-function page(body: string, status = 200, subtitle = "") {
+function page(body: string, status = 200, subtitle = "", title = "Allow access") {
   const sub = subtitle ? `<p class="sub">${subtitle}</p>` : "";
   return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Allow access - Booker App</title><style>${STYLE}</style><div class="shell"><header><h1>Allow access</h1>${sub}</header><main>${body}</main></div></html>`,
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} - Booker App</title><style>${STYLE}</style><div class="shell"><header><h1>${title}</h1>${sub}</header><main>${body}</main></div></html>`,
     {
       status,
       headers: {
@@ -66,27 +66,14 @@ function guidance(reason: unknown) {
   if (reason === "full_sign_in") return "Sign in with your Rob Booker email and password to connect your AI.";
   if (reason === "open_chat") return "Open the chat once first, then connect your AI.";
 }
-const refused = () =>
-  page(
-    noticeCard(
-      "Your AI is part of Inner Circle",
-      "Your current membership does not include this feature. You can still use your usual chat rooms.",
-    ),
-    403,
-  );
+const noMembership =
+  "Your current membership does not include this feature. You can still use your usual chat rooms.";
+const busy = "Please try again in a moment.";
+const signInAgain = "You are signed out. Sign in to chat again, then come back here.";
+const refused = () => page(noticeCard("Your AI is part of Inner Circle", noMembership), 403);
 export const authorize = route(async (req) => {
   const post = req.method === "POST";
   if (post && !sameOrigin(req)) return missing();
-  const q = post ? await form(req) : params(new URL(req.url).searchParams);
-  if (!q || !q.client_id || !q.redirect_uri || (!post && "answer" in q))
-    return page(noticeCard("Incomplete request", "This request is incomplete."), 400);
-  q.resource ??= resource;
-  const app = await client(req, q.client_id);
-  if (!app?.redirect_uris.includes(q.redirect_uri))
-    return page(noticeCard("Could not verify app", "We could not verify the address for this app."), 400);
-  // Never redirect before a member has answered: anyone can register an address.
-  if (!validRequest(q)) return page(noticeCard("Incomplete request", "This request is incomplete."), 400);
-  if (post && q.answer !== "allow") return back(q, { error: "access_denied" });
   const actor = await browser(req);
   if (actor === 401)
     return page(
@@ -95,10 +82,23 @@ export const authorize = route(async (req) => {
         "Sign in to chat in a new tab, then come back here and reload this page.",
         '<p><a class="btn primary" target="_blank" rel="noopener noreferrer" href="/chat/login">Sign in to chat</a></p>',
       ),
+      200,
+      "",
+      "Sign in to chat",
     );
   if (actor === 404) return missing();
-  if (actor === 503) return page(noticeCard("Temporarily unavailable", "Please try again in a moment."), 503);
+  if (actor === 503) return page(noticeCard("Temporarily unavailable", busy), 503);
   if (typeof actor === "number") return refused();
+  const q = post ? await form(req) : params(new URL(req.url).searchParams);
+  if (!q || !q.client_id || !q.redirect_uri || (!post && "answer" in q))
+    return page(noticeCard("Incomplete request", "This request is incomplete."), 400);
+  q.resource ??= resource;
+  const app = await client(req, q.client_id);
+  if (!app || !registeredRedirect(app.redirect_uris, q.redirect_uri))
+    return page(noticeCard("Could not verify app", "We could not verify the address for this app."), 400);
+  // Never redirect before a member has answered: anyone can register an address.
+  if (!validRequest(q)) return page(noticeCard("Incomplete request", "This request is incomplete."), 400);
+  if (post && q.answer !== "allow") return back(q, { error: "access_denied" });
   if (post) {
     const code = newChatLoginSecret();
     const saved = await settings(actor, {
@@ -160,7 +160,7 @@ export const authorize = route(async (req) => {
         </div>
       </div>
       <p>${escape(botName)} is asking to connect to your Booker App account.</p>
-      <p>What ${escape(botName)} reads goes to the company that runs your AI.</p>
+      <p>What ${escape(botName)} reads goes to the company that runs your AI. It can keep reading until you pause or disconnect it.</p>
     </section>
     <section class="card raised">
       <h2>Goes back to</h2>
@@ -198,7 +198,9 @@ export const manage = route(async (req) => {
   if (!sameOrigin(req)) return missing();
   const actor = await browser(req);
   if (typeof actor === "number")
-    return actor === 404 ? missing() : json({ error: "Sign in with an eligible membership." }, actor);
+    return actor === 404
+      ? missing()
+      : json({ error: actor === 401 ? signInAgain : actor === 503 ? busy : noMembership }, actor);
   const input = await req.json().catch(() => null);
   const parsed = patch.safeParse(input);
   const status = z
@@ -207,6 +209,6 @@ export const manage = route(async (req) => {
     .safeParse(input);
   if (!parsed.success && !status.success) return json({ error: "Check your settings." }, 400);
   const result = await settings(actor, parsed.success ? parsed.data : { status: true });
-  if (result?.reason) return json({ error: guidance(result.reason) }, 403);
-  return result ? json(result) : json({ error: "These settings aren’t available." }, 403);
+  if (result?.reason) return json({ error: guidance(result.reason), reason: result.reason }, 403);
+  return result ? json(result) : json({ error: noMembership }, 403);
 });

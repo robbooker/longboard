@@ -25,7 +25,7 @@ type Props = {
 
 type ApiResult =
   | { kind: "ok"; data: YourAiStatus }
-  | { kind: "forbidden"; message: string }
+  | { kind: "forbidden"; message: string; step: boolean }
   | { kind: "not_found" }
   | { kind: "error"; message: string };
 
@@ -44,7 +44,7 @@ async function callSettings(body: Record<string, unknown>, signal?: AbortSignal)
         typeof data?.error === "string" && data.error.trim()
           ? data.error
           : "Your current membership does not include this feature.";
-      return { kind: "forbidden", message: msg };
+      return { kind: "forbidden", message: msg, step: typeof data?.reason === "string" };
     }
     if (!res.ok || !data || typeof data !== "object") {
       const msg =
@@ -67,11 +67,12 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const [screen, setScreen] = useState<YourAiScreen | null>(null);
   const [status, setStatus] = useState<YourAiStatus | null>(null);
   const [disabledRooms, setDisabledRooms] = useState<string[]>([]);
-  const [ineligibleMessage, setIneligibleMessage] = useState("");
+  const [ineligible, setIneligible] = useState({ message: "", step: false });
   const [draftName, setDraftName] = useState("");
   const [copied, setCopied] = useState(false);
   const [copyNote, setCopyNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [roomError, setRoomError] = useState("");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
@@ -128,23 +129,23 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   // Initial status fetch
   useEffect(() => {
     const controller = new AbortController();
+    setError("");
     callSettings({ status: true }, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       if (result.kind === "ok") {
         applyStatus(result.data, null);
       } else if (result.kind === "forbidden") {
-        setIneligibleMessage(result.message);
+        setIneligible(result);
         setScreen("ineligible");
       } else if (result.kind === "not_found") {
         setScreen("unavailable");
       } else if (result.message) {
         setError(result.message);
-        setScreen("intro");
       }
     });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
 
   // Poll every 4s on waiting screen (2b) while page is visible
   useEffect(() => {
@@ -272,15 +273,17 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     }
     setBusy(true);
     setError("");
-    const result = await callSettings({ name: trimmed });
+    let result = await callSettings({ name: trimmed });
+    // Connecting anew ends an earlier pause: a paused AI cannot be allowed on the approval page.
+    if (result.kind === "ok" && result.data.paused) result = await callSettings({ paused: false });
     setBusy(false);
     if (result.kind === "ok") {
       setStatus(result.data);
       queueRef.current?.sync(result.data.disabledRooms);
       setDisabledRooms(result.data.disabledRooms);
-      setScreen(result.data.connected ? "connected" : "waiting");
+      setScreen(result.data.adminPaused ? "settings" : result.data.connected ? "connected" : "waiting");
     } else if (result.kind === "forbidden") {
-      setIneligibleMessage(result.message);
+      setIneligible(result);
       setScreen("ineligible");
     } else if (result.kind === "not_found") {
       setScreen("unavailable");
@@ -296,9 +299,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     const result = await callSettings({ paused: nextPaused });
     setBusy(false);
     if (result.kind === "ok") {
-      setStatus(result.data);
-      queueRef.current?.sync(result.data.disabledRooms);
-      setDisabledRooms(result.data.disabledRooms);
+      applyStatus(result.data, "settings");
     } else if (result.kind === "forbidden") {
       setError(result.message);
     } else if (result.kind === "not_found") {
@@ -319,7 +320,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       setStatus(result.data);
       queueRef.current?.sync(result.data.disabledRooms);
       setDisabledRooms(result.data.disabledRooms);
-      setDraftName("");
+      setDraftName(result.data.name ?? "");
       setScreen("intro");
     } else if (result.kind === "forbidden") {
       setConfirmDisconnect(false);
@@ -363,7 +364,22 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
         <div className={styles.body}>
           {screen === null && (
             <div className={styles.card}>
-              <p className={styles.muted}>Loading your AI settings...</p>
+              {error ? (
+                <>
+                  <p className={styles.text} role="alert">
+                    {error}
+                  </p>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`}
+                    onClick={() => setAttempt((n) => n + 1)}
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : (
+                <p className={styles.muted}>Loading your AI settings...</p>
+              )}
             </div>
           )}
 
@@ -380,8 +396,9 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           {/* Screen 8: Member without Inner Circle (or 403 sentence from server) */}
           {screen === "ineligible" && (
             <div className={styles.card}>
-              <h2>Your AI is part of Inner Circle</h2>
-              <p className={styles.text}>{ineligibleMessage}</p>
+              {/* step: a member who may have this and only has to sign in fully or open the chat once. */}
+              <h2>{ineligible.step ? "One more step" : "Your AI is part of Inner Circle"}</h2>
+              <p className={styles.text}>{ineligible.message}</p>
             </div>
           )}
 
@@ -764,32 +781,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                         >
                           Resume
                         </button>
-                      ) : isLapsed ? (
-                <>
-                  <p
-                    className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
-                    role={error ? "alert" : undefined}
-                  >
-                    {error}
-                  </p>
-
-                  <div className={styles.spacer} />
-                  <div className={styles.btnRow}>
-                    <button
-                      ref={disconnectTriggerRef}
-                      type="button"
-                      className={`${styles.btn} ${styles.btnDanger} ${styles.btnFull}`}
-                      disabled={busy}
-                      onClick={() => {
-                        setError("");
-                        setConfirmDisconnect(true);
-                      }}
-                    >
-                      Disconnect
-                    </button>
-                  </div>
-                </>
-              ) : (
+                      ) : (
                         <button
                           type="button"
                           className={`${styles.btn} ${styles.btnSoft}`}

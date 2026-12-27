@@ -3,7 +3,7 @@ begin;
 do $$ begin
  if exists(select from pg_extension where extname='pg_cron') then perform cron.unschedule('chat-ai-prune'); end if;
 end $$;
-drop function public.chat_account_rooms(uuid,text[],boolean), public.chat_account_can_bring_ai(uuid), public.chat_ai_allowed(uuid,boolean),
+drop function public.chat_personal_ai_account_rooms(uuid,text[],boolean), public.chat_account_can_bring_ai(uuid), public.chat_ai_allowed(uuid,boolean), public.chat_ai_state(uuid,boolean,uuid,text),
  public.chat_ai_rooms(uuid,text[]), public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb), public.chat_ai_prune(),
  public.chat_ai_register(text,text,text[],text), public.chat_ai_exchange(boolean,text,text,text,text,text,text,text),
  public.chat_ai_call(text,boolean,text,jsonb);
@@ -11,7 +11,7 @@ drop table public.chat_ai_calls,public.chat_ai_tokens,public.chat_ai_codes,publi
 delete from public.chat_agents where kind='personal';
 drop index public.chat_one_personal;
 drop index public.chat_agents_name;
-alter table public.chat_agents drop column kind,drop column disabled_rooms,drop column caught_up_at;
+alter table public.chat_agents drop column kind,drop column disabled_rooms,drop column caught_up_seq;
 create unique index chat_agents_name on public.chat_agents(lower(name)) where deleted_at is null;
 
 create or replace function public.chat_agent_stamp_message() returns trigger

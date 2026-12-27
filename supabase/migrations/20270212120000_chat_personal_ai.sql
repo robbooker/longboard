@@ -8,7 +8,7 @@ end $$;
 alter table public.chat_agents
  add column kind text not null default 'developer' check(kind in ('developer','personal')),
  add column disabled_rooms text[] not null default '{}',
- add column caught_up_at timestamptz;
+ add column caught_up_seq bigint;
 create unique index chat_one_personal on public.chat_agents(owner_id) where kind='personal' and deleted_at is null;
 drop index public.chat_agents_name;
 create unique index chat_agents_name on public.chat_agents(lower(name)) where deleted_at is null and kind='developer';
@@ -423,7 +423,7 @@ begin
 end $$;
 
 -- Share the existing rule. Suppress only the admin override for personal reads.
-create function public.chat_account_rooms(p_account uuid, p_rooms text[], p_plain boolean)
+create function public.chat_personal_ai_account_rooms(p_account uuid, p_rooms text[], p_plain boolean)
  RETURNS text[]
  LANGUAGE plpgsql
  STABLE
@@ -487,7 +487,7 @@ $function$
 
 create or replace function public.chat_account_rooms(p_account uuid,p_rooms text[]) returns text[]
 language sql stable security invoker set search_path='' as $$
- select public.chat_account_rooms(p_account,p_rooms,false);
+ select public.chat_personal_ai_account_rooms(p_account,p_rooms,false);
 $$;
 
 create function public.chat_account_can_bring_ai(p_account uuid) returns boolean
@@ -500,25 +500,47 @@ language sql stable security invoker set search_path='' as $$
   or public.member_account_has_entitlement(p_account,'bsc-inner-circle'));
 $$;
 
--- Like chat_agent_request_context, check disabled Longboard logins even without a browser.
+-- Like chat_agent_request_context, check auth.users without exposing the login.
+-- An optional credential identifies an existing connection. New consent needs works.
+create function public.chat_ai_state(actor uuid, admins boolean, aid uuid, credential text) returns text
+language plpgsql stable security definer set search_path='' as $$
+declare ag public.chat_agents;
+begin
+ if aid is not null then
+  select * into ag from public.chat_agents where id=aid and owner_id=actor and kind='personal' and deleted_at is null;
+  if not found then return 'ended'; end if;
+ end if;
+ if credential is not null and not exists(select from public.chat_ai_tokens
+   where hash=credential and agent_id=aid and revoked_at is null and expires_at>clock_timestamp())
+ then return 'ended'; end if;
+ if (admins and not public.chat_agent_is_admin(actor))
+  or exists(select from public.chat_bot_accounts where account_id=actor)
+  or not exists(select from public.longboard_chat_members where user_id=actor and merged_into is null)
+  or not exists(select from public.chat_accounts a where a.id=actor and (a.longboard_user_id is null or exists(
+   select from auth.users u where u.id=a.longboard_user_id and u.deleted_at is null and (u.banned_until is null or u.banned_until<=now()))))
+ then return 'ended'; end if;
+ if public.chat_account_can_bring_ai(actor) is not true
+ then return 'lapsed'; end if;
+ if ag.admin_paused_at is not null then return 'admin_paused'; end if;
+ if ag.owner_paused_at is not null then return 'owner_paused'; end if;
+ return 'works';
+end $$;
+
 create function public.chat_ai_allowed(actor uuid, admins boolean) returns boolean
-language sql stable security definer set search_path='' as $$
- select exists(select from public.longboard_chat_members where user_id=actor and merged_into is null)
- and public.chat_account_can_bring_ai(actor) and (not admins or public.chat_agent_is_admin(actor))
- and exists(select from public.chat_accounts a where a.id=actor and (a.longboard_user_id is null or exists(
-  select from auth.users u where u.id=a.longboard_user_id and u.deleted_at is null and (u.banned_until is null or u.banned_until<=now()))));
+language sql stable security invoker set search_path='' as $$
+ select public.chat_ai_state(actor,admins,null,null)='works';
 $$;
 
 create function public.chat_ai_rooms(actor uuid,disabled text[]) returns text[]
 language sql stable security invoker set search_path='' as $$
- select public.chat_account_rooms(actor,array(select room_slug from public.longboard_chat_room_state
+ select public.chat_personal_ai_account_rooms(actor,array(select room_slug from public.longboard_chat_room_state
   where room_slug not in ('admins','mgmt') and not room_slug=any(disabled) order by room_slug),true);
 $$;
 
 create function public.chat_ai_settings(actor uuid, admins boolean, session_longboard boolean, session_eligible boolean, patch jsonb) returns jsonb
 language plpgsql security invoker set search_path='' as $$
 declare ag public.chat_agents; rooms text[]; consent jsonb:=patch->'consent';
- reduced boolean; stopping boolean:=patch in ('{"paused":true}'::jsonb,'{"disconnect":true}'::jsonb);
+ state text; app_name text; lapsed boolean; reduced boolean; stopping boolean:=patch in ('{"paused":true}'::jsonb,'{"disconnect":true}'::jsonb);
 begin
  perform 1 from public.chat_accounts where id=actor for update;
  -- Never promote a limited sign-in to the account's full room set.
@@ -528,11 +550,18 @@ begin
  end if;
  if not exists(select from public.longboard_chat_members where user_id=actor and merged_into is null)
  then return jsonb_build_object('reason','open_chat'); end if;
- if public.chat_ai_allowed(actor,admins) is not true or
-   (session_eligible is not true and not reduced and not stopping) then return null; end if;
- rooms:=case when reduced then '{}'::text[] else public.chat_ai_rooms(actor,'{}') end;
  select * into ag from public.chat_agents where owner_id=actor and kind='personal' and deleted_at is null for update;
- if not found and (patch ? 'name' or consent is not null) then
+ state:=public.chat_ai_state(actor,admins,ag.id,null);
+ if state='ended' or (consent is not null and state<>'works') then return null; end if;
+ -- A self-registered app picks its own name. Show where it connects from next to it.
+ select coalesce(nullif(c.name,''),c.client_id)||case when c.kind='dcr' then ' ('||(
+   select string_agg(distinct substring(uri from '^https?://([^/?]+)'),', ') from unnest(c.redirect_uris) uri)||')' else '' end into app_name
+  from public.chat_ai_tokens t join public.chat_ai_clients c using(client_id)
+  where t.agent_id=ag.id and t.revoked_at is null and t.expires_at>clock_timestamp() limit 1;
+ lapsed:=state='lapsed' or (session_eligible is not true and not reduced);
+ if lapsed and not stopping and (app_name is null or patch<>'{"status":true}'::jsonb) then return null; end if;
+ rooms:=case when reduced or lapsed then '{}'::text[] else public.chat_ai_rooms(actor,'{}') end;
+ if ag.id is null and (patch ? 'name' or consent is not null) then
   insert into public.chat_agents(owner_id,name,kind,may_react,may_thread)
    values(actor,coalesce(patch->>'name','My AI'),'personal',false,false) returning * into ag;
  end if;
@@ -548,20 +577,25 @@ begin
    updated_at=now() where id=ag.id returning * into ag;
  end if;
  if patch ? 'disconnect' then
+  app_name:=null;
   delete from public.chat_ai_codes where agent_id=ag.id;
   update public.chat_ai_tokens set revoked_at=now() where agent_id=ag.id and revoked_at is null;
  end if;
  if consent is not null then
-  if ag.admin_paused_at is not null or ag.owner_paused_at is not null then return null; end if;
   insert into public.chat_ai_codes(hash,client_id,account_id,agent_id,redirect_uri,challenge,resource)
    select consent->>'hash',client_id,actor,ag.id,consent->>'redirect_uri',consent->>'code_challenge',consent->>'resource'
-   from public.chat_ai_clients where client_id=consent->>'client_id' and consent->>'redirect_uri'=any(redirect_uris);
+   from public.chat_ai_clients where client_id=consent->>'client_id' and exists(
+    select from unnest(redirect_uris) uri where uri=consent->>'redirect_uri'
+     or (uri ~ '^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?([/?]|$)'
+      and consent->>'redirect_uri' ~ '^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?([/?]|$)'
+      and regexp_replace(uri,'^(http://[^/?:]+|http://\[::1\]):[0-9]+','\1')
+       =regexp_replace(consent->>'redirect_uri','^(http://[^/?:]+|http://\[::1\]):[0-9]+','\1')));
   if not found then return null; end if;
  end if;
  return jsonb_build_object('name',ag.name,'owner',(select display_name from public.longboard_chat_members where user_id=actor and merged_into is null),
   'rooms',rooms,'disabledRooms',array(select r from unnest(rooms) r where r=any(ag.disabled_rooms)),
   'paused',ag.owner_paused_at is not null,'adminPaused',ag.admin_paused_at is not null,
-  'connected',exists(select from public.chat_ai_tokens where agent_id=ag.id and revoked_at is null and expires_at>now()),
+  'connected',app_name is not null,'connectedApp',app_name,'lapsed',lapsed,
   'lastSeen',(select max(called_at) from public.chat_ai_calls where agent_id=ag.id));
 end $$;
 
@@ -580,7 +614,8 @@ create function public.chat_ai_register(cid text, label text, uris text[], addr 
 language plpgsql security invoker set search_path='' as $$
 begin
  perform pg_advisory_xact_lock(hashtextextended('ai-register:'||addr,0));
- if (select count(*) from public.chat_ai_clients where address_hash=addr and created_at>now()-interval '1 hour')>=20 then return false; end if;
+ if not exists(select from public.chat_ai_clients where client_id=cid)
+  and (select count(*) from public.chat_ai_clients where address_hash=addr and created_at>now()-interval '1 hour')>=200 then return false; end if;
  insert into public.chat_ai_clients(client_id,kind,name,redirect_uris,address_hash)
  values(cid,case when cid like 'https://%' then 'cimd' else 'dcr' end,label,uris,addr)
  on conflict(client_id) do update set name=excluded.name,redirect_uris=excluded.redirect_uris where chat_ai_clients.kind='cimd';
@@ -591,7 +626,7 @@ end $$;
 create function public.chat_ai_exchange(admins boolean,cid text,resource_uri text,grant_hash text,
  redirect_to text,proof text,access_hash text,refresh_hash text) returns boolean
 language plpgsql security invoker set search_path='' as $$
-declare aid uuid; ag public.chat_agents; t public.chat_ai_tokens; c public.chat_ai_codes; fam uuid:=gen_random_uuid();
+declare state text; aid uuid; ag public.chat_agents; t public.chat_ai_tokens; c public.chat_ai_codes; fam uuid:=gen_random_uuid();
 begin
  if redirect_to is null then
   if resource_uri is distinct from 'https://chat.robbooker.com/api/ai/mcp' then return false; end if;
@@ -609,7 +644,7 @@ begin
    update public.chat_ai_tokens set revoked_at=now() where family=fam and revoked_at is null;
    return false;
   end if;
-  if t.expires_at<=clock_timestamp() then return false; end if;
+
  else
   -- Consume first. Returning false commits the deletion even on a failed proof.
   delete from public.chat_ai_codes where hash=grant_hash and client_id=cid returning * into c;
@@ -617,9 +652,14 @@ begin
    or c.challenge is distinct from proof or c.redirect_uri is distinct from redirect_to
    or c.resource is distinct from resource_uri then return false; end if;
  end if;
- if ag.owner_paused_at is not null or ag.admin_paused_at is not null or public.chat_ai_allowed(ag.owner_id,admins) is not true then return false; end if;
+ state:=public.chat_ai_state(ag.owner_id,admins,aid,case when redirect_to is null then grant_hash end);
+ if state='ended' then return false; end if;
  if redirect_to is null then
   update public.chat_ai_tokens set revoked_at=now() where hash=grant_hash;
+ else
+  if state<>'works' then return false; end if;
+  update public.chat_ai_tokens set revoked_at=now() where agent_id=aid and revoked_at is null;
+  delete from public.chat_ai_codes where agent_id=aid;
  end if;
  update public.chat_ai_clients set last_used_at=now() where client_id=cid;
  insert into public.chat_ai_tokens(hash,agent_id,client_id,kind,family,expires_at) values
@@ -630,20 +670,31 @@ end $$;
 create function public.chat_ai_call(bearer_hash text,admins boolean,tool_name text,args jsonb) returns jsonb
 language plpgsql security invoker set search_path='' as $$
 declare
- ag public.chat_agents; rooms text[]; me record;
+ state text; ag public.chat_agents; rooms text[]; me record;
  minute_calls int; day_calls int; total int; cap int:=least(coalesce((args->>'limit')::int,100),200);
  catching boolean:=tool_name='catch_up'; research boolean:=tool_name='research_ticker';
+ after_seq bigint:=0; through_seq bigint:=9223372036854775807; advance boolean;
  cur jsonb:=args->'cursor'; start_at timestamptz; stop_at timestamptz:=now()-interval '2 seconds';
  item record; post jsonb; posts jsonb:='[]'; result jsonb:='{}'; more boolean:=false;
  base constant text:='https://chat.robbooker.com/chat?room=';
- ticker text:=upper(args->>'ticker'); used_chars int:=0;
+ ticker text:=upper(btrim(args->>'ticker')); used_chars int:=0;
+ word_ticker boolean:=length(ticker)=1 or ticker in
+  ('ALL','AN','ANY','ARE','AT','BE','BIG','CAN','CAR','DAY','FOR','FUN','GO','GOOD','HAS','HE','IT','LOVE',
+   'LOW','MAN','NEW','NEXT','NOW','ON','ONE','OPEN','OR','OUT','PLAY','REAL','RUN','SEE','SO','TELL','TRUE','TWO','UP','VERY','WELL','YOU');
 begin
  select a.* into ag from public.chat_agents a join public.chat_ai_tokens t on t.agent_id=a.id
  where t.hash=bearer_hash and t.kind='access' and a.kind='personal' and a.deleted_at is null
-  and a.owner_paused_at is null and a.admin_paused_at is null for update of a;
- if not found or not exists(select from public.chat_ai_tokens where hash=bearer_hash and revoked_at is null
-  and expires_at>clock_timestamp()) or public.chat_ai_allowed(ag.owner_id,admins) is not true then return null; end if;
+ for update of a;
+ if not found then return null; end if;
+ state:=public.chat_ai_state(ag.owner_id,admins,ag.id,bearer_hash);
+ if state='ended' then return null; end if;
  if tool_name is null then return '{}'::jsonb; end if;
+ if state<>'works' then
+  return jsonb_build_object('error',case state
+   when 'owner_paused' then 'You paused this AI in the Booker App. Resume it there.'
+   when 'admin_paused' then 'This AI is paused. Please ask in the app.'
+   else 'Your access is not active right now. Please open the Booker App.' end);
+ end if;
  if tool_name not in ('whoami','catch_up','read_room','read_thread','research_ticker','search_rooms','my_mentions') then return null; end if;
  select count(*) filter(where called_at>=now()-interval '1 minute'),count(*),coalesce(sum(messages),0)
  into minute_calls,day_calls,total from public.chat_ai_calls where agent_id=ag.id and called_at>=now()-interval '1 day';
@@ -660,15 +711,41 @@ begin
   if args ? 'rooms' then rooms:=array(select r from unnest(rooms) r where args->'rooms' ? r); end if;
   if tool_name='read_room' then rooms:=array(select r from unnest(rooms) r where r=args->>'room'); end if;
   if catching then
-   start_at:=coalesce((cur->>'since')::timestamptz,(args->>'since')::timestamptz,ag.caught_up_at,now()-interval '1 day');
-   stop_at:=least(stop_at,(cur->>'until')::timestamptz);
+   -- While a linked ShortScout copy is late its rooms are missing, so the marker waits for the renewal.
+   advance:=not args ?| array['since','rooms'] and (cur is null or cur->'advance'='true'::jsonb)
+    and not exists(select from public.chat_shortscout_authorization a
+     where a.subject=(public.chat_shortscout_binding(ag.owner_id)->>'subject')::uuid
+      and a.decision='allow' and a.valid_until<=now() and a.valid_until>now()-interval '7 days');
+   if cur is not null then
+    rooms:=array(select r from unnest(rooms) r where cur->'rooms' ? r);
+    start_at:=(cur->>'since')::timestamptz;
+    after_seq:=(cur->>'afterSeq')::bigint;
+    stop_at:=least(stop_at,(cur->>'until')::timestamptz);
+   elsif args ? 'since' or ag.caught_up_seq is null then
+    start_at:=coalesce((args->>'since')::timestamptz,now()-interval '1 day');
+   else
+    after_seq:=ag.caught_up_seq;
+   end if;
+   -- Track all rooms even when none are enabled. One backward index probe per room. Freeze the range across pages.
+   select least(coalesce(max(last_post.unread_seq),0),(cur->>'throughSeq')::bigint) into through_seq
+   from public.longboard_chat_room_state r cross join lateral (
+    select m.unread_seq from public.longboard_chat_messages m
+     where m.room_slug=r.room_slug and m.created_at<=stop_at order by m.unread_seq desc limit 1
+   ) last_post;
+   -- An older alert can arrive behind a post still inside the settling window.
+   -- Stop before the gap so the next ordinary pass sees both exactly once.
+   if advance then
+    select least(through_seq,min(m.unread_seq)-1) into through_seq
+     from public.longboard_chat_messages m
+      where m.created_at>stop_at and m.unread_seq>after_seq and m.unread_seq<=through_seq;
+   end if;
   elsif tool_name='search_rooms' then stop_at:=now(); start_at:=now()-make_interval(days=>coalesce((args->>'days')::int,30));
   else start_at:=(args->>'since')::timestamptz; stop_at:=now(); end if;
 
   -- Only room rows. Even thread targets and reply references go through this projection.
   for item in
    with visible as not materialized (
-    select m.id,m.room_slug room,m.created_at,m.reply_to_id,coalesce(m.answered_id,m.reply_to_id) parent,
+    select m.id,m.room_slug room,m.created_at,m.unread_seq,m.reply_to_id,coalesce(m.answered_id,m.reply_to_id) parent,
      m.member_id,m.agent_id,m.bot_slug, m.search_document,
      case when m.agent_id is not null then m.author_label else coalesce(mem.display_name,
       case when m.bot_slug is not null then m.author_label else 'Member' end) end author,
@@ -690,7 +767,8 @@ begin
      case when catching then (case when v.room ~ '-(announcements|recordings)$' or v.room in ('whats-new','short-selling-news','options-alerts') then '0' else '1' end)||v.room else '' end bucket,
      case when research then case when v.bot_slug='gainers' then 'gainers' when v.bot_slug='ai-insights' then 'insights' else 'members' end end source
     from visible v left join visible p on p.id=v.parent and p.room=v.room
-    where (start_at is null or v.created_at>start_at) and v.created_at<=stop_at
+    where v.unread_seq>after_seq and v.unread_seq<=through_seq
+     and (start_at is null or v.created_at>start_at) and v.created_at<=stop_at
      and case tool_name
       when 'read_thread' then exists(select from visible root where root.id=(args->>'message')::uuid
        and root.room=v.room and coalesce(root.reply_to_id,root.id)=coalesce(v.reply_to_id,v.id))
@@ -701,6 +779,7 @@ begin
       else (not research or (v.bot_slug is null and v.agent_id is null and v.feed is not true)
         or v.bot_slug='gainers' or (v.bot_slug='ai-insights' and v.room='ai-insights'))
        and case when v.feed then v.symbol=coalesce(ticker,upper(args->>'words'))
+        when word_ticker then v.body ~ ('\m'||ticker||'\M') or v.body ~* ('\$'||ticker||'\M')
         when ticker is not null then v.body ~* ('\m'||replace(ticker,'.','\.')||'\M')
         else v.search_document @@ websearch_to_tsquery('simple',args->>'words') end
      end
@@ -728,12 +807,14 @@ begin
    used_chars:=used_chars+length(post::text)+2;
    if jsonb_array_length(posts)>=cap or used_chars>58000 then more:=true; exit; end if;
    posts:=posts||post;
-   if catching then result:=jsonb_build_object('cursor',jsonb_build_object('since',start_at,'until',stop_at,
-    'bucket',item.bucket,'time',item.created_at,'id',item.id)); end if;
+   if catching then result:=jsonb_build_object('cursor',jsonb_strip_nulls(jsonb_build_object(
+    'rooms',rooms,'advance',advance,'afterSeq',after_seq::text,'throughSeq',through_seq::text,
+    'since',start_at,'until',stop_at,
+    'bucket',item.bucket,'time',item.created_at,'id',item.id))); end if;
   end loop;
   if catching and not more then
    result:='{}';
-   if not args ? 'rooms' then update public.chat_agents set caught_up_at=greatest(caught_up_at,stop_at) where id=ag.id; end if;
+   if advance then update public.chat_agents set caught_up_seq=greatest(caught_up_seq,through_seq) where id=ag.id; end if;
   end if;
   result:=result||jsonb_build_object('messages',posts,'more',more);
   if research then result:=result||jsonb_build_object('note','Get prices and filings from your own sources.'); end if;
@@ -749,11 +830,11 @@ begin
  end if;
 end $$;
 
-revoke all on function public.chat_account_rooms(uuid,text[],boolean), public.chat_account_can_bring_ai(uuid), public.chat_ai_allowed(uuid,boolean),
+revoke all on function public.chat_personal_ai_account_rooms(uuid,text[],boolean), public.chat_account_can_bring_ai(uuid), public.chat_ai_allowed(uuid,boolean), public.chat_ai_state(uuid,boolean,uuid,text),
  public.chat_ai_rooms(uuid,text[]), public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb), public.chat_ai_prune(),
  public.chat_ai_register(text,text,text[],text), public.chat_ai_exchange(boolean,text,text,text,text,text,text,text),
  public.chat_ai_call(text,boolean,text,jsonb) from public,anon,authenticated;
-grant execute on function public.chat_account_rooms(uuid,text[],boolean), public.chat_account_can_bring_ai(uuid), public.chat_ai_allowed(uuid,boolean),
+grant execute on function public.chat_personal_ai_account_rooms(uuid,text[],boolean), public.chat_account_can_bring_ai(uuid), public.chat_ai_allowed(uuid,boolean), public.chat_ai_state(uuid,boolean,uuid,text),
  public.chat_ai_rooms(uuid,text[]), public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb), public.chat_ai_prune(),
  public.chat_ai_register(text,text,text[],text), public.chat_ai_exchange(boolean,text,text,text,text,text,text,text),
  public.chat_ai_call(text,boolean,text,jsonb) to service_role;
