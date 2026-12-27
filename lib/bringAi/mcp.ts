@@ -7,16 +7,21 @@ const time = { type: "string", format: "date-time" };
 const id = { type: "string", format: "uuid" };
 const limit = { type: "integer", minimum: 1, maximum: 200 };
 const ticker = { type: "string", pattern: "^[a-zA-Z][a-zA-Z. ]{0,11}$" };
+const sequence = { type: "string", pattern: "^[0-9]{1,18}$" };
 const cursor = {
   type: "object",
   properties: {
+    rooms,
+    advance: { type: "boolean" },
+    afterSeq: sequence,
+    throughSeq: sequence,
     since: time,
     until: time,
     time,
     id,
     bucket: { type: "string", pattern: "^[01][a-z-]{1,48}$" },
   },
-  required: ["since", "until", "time", "id", "bucket"],
+  required: ["rooms", "advance", "afterSeq", "throughSeq", "until", "time", "id", "bucket"],
   additionalProperties: false,
 };
 function tool(
@@ -69,6 +74,8 @@ function valid(schema: Record<string, unknown>, v: unknown): boolean {
         Object.entries(v).every(([k, x]) => Object.hasOwn(props, k) && valid(props[k], x))
       );
     }
+    case "boolean":
+      return typeof v === "boolean";
     case "array":
       return (
         Array.isArray(v) &&
@@ -81,11 +88,17 @@ function valid(schema: Record<string, unknown>, v: unknown): boolean {
       );
     case "string":
       if (typeof v !== "string" || v.includes("\0")) return false;
-      if (schema.format === "date-time")
-        return (
-          /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(v) &&
-          Number.isFinite(Date.parse(v))
-        );
+      if (schema.format === "date-time") {
+        if (
+          !/^(?!0000)\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/.test(
+            v,
+          )
+        )
+          return false;
+        const day = v.slice(0, 10);
+        const date = new Date(day + "T00:00:00Z");
+        return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+      }
       if (schema.format === "uuid") return /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(v);
       return schema.pattern
         ? new RegExp(String(schema.pattern)).test(v)

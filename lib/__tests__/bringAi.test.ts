@@ -41,6 +41,8 @@ beforeAll(async () => {
   } finally {
     await unlink(target);
   }
+  // The fixture inserts recent posts before tests simulate backdated arrivals.
+  await new Promise((resolve) => setTimeout(resolve, 2100));
   vi.stubEnv("BRING_AI_AUDIENCE", "members");
   admin.user.mockResolvedValue({ ok: true, user: { id: alice }, access: { longboard: true, admin: true } });
   admin.client.mockReturnValue({
@@ -268,7 +270,7 @@ it("binds and consumes grants, expires and revokes credentials", async () => {
   expect((await call(pair.access_token, "whoami")).status).toBe(401);
   const active = await connect();
   expect((await settings({ paused: true })).status).toBe(200);
-  expect((await call(active.access_token, "whoami")).status).toBe(401);
+  await resting(active.access_token, ownerPause);
   await settings({ paused: false });
   await settings({ disconnect: true });
   expect((await call(active.access_token, "whoami")).status).toBe(401);
@@ -408,7 +410,7 @@ it("rechecks membership, audience, admin pause and refresh expiry", async () => 
   const { access_token: t, refresh_token: r } = await connect();
   const id = await scalar("(select id from chat_agents where kind='personal' and owner_id=$1)", alice);
   await scalar("chat_agent_admin_pause($1,$2,true)", alice, id);
-  expect((await call(t, "whoami")).status).toBe(401);
+  await resting(t, adminPause);
   await scalar("chat_agent_admin_pause($1,$2,false)", alice, id);
   vi.stubEnv("BRING_AI_AUDIENCE", "admins");
   expect((await call(t, "whoami")).status).toBe(200);
@@ -443,7 +445,7 @@ it("enforces daily and minute budgets, message cap and retention", async () => {
   }
   await clear();
   await query("insert into chat_ai_calls values($1,'whoami',now()-interval '31 days',0)", id);
-  for (let n = 0; n < 20; n++)
+  for (let n = 0; n < 200; n++)
     expect(await scalar("chat_ai_register($1,'demo','{https://example.test/}', 'test')", randomUUID())).toBe(
       true,
     );
@@ -459,7 +461,7 @@ it("uses fresh chat sign-in, accepts ShortScout and IC, refuses club-only and st
   q.delete("answer");
   const page = () => authorize(new Request(issuer + "/api/ai/authorize?" + q));
   admin.user.mockResolvedValueOnce({ ok: false, status: 401 });
-  expect(await (await page()).text()).toContain("/chat/login");
+  expect((await page()).status).toBe(200);
   admin.user.mockResolvedValueOnce({
     ok: true,
     user: { id: bob },
@@ -497,7 +499,7 @@ it("uses fresh chat sign-in, accepts ShortScout and IC, refuses club-only and st
         "update member_entitlements set ends_at=now() where person_id in (select id from member_people where chat_account_id=$1)",
         acct,
       );
-      expect((await call(t, "whoami")).status).toBe(401);
+      await resting(t, lapsedText);
     }
   }
 });
@@ -584,7 +586,7 @@ it("refuses reduced ShortScout and club sessions except for stopping access", as
       }
       reduced();
       expect.soft((await settings({ paused: true })).status).toBe(200);
-      expect.soft((await call(active.access_token, "whoami")).status).toBe(401);
+      await resting(active.access_token, ownerPause);
       reduced();
       expect.soft((await settings({ disconnect: true })).status).toBe(200);
       await settings({ paused: false });
@@ -718,4 +720,341 @@ it("defaults omitted resources on both grants and accepts other client authentic
   params.set("resource", "other");
   const wrong = await post("/api/ai/authorize", params);
   expect([wrong.status, wrong.headers.get("location")]).toEqual([400, null]);
+});
+
+const ownerPause = "You paused this AI in the Booker App. Resume it there.";
+const adminPause = "This AI is paused. Please ask in the app.";
+const lapsedText = "Your access is not active right now. Please open the Booker App.";
+async function resting(token: string, text: string, name = "whoami", args = {}) {
+  const res = await call(token, name, args);
+  expect.soft(res.status).toBe(200);
+  expect.soft((await res.json()).result).toEqual({ isError: true, content: [{ type: "text", text }] });
+}
+function scenario(title: string, run: () => Promise<void>) {
+  it(title, async () => {
+    await db.exec("begin");
+    try {
+      await run();
+    } finally {
+      await db.exec("rollback");
+      vi.unstubAllGlobals();
+      vi.stubEnv("BRING_AI_AUDIENCE", "members");
+    }
+  });
+}
+const rotate = (refresh_token: string) => grant("", { grant_type: "refresh_token", refresh_token });
+async function registered(uris: string[], name = "Local Test") {
+  return (
+    await (await post("/api/ai/register", JSON.stringify({ client_name: name, redirect_uris: uris }))).json()
+  ).client_id as string;
+}
+async function approveAs(id: string, uri: string) {
+  return post("/api/ai/authorize", new URLSearchParams({ ...approval(), client_id: id, redirect_uri: uri }));
+}
+const returnedCode = (res: Response) => new URL(res.headers.get("location")!).searchParams.get("code")!;
+scenario("1 replaces every prior family and pending code only after successful exchange", async () => {
+  const first = await connect();
+  const pending = await issue();
+  const other = await registered([redirect_uri], "Second <app>");
+  const newCode = returnedCode(await approveAs(other, redirect_uri));
+  expect((await call(first.access_token, "whoami")).status).toBe(200);
+  expect((await grant(newCode, { client_id: other })).status).toBe(200);
+  expect.soft((await call(first.access_token, "whoami")).status).toBe(401);
+  expect.soft((await rotate(first.refresh_token)).status).toBe(400);
+  expect.soft((await (await settings({ status: true })).json()).connectedApp).toBe("Second <app>");
+  const page = await (await consentPage()).text();
+  expect.soft(page).toContain("Second &lt;app&gt;");
+  expect.soft(page).toMatch(/replac/i);
+  expect.soft((await grant(pending)).status).toBe(400);
+});
+scenario("2 lapsed owner sees a connection without rooms and can pause and disconnect", async () => {
+  const id = await scalar("(select user_id from longboard_chat_members where display_name='Scout Tester')");
+  signIn(id, false, { shortscoutMember: true });
+  const pair = await connect();
+  await query(
+    "update chat_shortscout_authorization set valid_until=now()-interval '1 minute' where subject=$1",
+    id,
+  );
+  const change = (patch: object) => {
+    signIn(id, false, { member: ["club-room"] });
+    return settings(patch);
+  };
+  expect
+    .soft(await (await change({ status: true })).json())
+    .toMatchObject({ connected: true, lapsed: true, rooms: [] });
+  await resting(pair.access_token, lapsedText);
+  expect.soft((await rotate(pair.refresh_token)).status).toBe(200);
+  expect.soft((await change({ paused: true })).status).toBe(200);
+  expect.soft((await change({ disconnect: true })).status).toBe(200);
+  expect.soft((await call(pair.access_token, "whoami")).status).toBe(401);
+  expect.soft(await scalar("chat_ai_settings($1,false,false,false,'{\"status\":true}')", id)).toBeNull();
+});
+async function say(room: string, body: string, age = "10 minutes") {
+  await query(
+    "insert into longboard_chat_messages(room_slug,member_id,guest_id,author_label,body,created_at) select $1,id,id,'Bob',$2,now()-$3::interval from longboard_chat_members where user_id=$4",
+    room,
+    body,
+    age,
+    bob,
+  );
+}
+async function freshBob() {
+  signIn(bob, true);
+  const { access_token } = await connect();
+  // Start at the last stored fixture post, independent of other scenarios.
+  await query(
+    "update chat_agents set caught_up_seq=(select max(unread_seq) from longboard_chat_messages) where owner_id=$1 and kind='personal'",
+    bob,
+  );
+  return access_token as string;
+}
+scenario("3 filtered cursors retain scope and neither since nor rooms advance the marker", async () => {
+  const t = await freshBob();
+  await say("main", "main1");
+  await say("main", "main2");
+  await say("social", "unread");
+  const page = await read(t, "catch_up", { rooms: ["main"], limit: 1 });
+  const next = await read(t, "catch_up", { cursor: page.cursor, limit: 200 });
+  expect.soft(next.messages.map((m: { room: string }) => m.room)).toEqual(["main"]);
+  const since = new Date(Date.now() - 60000).toISOString();
+  await read(t, "catch_up", { since, limit: 200 });
+  expect.soft(JSON.stringify(await read(t, "catch_up", { limit: 200 }))).toContain("unread");
+  signIn(bob, true);
+  await settings({ disabledRooms: ["main"] });
+  expect((await read(t, "catch_up", { limit: 200, cursor: page.cursor })).messages).toHaveLength(0);
+});
+scenario("4 resting connections allow protocol and rotation but return no tool data", async () => {
+  const pair = await connect();
+  await settings({ paused: true });
+  for (const method of ["initialize", "ping", "tools/list"]) {
+    const res = await mcp(
+      new Request(resource, {
+        method: "POST",
+        headers: { authorization: "Bearer " + pair.access_token },
+        body: JSON.stringify({ id: 1, jsonrpc: "2.0", method }),
+      }),
+    );
+    expect.soft(res.status).toBe(200);
+  }
+  const inputs: Record<string, object> = {
+    catch_up: { limit: 10 },
+    read_room: { room: "social", limit: 1 },
+    read_thread: { message: randomUUID() },
+    search_rooms: { words: "hello" },
+    research_ticker: { ticker: "ON" },
+  };
+  for (const tool of tools) await resting(pair.access_token, ownerPause, tool.name, inputs[tool.name]);
+  const refreshed = await rotate(pair.refresh_token);
+  expect(refreshed.status).toBe(200);
+  const next = await refreshed.json();
+  await settings({ paused: false });
+  expect((await call(next.access_token, "whoami")).status).toBe(200);
+  await query("update auth.users set banned_until=now()+interval '1 day' where id=$1", alice);
+  expect((await call(next.access_token, "whoami")).status).toBe(401);
+  expect((await rotate(next.refresh_token)).status).toBe(400);
+});
+scenario("5 catches a late alert once after completing the ordinary catch-up", async () => {
+  const t = await freshBob();
+  await say("social", "ordinary");
+  await read(t, "catch_up", { limit: 200 });
+  await query("select ingest_chat_gainers_alert('-100',992,now()-interval '3 days','🚨 LATE (+52.60%)')");
+  expect(JSON.stringify(await read(t, "catch_up", { limit: 200 }))).toContain("LATE was on");
+  expect(JSON.stringify(await read(t, "catch_up", { limit: 200 }))).not.toContain("LATE was on");
+});
+scenario("6 permits only loopback HTTP port changes and binds the actual port", async () => {
+  for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+    const base = "http://" + host,
+      actual = base + ":54321/callback?x=1";
+    const id = await registered([base + "/callback?x=1"]);
+    for (const wrong of [
+      actual + "2",
+      actual.replace("callback", "other"),
+      actual.replace("http:", "https:"),
+      actual.replace(host, host === "localhost" ? "127.0.0.1" : "localhost"),
+    ])
+      expect((await approveAs(id, wrong)).status).toBe(400);
+    const res = await approveAs(id, actual);
+    expect(res.status).toBe(303);
+    expect(
+      (await grant(returnedCode(res), { client_id: id, redirect_uri: base + "/callback?x=1" })).status,
+    ).toBe(400);
+    expect(
+      (await grant(returnedCode(await approveAs(id, actual)), { client_id: id, redirect_uri: actual }))
+        .status,
+    ).toBe(200);
+  }
+});
+scenario(
+  "7 checks sign-in before fetching metadata and known clients bypass the new registration limit",
+  async () => {
+    const id = "https://claude.ai/app";
+    const get = vi.fn(async () => Response.json({ client_id: id, redirect_uris: [redirect_uri] }));
+    vi.stubGlobal("fetch", get);
+    const q = new URLSearchParams({ ...approval(), client_id: id });
+    q.delete("answer");
+    const request = () => authorize(new Request(issuer + "/api/ai/authorize?" + q));
+    admin.user.mockResolvedValueOnce({ ok: false, status: 401 });
+    const page = await request();
+    expect.soft(get).not.toHaveBeenCalled();
+    expect.soft(await page.text()).not.toContain("Your AI");
+    expect((await request()).status).toBe(200);
+    const addr = chatSecretHash("local");
+    await query(
+      "insert into chat_ai_clients(client_id,kind,name,redirect_uris,address_hash) select gen_random_uuid()::text,'dcr','x','{}',$1 from generate_series(1,200-(select count(*)::int from chat_ai_clients where address_hash=$1))",
+      addr,
+    );
+    expect.soft((await request()).status).toBe(200);
+    expect((await post("/api/ai/register", JSON.stringify({ redirect_uris: [redirect_uri] }))).status).toBe(
+      429,
+    );
+  },
+);
+scenario("8 keeps chat_account_rooms unambiguous", async () => {
+  expect(
+    await scalar(
+      "(select count(*)::int from pg_proc where pronamespace='public'::regnamespace and proname='chat_account_rooms')",
+    ),
+  ).toBe(1);
+  expect(
+    await scalar("to_regprocedure('chat_personal_ai_account_rooms(uuid,text[],boolean)')::text"),
+  ).toBeTruthy();
+});
+scenario("9 rejects impossible dates before querying chat", async () => {
+  const { access_token: t } = await connect();
+  for (const since of [
+    "2026-02-30T00:00:00Z",
+    "0000-01-01T00:00:00Z",
+    "2026-01-01T00:00:00+23:00",
+    "2026-01-01T24:00:00Z",
+  ]) {
+    const res = await call(t, "catch_up", { limit: 5, since });
+    expect.soft((await res.json()).error?.message).toBe("Check the tool name and arguments.");
+  }
+});
+scenario("10 common words require uppercase or a dollar sign but nvda stays case insensitive", async () => {
+  const t = await freshBob();
+  for (const body of ["on a day like this", "ON A DAY", "$on $a $day", "nvda"]) await say("social", body);
+  for (const tool of ["search_rooms", "research_ticker"]) {
+    for (const ticker of ["ON", "A", "DAY"])
+      expect.soft((await read(t, tool, { ticker })).messages).toHaveLength(2);
+    expect((await read(t, tool, { ticker: "NVDA" })).messages).toHaveLength(1);
+  }
+});
+scenario("admins trial hides approval and status from ShortScout-only members", async () => {
+  vi.stubEnv("BRING_AI_AUDIENCE", "admins");
+  const id = await scalar("(select user_id from longboard_chat_members where display_name='Scout Tester')");
+  signIn(id, false, { shortscoutMember: true });
+  expect.soft((await consentPage()).status).toBe(404);
+  signIn(id, false, { shortscoutMember: true });
+  expect.soft((await settings({ status: true })).status).toBe(404);
+});
+
+scenario("an overdue linked copy removes only ShortScout rooms for Longboard members", async () => {
+  const scout = await scalar(
+    "(select user_id from longboard_chat_members where display_name='Scout Tester')",
+  );
+  await query(
+    "insert into chat_shortscout_membership_links(lb_account_id,source_account_id,subject) values($1,$2,$2)",
+    bob,
+    scout,
+  );
+  signIn(bob, true);
+  const pair = await connect();
+  expect((await read(pair.access_token, "whoami")).rooms).toContain("shortscout");
+  await query(
+    "update chat_shortscout_authorization set valid_until=now()-interval '1 minute' where subject=$1",
+    scout,
+  );
+  const { rooms } = await read(pair.access_token, "whoami");
+  expect(rooms).toContain("main");
+  expect(rooms).not.toContain("shortscout");
+  expect(rooms).not.toContain("ai-insights");
+  const next = await (await rotate(pair.refresh_token)).json();
+  await query(
+    "update chat_shortscout_authorization set valid_until=now()+interval '1 day' where subject=$1",
+    scout,
+  );
+  expect((await read(next.access_token, "whoami")).rooms).toContain("shortscout");
+});
+
+scenario("5 a later backdated row cannot move the marker past a settling post", async () => {
+  const t = await freshBob();
+  await read(t, "catch_up", { limit: 200 });
+  await say("social", "still settling", "1 second");
+  await say("social", "backdated", "2 hours");
+  const early = await read(t, "catch_up", { limit: 200 });
+  expect(JSON.stringify(early)).not.toContain("still settling");
+  await query(
+    "update longboard_chat_messages set created_at=now()-interval '3 seconds' where body='still settling'",
+  );
+  const later = await read(t, "catch_up", { limit: 200 });
+  const both = [...early.messages, ...later.messages].map((m) => m.text);
+  expect(both.filter((s) => s === "still settling")).toHaveLength(1);
+  expect(both.filter((s) => s === "backdated")).toHaveLength(1);
+});
+
+scenario("Inner Circle survives ShortScout expiry", async () => {
+  const id = await scalar("(select user_id from longboard_chat_members where display_name='Scout Tester')");
+  const person = await query(
+    "insert into member_people(email,chat_account_id,linked_at) values('dual@fixture.test',$1,now()) returning id",
+    id,
+  );
+  await query(
+    "insert into member_entitlements(person_id,entitlement_key,granted_by) values($1,'ic','admin')",
+    person.id,
+  );
+  signIn(id, false, { shortscoutMember: true, member: ["ic"] });
+  const { access_token: t } = await connect();
+  await query(
+    "update chat_shortscout_authorization set valid_until=now()-interval '1 minute' where subject=$1",
+    id,
+  );
+  const { rooms } = await read(t, "whoami");
+  expect(rooms).toContain("ic-chat");
+  expect(rooms).not.toContain("shortscout");
+});
+for (const only of [null, "main"])
+  scenario("catch-up skips history after enabling rooms with prior selection " + only, async () => {
+    const t = await freshBob();
+    const { rooms } = await read(t, "whoami");
+    await say("main", "quiet", "3 weeks");
+    await say("social", "old story", "2 weeks");
+    signIn(bob, true);
+    expect((await settings({ disabledRooms: rooms.filter((r: string) => r !== only) })).status).toBe(200);
+    const first = await read(t, "catch_up", { limit: 200 });
+    expect(JSON.stringify(first)).not.toContain("old story");
+    signIn(bob, true);
+    expect((await settings({ disabledRooms: [] })).status).toBe(200);
+    await say("social", "new story");
+    const next = await read(t, "catch_up", { limit: 200 });
+    expect(JSON.stringify(next)).toContain("new story");
+    expect(JSON.stringify(next)).not.toContain("old story");
+  });
+scenario("a disabled room can hold the settling gap", async () => {
+  const t = await freshBob();
+  signIn(bob, true);
+  await settings({ disabledRooms: ["social"] });
+  await say("social", "settling off", "1 second");
+  await say("main", "late enabled", "1 hour");
+  expect((await read(t, "catch_up", { limit: 200 })).messages).toHaveLength(0);
+  await query(
+    "update longboard_chat_messages set created_at=now()-interval '3 seconds' where body='settling off'",
+  );
+  signIn(bob, true);
+  await settings({ disabledRooms: [] });
+  const later = await read(t, "catch_up", { limit: 200 });
+  expect(later.messages.map((m: { text: string }) => m.text)).toEqual(
+    expect.arrayContaining(["settling off", "late enabled"]),
+  );
+});
+scenario("signed-out approval preserves the request during the trial", async () => {
+  vi.stubEnv("BRING_AI_AUDIENCE", "admins");
+  admin.user.mockResolvedValueOnce({ ok: false, status: 401 });
+  const login = await consentPage();
+  expect(login.status).toBe(200);
+  expect(login.headers.get("location")).toBeNull();
+  const html = await login.text();
+  expect(html).toContain("Sign in to chat in a new tab, then come back here and reload this page.");
+  expect(html).toContain('target="_blank"');
+  expect(html).not.toContain("Your AI");
 });

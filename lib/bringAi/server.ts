@@ -58,7 +58,7 @@ export async function browser(req: Request) {
   const auth = await requireChatUser(undefined, undefined, { fresh: true });
   if (!auth.ok) return auth.status;
   if (auth.apiToken || auth.agent) return 403;
-  if (admins() && auth.access.longboard && !auth.access.admin) return 404;
+  if (admins() && !auth.access.admin) return 404;
   return {
     actor: auth.user.id,
     session_longboard: auth.access.longboard === true,

@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
-import { back, client, validRequest } from "./oauth";
+import { back, client, registeredRedirect, validRequest } from "./oauth";
 import { browser, form, json, missing, params, resource, route, sameOrigin, settings } from "./server";
 
 const escape = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-function page(body: string, status = 200) {
+function page(body: string, status = 200, title = "Your AI") {
   return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your AI</title>
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
  <style>body{max-width:32rem;margin:10vh auto;padding:1rem;font:18px/1.5 system-ui;color:#172838;overflow-wrap:anywhere}button,a{font:inherit;padding:.6rem 1rem;border:0;border-radius:.4rem;background:#154672;color:white;cursor:pointer}button+button{margin-left:.6rem;background:#eef2f5;color:#172838}code{display:block;background:#eef2f5;padding:.75rem}</style>
- <main><h1>Your AI</h1>${body}</main></html>`,
+ <main><h1>${title}</h1>${body}</main></html>`,
     {
       status,
       headers: {
@@ -32,24 +32,26 @@ const refused = () =>
 export const authorize = route(async (req) => {
   const post = req.method === "POST";
   if (post && !sameOrigin(req)) return missing();
+  const actor = await browser(req);
+  if (actor === 404) return missing();
+  if (actor === 401)
+    return page(
+      '<p>Sign in to chat in a new tab, then come back here and reload this page.</p><a href="/chat/login" target="_blank" rel="noopener noreferrer">Sign in to chat</a>',
+      200,
+      "Sign in to chat",
+    );
+  if (actor === 503) return page("Please try again in a moment.", 503);
+  if (typeof actor === "number") return refused();
   const q = post ? await form(req) : params(new URL(req.url).searchParams);
   if (!q || !q.client_id || !q.redirect_uri || (!post && "answer" in q))
     return page("This request is incomplete.", 400);
   q.resource ??= resource;
   const app = await client(req, q.client_id);
-  if (!app?.redirect_uris.includes(q.redirect_uri))
+  if (!app || !registeredRedirect(app.redirect_uris, q.redirect_uri))
     return page("We couldn’t verify the address for this app.", 400);
   // Never redirect before a member has answered: anyone can register an address.
   if (!validRequest(q)) return page("This request is incomplete.", 400);
   if (post && q.answer !== "allow") return back(q, { error: "access_denied" });
-  const actor = await browser(req);
-  if (actor === 401)
-    return page(
-      '<p>Sign in to chat in a new tab, then come back here and reload this page.</p><a target="_blank" rel="noopener noreferrer" href="/chat/login">Sign in to chat</a>',
-    );
-  if (actor === 404) return missing();
-  if (actor === 503) return page("Please try again in a moment.", 503);
-  if (typeof actor === "number") return refused();
   if (post) {
     const code = newChatLoginSecret();
     const saved = await settings(actor, {
@@ -83,6 +85,7 @@ export const authorize = route(async (req) => {
     .join("");
   return page(`<p>Signed in as <strong>${escape(info.owner || "a chat member")}</strong>.</p>
  <p>${app.kind === "dcr" ? "This app registered itself. Check its address carefully." : "App from " + escape(new URL(q.client_id).hostname)} Connection address</p><code>${escape(q.redirect_uri)}</code>
+ ${info.connectedApp ? `<p>Allowing this app will replace your connection to <strong>${escape(info.connectedApp)}</strong>.</p>` : ""}
  <p>Allow this app to read and search messages in your enabled rooms, catch you up and research stocks? It can keep reading until you disconnect it. It can’t post or trade.</p>
  <p>Only allow an app you trust and an account you control.</p>
  <form method="post" action="/api/ai/authorize">${hidden}<button name="answer" value="allow">Allow</button><button name="answer" value="deny">Cancel</button></form>`);

@@ -38,6 +38,16 @@ function callback(raw: string) {
     return false;
   }
 }
+// Keep the raw path and query intact. URL normalization would loosen exact matching.
+function loopbackAddress(raw: string) {
+  const match = /^(http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]))(?::\d{1,5})?([/?].*|)$/.exec(raw);
+  return match && callback(raw) ? match[1] + match[2] : null;
+}
+export function registeredRedirect(uris: string[], requested: string) {
+  if (uris.includes(requested)) return requested;
+  const address = loopbackAddress(requested);
+  return address && uris.find((uri) => loopbackAddress(uri) === address);
+}
 const metadata = z.object({
   client_name: z.string().trim().max(100).optional(),
   redirect_uris: z.array(z.string().max(2048).refine(callback)).min(1).max(12),
