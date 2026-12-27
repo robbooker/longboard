@@ -133,6 +133,12 @@ describe("PR collection script", () => {
     expect(whatsNewNote("- whats new: [Search](https://x) is faster.")).toBe("Search is faster.");
     expect(whatsNewNote("## Notes\nWhat's New:\nTwo lines\nof text.\n\nOther")).toBe("Two lines of text.");
     expect(whatsNewNote("What's New: none")).toBeNull();
+    for (const reason of ["none.", "None (owner-only). No migration.", "none, internal", "none yet (built but not linked)", "**none** (tests only)", "N/A - tooling", "none: refactor"]) {
+      expect(whatsNewNote(`What's New: ${reason}`), reason).toBeNull();
+    }
+    for (const real of ["None of your drafts get lost any more.", "No more waiting for pictures.", "Nothing jumps when a room opens."]) {
+      expect(whatsNewNote(`What's New: ${real}`), real).toBe(real);
+    }
     expect(whatsNewNote("What's New: n/a")).toBeNull();
     expect(whatsNewNote("Refactor only, no user change.")).toBeNull();
     expect(whatsNewNote("```\nWhat's New: inside a code block\n```")).toBeNull();
