@@ -200,7 +200,7 @@ describe("Clean", () => {
     expect(tokens["--ui-radius-md"]).toBe("12px");
     expect(rule(pageCss, `${SELECTOR} .shell`)["border-radius"]).toBe("12px");
     expect(rule(pageCss, `${SELECTOR} .primaryButton`)["border-radius"]).toBe("8px");
-    const here = rule(pageCss, `${SELECTOR} .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"]`);
+    const here = rule(pageCss, `${SELECTOR} .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"]`);
     expect(here.background).toBe("var(--chat-palm-fill)");
     expect(here.color).toBe("var(--chat-on-fill)");
     expect(here["box-shadow"]).toBe("none");

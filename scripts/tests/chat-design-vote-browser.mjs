@@ -16,6 +16,8 @@
 //  - Results, the CSV file and the draw: signed out goes to sign-in, a member gets "not found", an
 //    admin sees the numbers; the draw waits until voting has closed (the draw itself is covered by
 //    lib/__tests__/designVoteRoutes.test.ts, with the clock past the closing time).
+//  - Nothing a person is about to press moves: not while the pictures arrive, and not when the totals of
+//    "How everyone voted" arrive on the finished page (processor slowed six times, every frame measured).
 // DESIGN_VOTE_SHOTS=<dir> saves screenshots.
 import puppeteer from 'puppeteer';
 import assert from 'node:assert/strict';
@@ -67,12 +69,11 @@ async function visitor(viewport = computer) {
     try { json = JSON.parse(text); } catch {}
     return { status: r.status, type: r.headers.get('content-type'), text, json };
   }, { path, method, body });
-  // A press goes to where the control is. Two things on the page arrive after it is first drawn:
-  // the pictures, whose places are kept for them (step 17 checks nothing moves), and on the
-  // finished page "How everyone voted", which pushes what is under it down when it arrives. So a
-  // press waits for that section to have arrived before it looks for the control.
+  // A press goes to where the control is, as soon as it is there. Two things on the page arrive after
+  // it is first drawn: the pictures, whose places are kept for them (step 17 checks nothing moves),
+  // and on the finished page the totals of "How everyone voted", which are as tall as they turn out
+  // to be: what stands under them is drawn only once they are in (step 18 checks nothing moves).
   const press = async (selector) => {
-    await page.waitForFunction(() => !document.querySelector('[data-everyone="loading"]'));
     const handle = await page.waitForSelector(selector, { visible: true });
     await (viewport.hasTouch ? handle.tap() : handle.click());
   };
@@ -110,6 +111,36 @@ async function visitor(viewport = computer) {
   // An answer whose body never arrives (the page moved on first) is left out after a short wait.
   const everything = async () => (await Promise.all(received.map((body) => Promise.race([body, sleep(5000).then(() => null)])))).filter(Boolean);
   return { context, page, api, press, progress, waitProgress, pair, open, pickLeft, pickByApi, enter, pictures, everything, viewport };
+}
+/**
+ * Runs in the finished page before any of its own script: on every frame, where each button, link
+ * and field is on the page (not on the screen: scrolling is not a move), and whether the totals of
+ * "How everyone voted" were in when it was first drawn. Step 18 reads it.
+ */
+function recordControls() {
+  const seen = (window.__finished = { controls: [], frames: 0, waiting: 0, settledAt: null, everyone: null, stop: false });
+  const known = new WeakMap();
+  const name = (el) => el.tagName.toLowerCase() + [...el.attributes].filter((a) => a.name.startsWith('data-') || a.name === 'name' || a.name === 'type').map((a) => `[${a.name}${a.value ? `=${a.value}` : ''}]`).join('');
+  const frame = () => {
+    if (seen.stop) return;
+    const done = document.querySelector('[data-design-vote="done"]');
+    if (done) {
+      seen.frames++;
+      seen.everyone = done.querySelector('[data-everyone]')?.dataset.everyone ?? 'none';
+      if (seen.everyone === 'loading') seen.waiting++;
+      else if (seen.settledAt === null) seen.settledAt = performance.now();
+      for (const el of done.querySelectorAll('button, a[href], input, textarea')) {
+        if (!el.checkVisibility()) continue;
+        const box = el.getBoundingClientRect();
+        const place = [box.left + window.scrollX, box.top + window.scrollY, box.width, box.height].map((n) => Math.round(n * 2) / 2).join(',');
+        let control = known.get(el);
+        if (!control) { control = { name: name(el), favourite: !!el.closest('[data-finale-screen]'), places: [], during: [] }; known.set(el, control); seen.controls.push(control); }
+        if (control.places[control.places.length - 1] !== place) { control.places.push(place); control.during.push(seen.everyone); }
+      }
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 /** A picture is whole when it is drawn in its own shape (within a pixel), not stretched or cropped. */
 const whole = (picture) => Math.abs(picture.width / picture.height - picture.natural[0] / picture.natural[1]) < 0.01;
@@ -634,6 +665,50 @@ try {
     await slow.page.waitForSelector('[data-design-vote="done"] [data-everyone]:not([data-everyone="loading"])');
     await steady('[data-finale-screen] img, [data-draw-form] input, [data-draw-form] button, [data-design-vote="done"] textarea', ['[data-finale-screen] img', '[data-comment-form] textarea', '[data-draw-form] button'], 'the finished page');
     await slow.context.close();
+  }
+
+  // 18. Nothing moves when "How everyone voted" arrives either. Its totals come in after the finished
+  // page is drawn, and by now they are three screens of ten bars, thousands of pixels tall: drawn
+  // under a short "Counting the votes..." first, the question, the draw form and the offer card
+  // would be pushed down by all of that the moment the totals came (3,575 px on a computer and
+  // 3,804 px on a phone, measured before this was fixed). So the page draws what stands under the
+  // totals only once they are in, and every button and field is first drawn where it stays.
+  // Checked with the processor slowed six times and the totals held back until the finished page
+  // has been on screen for a while, on a computer and on a phone: every button, link and field is
+  // measured on every frame until 1.5 s after the totals arrive, and none is seen in a second place.
+  for (const [name, viewport] of [['computer', computer], ['phone', phone]]) {
+    const late = await visitor(viewport);
+    await late.open();
+    assert.equal((await late.pickByApi()).done, true);
+    const slowed = await late.page.createCDPSession();
+    await slowed.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    await late.page.evaluateOnNewDocument(recordControls);
+    const held = [];
+    await late.page.setRequestInterception(true);
+    late.page.on('request', (request) => (new URL(request.url()).pathname === '/api/design-vote/everyone' ? held.push(request) : void request.continue()));
+    await late.page.goto(`${base}/design-vote`);
+    // The finished page is on screen, its totals still on their way: nothing is drawn under them yet.
+    await late.page.waitForFunction(() => window.__finished?.waiting >= 20, { polling: 200 });
+    assert.ok(held.length >= 1, `${name}: the totals were asked for, and are held back`);
+    assert.ok(await late.page.$eval('[data-everyone="loading"]', (section) => section.checkVisibility() && section.innerText.includes('Counting the votes...')), `${name}: the page says it is counting`);
+    assert.ok(await late.page.$eval('[data-finale-screen] button', (button) => button.checkVisibility()), `${name}: the favourites are there to look at meanwhile`);
+    assert.equal(await late.page.$$eval('[data-gallery-toggle], [data-comment-form], [data-draw-form], [data-offer]', (found) => found.length), 0, `${name}: nothing is drawn under the totals before they arrive`);
+    // (A request the page has already given up on, as a development build's second run of an effect does, has nothing to continue.)
+    for (const request of held.splice(0)) await request.continue().catch(() => {});
+    await late.page.waitForFunction(() => window.__finished.settledAt !== null && performance.now() - window.__finished.settledAt >= 1500, { polling: 200 });
+    const seen = await late.page.evaluate(() => { window.__finished.stop = true; return window.__finished; });
+    await slowed.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const tall = await late.page.$eval('[data-everyone="ready"]', (section) => Math.round(section.getBoundingClientRect().height));
+    assert.ok(tall > 2000 && (await late.page.$$('[data-everyone-design]')).length === 30, `${name}: the totals that arrived are tall (${tall} px)`);
+    const under = seen.controls.filter((control) => !control.favourite), favourites = seen.controls.filter((control) => control.favourite);
+    for (const needed of ['[data-gallery-toggle]', '[data-comment-form] textarea', '[data-comment-form] button[type="submit"]', '[data-draw-form] input[name="email"]', '[data-draw-form] input[name="agree"]', '[data-draw-form] button[type="submit"]', '[data-offer-link]'])
+      assert.ok(await late.page.$eval(needed, (el) => el.checkVisibility()), `${name}: ${needed} is on the finished page`);
+    assert.ok(under.length >= 8 && favourites.length >= 3, `${name}: every control was measured: ${seen.controls.map((control) => control.name).join(' | ')}`);
+    assert.deepEqual(seen.controls.filter((control) => control.places.length !== 1).map((control) => `${control.name}: ${control.places.join(' -> ')}`), [], `${name}: no button, link or field moved when the totals arrived`);
+    assert.deepEqual(under.filter((control) => control.during[0] !== 'ready').map((control) => control.name), [], `${name}: what stands under the totals was first drawn with them`);
+    assert.deepEqual(favourites.filter((control) => control.during[0] !== 'loading').map((control) => control.name), [], `${name}: the favourites were on screen before the totals`);
+    console.log(`finished page, ${name}: ${seen.frames} frames (${seen.waiting} before the totals, which are ${tall} px tall); ${seen.controls.length} controls, ${under.length} of them under the totals; none moved`);
+    await late.context.close();
   }
 
   assert.deepEqual(errors, [], 'no page errors');

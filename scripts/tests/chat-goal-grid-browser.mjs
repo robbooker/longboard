@@ -398,10 +398,9 @@ try {
   await navPhone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   // Plain /chat on a phone opens on the room list.
   await navPhone.goto(base + '/chat');
-  // The page first draws the room list as the wide layout's drawer and turns it into the phone's
-  // list once it has measured the screen: the rows are redrawn, larger, and move. Wait for the
-  // phone's list, and for the row to hold still, before touching it (a tap on a row that is still
-  // moving lands on its neighbour).
+  // The room list is the phone's list from its first drawing, and its rows stay where they are when
+  // the page's script arrives (chat-phone-list-steady measures that). Wait for the script (it is
+  // what answers the tap), and for the row to hold still once it has been scrolled into view.
   const PHONE_LINK = `[data-phone="true"] ${LINK}`;
   await navPhone.waitForSelector(PHONE_LINK, { visible: true });
   await hydrated(navPhone, PHONE_LINK);
