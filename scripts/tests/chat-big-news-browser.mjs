@@ -204,6 +204,23 @@ try {
   await pause(800);
   assert.equal(await page.$(card), null, "it was closed in the other tab");
 
+  // Closed in another tab while this one shows it: gone when the member comes back to this one.
+  const shownId = await show("everyone");
+  await page.goto(room, { waitUntil: "domcontentloaded" });
+  await under("in this tab");
+  await page.evaluate(async (id) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    await fetch("/api/chat/big-news", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, action: "close" }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    delete document.hidden;
+  }, shownId);
+  assert.equal(await page.evaluate(() => document.hidden), false);
+  await gone("closed in the other tab");
+
   // The page an admin writes it on: opens for an admin, not for a member.
   await admin.goto(base + "/admin/big-news", { waitUntil: "domcontentloaded" });
   await admin.waitForSelector(card, { visible: true, timeout: 60000 });

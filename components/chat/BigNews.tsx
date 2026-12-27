@@ -89,7 +89,7 @@ function typing() {
   if ((el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && el.value.length) return true;
   return el instanceof HTMLElement && el.isContentEditable && !!el.textContent;
 }
-/** A dialog, a menu, the bell's list or a live webinar is open: the card stays out of its way. */
+/** Something is open: a dialog, a menu, the bell's list or a live webinar. The card stays out of its way. */
 function covered() {
   return Array.from(
     document.querySelectorAll(
@@ -99,20 +99,18 @@ function covered() {
 }
 async function readNews(): Promise<NewsItem | null> {
   const response = await fetch(endpoint, { cache: "no-store" });
-  return response.ok ? ((await response.json())?.item ?? null) : null;
+  if (!response.ok) throw new Error("Big news could not be read.");
+  return (await response.json()).item ?? null;
 }
 
-export function BigNews({
-  blocked = false,
-  openPage,
-  mayLeave,
-}: {
+export type BigNewsProps = {
   blocked?: boolean;
   /** Opens a page inside the chat that is already on the screen; false when it cannot. */
   openPage?: (name: string) => boolean;
   /** Asked before the whole page is left: false while something unsent would be lost. */
   mayLeave?: () => boolean;
-}) {
+};
+export function BigNews({ blocked = false, openPage, mayLeave }: BigNewsProps) {
   const [item, setItem] = useState<NewsItem | null>(null);
   const [position, setPosition] = useState<Place | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -120,7 +118,6 @@ export function BigNews({
   const readAt = useRef(0);
   useEffect(() => {
     let cancelled = false;
-    let idle: number | undefined;
     const load = () =>
       readNews()
         .then((news) => {
@@ -129,13 +126,9 @@ export function BigNews({
           setItem(news);
         })
         .catch(() => {});
-    const timer = setTimeout(() => {
-      if (typeof window.requestIdleCallback === "function") idle = requestIdleCallback(load, { timeout: 1000 });
-      else void load();
-    }, 1500);
+    const idle = typeof window.requestIdleCallback === "function" ? requestIdleCallback(load, { timeout: 1000 }) : void load();
     return () => {
       cancelled = true;
-      clearTimeout(timer);
       if (idle !== undefined) cancelIdleCallback(idle);
     };
   }, []);
@@ -145,27 +138,36 @@ export function BigNews({
     let timer: number | undefined;
     let stopped = false;
     let visible = false;
+    let away = false;
     let last: Place | null = null;
     // Runs only while there is an item to show: once a second while the card waits, and four times
     // a second around showing it, so it follows a header that moves, changes or goes away.
     const look = async () => {
       let wait = 250;
       const place = headerPlace();
-      if (visible) {
-        if (!place || covered()) {
-          visible = false;
-          setPosition(null);
-        } else if (!samePlace(place, last)) setPosition(place);
-      } else if (!place || document.hidden || typing() || covered()) wait = 1000;
-      // The same place twice in a row: a phone's conversation has finished sliding in.
-      else if (samePlace(place, last)) {
-        // After a long wait it may have been opened or closed somewhere else, or stopped.
-        if (Date.now() - readAt.current > 10_000) {
-          const now = await readNews().catch(() => null);
-          if (stopped) return;
+      const free = !!place && !covered() && (visible || !typing());
+      if (document.hidden) {
+        away = true;
+        wait = 1000;
+      } else if (away || (!visible && free && Date.now() - readAt.current > 10_000)) {
+        // Back in this tab, or after a long wait: it may have been opened or closed somewhere else,
+        // or stopped. Then once more round, because a member can start writing in the meantime.
+        const now = await readNews().catch(() => undefined);
+        if (stopped) return;
+        if (now === undefined) wait = 5000;
+        else {
+          away = false;
           readAt.current = Date.now();
           if (now?.id !== item.id) return setItem(now);
         }
+      } else if (!free) {
+        if (visible) setPosition(null);
+        visible = false;
+        wait = 1000;
+      } else if (visible) {
+        if (!samePlace(place, last)) setPosition(place);
+      } else if (samePlace(place, last)) {
+        // The same place twice in a row: a phone's conversation has finished sliding in.
         visible = true;
         setPosition(place);
         // Opening and returning from the phone list must not announce the same title again.

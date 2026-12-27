@@ -129,6 +129,7 @@ import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityConte
 import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications";
 import { useReplyThreads } from "./hooks/useReplyCounts";
 import { useReplyNavigation } from "./hooks/useReplyNavigation";
+import { BigNewsLater } from "./BigNewsLater";
 import styles from "./PublicChat.module.css";
 import { useRoomAdmin } from "./room/useRoomAdmin";
 import type { ActionState, IdentityStatus } from "./room/types";
@@ -185,8 +186,6 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
   ),
 });
 const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
-// No card, and no error, when its code cannot be downloaded.
-const BigNews = dynamic(() => import("./BigNews").then((m) => m.BigNews, () => () => null), { ssr: false });
 const PhoneInfoSheet = dynamic(() => import("./room/PhoneInfoSheet"), { ssr: false });
 
 type RoomHelperActions = {
@@ -4756,7 +4755,7 @@ export default function PublicChat(props: PublicChatProps) {
                 {/* Big news: one card under the header, until it is opened or closed. */}
                 {!props.popout && member && (
                   <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
-                    <BigNews
+                    <BigNewsLater
                       blocked={mobileNavOpen}
                       openPage={(name) => {
                         const id = chatPageId(name, chatPagesNow.current, CHAT_PAGE_NAMES);
