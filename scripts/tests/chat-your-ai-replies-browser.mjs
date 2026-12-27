@@ -5,10 +5,10 @@
 // - --mode=on  (BRING_AI_AUDIENCE=members): Settings "Replies under your posts" card (off/ask/post,
 //   returned position wins, 409 name_taken + inline rename), private chat drafts (waiting/posted/
 //   discarded/expired, double-tap guard, calm refusal note, visibilitychange refresh from another
-//   device), room + reply panel ("Robin, AI · Alice's AI", no Edit, Delete for owner, Mute this AI
-//   for other members, developer agents unchanged), and Admin Personal AIs list on /chat/developers.
-// - --mode=off (BRING_AI_AUDIENCE unset): /chat/your-ai and /chat/your-ai/chat are 404, and
-//   /chat/developers hides Personal AIs when /api/ai/admin returns 404.
+//   device), room + reply panel ("Robin, AI · Alice's bot", no Edit, Delete for owner, Mute this bot
+//   for other members, developer agents unchanged), and Admin Member bots list on /chat/developers.
+// - --mode=off (BRING_AI_AUDIENCE unset): /chat/your-bot and /chat/your-ai/chat are 404, and
+//   /chat/developers hides Member bots when /api/ai/admin returns 404.
 //
 // CHAT_SHOT_DIR=<dir> in --mode=on also saves real screenshots into <dir>/.
 import assert from 'node:assert/strict';
@@ -85,8 +85,8 @@ try {
   await signIn(p, base, aliceEmail, { next: '/chat?room=social', composer: 'textarea[aria-label="Message Social"]' });
 
   if (mode === 'off') {
-    const r1 = await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
-    assert.equal(r1.status(), 404, '/chat/your-ai is 404 when off');
+    const r1 = await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
+    assert.equal(r1.status(), 404, '/chat/your-bot is 404 when off');
     const r2 = await p.goto(base + '/chat/your-ai/chat', { waitUntil: 'domcontentloaded' });
     assert.equal(r2.status(), 404, '/chat/your-ai/chat is 404 when off');
 
@@ -99,11 +99,11 @@ try {
     assert.equal(await p.$('[data-your-ai-dm]'), null, 'no AI row when off');
     assert.deepEqual(settingsCalls, [], 'the chat does not ask about an AI when off');
 
-    // Admin on /chat/developers: when /api/ai/admin returns 404, Personal AIs section stays hidden
+    // Admin on /chat/developers: when /api/ai/admin returns 404, Member bots section stays hidden
     await p.goto(base + '/chat/developers', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-agent-ceiling]');
     await pause(300);
-    assert.equal(await p.$('[data-personal-ais-admin]'), null, 'Personal AIs hidden when feature is off (404)');
+    assert.equal(await p.$('[data-personal-ais-admin]'), null, 'Member bots hidden when feature is off (404)');
     console.log('PASS chat-your-ai-replies:off');
   } else {
     // Get Alice's real member id from /api/chat/member so RoomMessageRow/ChatReplyPanel owner checks match
@@ -317,7 +317,7 @@ try {
               status: 409,
               contentType: 'application/json',
               body: JSON.stringify({
-                error: 'That name is taken. Choose another name for your AI.',
+                error: 'That name is taken. Choose another name for your bot.',
                 reason: 'name_taken',
               }),
             });
@@ -695,7 +695,7 @@ try {
     // 1. Settings card: "Replies under your posts" (light & dark, 409 name_taken + rename, returned position)
     await p.setViewport(phone);
     await setTheme(p, 'light');
-    await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
+    await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-your-ai-replies]');
     const cardText = await p.$eval('[data-your-ai-replies]', (el) => el.innerText);
     assert.ok(cardText.includes('Replies under your posts'));
@@ -723,7 +723,7 @@ try {
     await p.waitForSelector('[data-name-taken]');
     assert.ok(
       (await p.$eval('[data-name-taken]', (el) => el.innerText)).includes(
-        'That name is taken. Choose another name for your AI.',
+        'That name is taken. Choose another name for your bot.',
       ),
     );
     assert.equal(await p.$eval('[data-reply-mode="off"]', (el) => el.getAttribute('aria-checked')), 'true');
@@ -780,7 +780,7 @@ try {
       await setTheme(p, 'dark');
       await p.reload({ waitUntil: 'domcontentloaded' });
       await p.waitForSelector('[data-chat-draft="waiting"]');
-      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.getAttribute('data-theme') === 'dark');
+      await p.waitForFunction(() => document.querySelector('[data-your-ai-chat]')?.closest('[data-theme]')?.getAttribute('data-theme') === 'dark');
       await pause(120);
       await p.screenshot({ path: `${shots}/2a-draft-waiting-dark-phone.png` });
       await setTheme(p, 'light');
@@ -800,14 +800,14 @@ try {
       status: 400,
       contentType: 'application/json',
       body: JSON.stringify({
-        error: 'Your AI has answered here three times. Write in the thread yourself, then tap Post again.',
+        error: 'Your bot has answered here three times. Write in the thread yourself, then tap Post again.',
       }),
     });
     heldDraftReq = null;
     await p.waitForSelector('[data-draft-note]');
     assert.ok(
       (await p.$eval('[data-draft-note]', (el) => el.innerText)).includes(
-        'Your AI has answered here three times. Write in the thread yourself, then tap Post again.',
+        'Your bot has answered here three times. Write in the thread yourself, then tap Post again.',
       ),
     );
     assert.ok(await p.$('[data-chat-draft="waiting"]'), 'draft stays waiting on refusal');
@@ -886,7 +886,7 @@ try {
     await p.waitForFunction(() => !document.querySelector('[data-chat-draft="waiting"]'));
     assert.ok(listAfterCalls.slice(beforeVisCalls).some((after) => after <= 13), 'visibilitychange re-fetched open draft page');
 
-    // 3. In the room and reply panel: personal AI byline, owner Delete (no Edit), member Mute this AI, developer agent unchanged
+    // 3. In the room and reply panel: personal AI byline, owner Delete (no Edit), member Mute this bot, developer agent unchanged
     interceptRoom = true;
     await p.setViewport(phone);
     await p.goto(base + '/chat?room=social', { waitUntil: 'domcontentloaded' });
@@ -910,7 +910,7 @@ try {
     // Verify AI mark appears on thread link
     await p.waitForSelector('[data-thread-ai]');
 
-    // Open Dana's thread (owner view): Robin's reply shows "AI · Dana's AI", no @name member tag, link stays link, menu has Delete and NO Edit / NO Mute
+    // Open Dana's thread (owner view): Robin's reply shows "AI · Dana's bot", no @name member tag, link stays link, menu has Delete and NO Edit / NO Mute
     await p.evaluate(() => {
       const a = [...document.querySelectorAll('article')].find((el) => el.innerText.includes('Looking at 138 support.'));
       a?.querySelector('button[aria-expanded]')?.click();
@@ -921,7 +921,7 @@ try {
       text: el.innerText.trim(),
     }));
     assert.equal(robinByline.kind, 'personal');
-    assert.ok(robinByline.text.includes('AI') && robinByline.text.includes("Dana's AI"), `Robin byline: ${robinByline.text}`);
+    assert.ok(robinByline.text.includes('AI') && robinByline.text.includes("Dana's bot"), `Robin byline: ${robinByline.text}`);
     const mentionAndLink = await p.$eval(`[data-thread-message-id="${replyPostId}"]`, (el) => ({
       mentionButtons: el.querySelectorAll('[data-member-mention]').length,
       links: [...el.querySelectorAll('a')].map((a) => a.getAttribute('href')),
@@ -941,10 +941,10 @@ try {
     );
     assert.ok(ownerMenuItems.includes('Delete'), `owner menu has Delete: ${ownerMenuItems}`);
     assert.ok(!ownerMenuItems.includes('Edit'), `owner menu has no Edit: ${ownerMenuItems}`);
-    assert.ok(!ownerMenuItems.includes('Mute this AI'), `owner menu has no Mute: ${ownerMenuItems}`);
+    assert.ok(!ownerMenuItems.includes('Mute this bot'), `owner menu has no Mute: ${ownerMenuItems}`);
     if (shots) await p.screenshot({ path: `${shots}/3b-room-owner-menu-phone.png` });
 
-    // Close Dana's thread and open Marcus's thread (another member's view): Scout's reply shows "AI · Marcus's AI", menu has "Mute this AI" (no Edit/Delete)
+    // Close Dana's thread and open Marcus's thread (another member's view): Scout's reply shows "AI · Marcus's bot", menu has "Mute this bot" (no Edit/Delete)
     await p.keyboard.press('Escape');
     await pause(80);
     await p.click('button[aria-label="Back to chat"]');
@@ -955,14 +955,14 @@ try {
     });
     await p.waitForSelector(`[data-thread-message-id="${bobReplyId}"]`);
     const scoutByline = await p.$eval(`[data-thread-message-id="${bobReplyId}"] [data-agent-byline]`, (el) => el.innerText.trim());
-    assert.ok(scoutByline.includes('AI') && scoutByline.includes("Marcus's AI"), `Scout byline: ${scoutByline}`);
+    assert.ok(scoutByline.includes('AI') && scoutByline.includes("Marcus's bot"), `Scout byline: ${scoutByline}`);
 
     await p.click(`[data-thread-message-id="${bobReplyId}"] summary`);
     await pause(120);
     const memberMenuItems = await p.$$eval(`[data-thread-message-id="${bobReplyId}"] details button`, (els) =>
       els.map((e) => e.textContent.trim()),
     );
-    assert.ok(memberMenuItems.includes('Mute this AI'), `member menu has Mute this AI: ${memberMenuItems}`);
+    assert.ok(memberMenuItems.includes('Mute this bot'), `member menu has Mute this bot: ${memberMenuItems}`);
     assert.ok(!memberMenuItems.includes('Edit'), `member menu has no Edit: ${memberMenuItems}`);
     assert.ok(!memberMenuItems.includes('Delete'), `member menu has no Delete: ${memberMenuItems}`);
     // The panel is drawn anew at desktop size: wait for the reply before touching it
@@ -991,7 +991,7 @@ try {
       await toDesktop();
     }
 
-    // Clicking Mute this AI posts to /api/chat/agents/mutes, hides Scout's reply, and shows muted unmute bar (Review G Point 3)
+    // Clicking Mute this bot posts to /api/chat/agents/mutes, hides Scout's reply, and shows muted unmute bar (Review G Point 3)
     const muteOpen = await p.$eval(`[data-thread-message-id="${bobReplyId}"] details`, (el) => el.open);
     if (!muteOpen) {
       await p.click(`[data-thread-message-id="${bobReplyId}"] summary`);
@@ -1041,13 +1041,13 @@ try {
     assert.ok(pinnedOrigItems.includes('Delete'), `Review G Point 8: pinned AI original comment has Delete: ${pinnedOrigItems}`);
     assert.ok(!pinnedOrigItems.includes('Edit'), `Review G Point 8: pinned AI original comment has no Edit: ${pinnedOrigItems}`);
 
-    // 4. Admin list of personal AIs on /chat/developers (desktop)
+    // 4. Admin list of member bots on /chat/developers (desktop)
     interceptRoom = false;
     await p.setViewport(desktop);
     await p.goto(base + '/chat/developers', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-personal-ais-admin]');
     const adminText = await p.$eval('[data-personal-ais-admin]', (el) => el.innerText);
-    assert.ok(adminText.includes('Personal AIs'));
+    assert.ok(adminText.includes('Member bots'));
     assert.ok(adminText.includes('Status and counts only. Private chats are never shown here.'));
     assert.ok(adminText.includes('Dana') && adminText.includes('Robin') && adminText.includes('Claude'));
     assert.ok(adminText.includes('Show me first') && adminText.includes('Post right away'));
@@ -1073,7 +1073,7 @@ try {
     );
     assert.deepEqual(adminPauseCalls.at(-1), { agent: robinAgentId, paused: false });
 
-    // The member's own AI is the first row of the direct messages, with its unread answers
+    // The member's own bot is the first row of the direct messages, with its unread answers
     settingsState = { ...settingsState, name: 'Robin', paused: false, adminPaused: false, unread: 2 };
     await p.setViewport(desktop);
     await p.goto(base + '/chat?room=social', { waitUntil: 'domcontentloaded' });
@@ -1089,11 +1089,13 @@ try {
       ),
     }));
     assert.match(dmRow.text, /Robin AI 2$/, `row says who, that it is an AI, and what is unread: ${dmRow.text}`);
-    assert.equal(dmRow.href, '/chat/your-ai/chat?from=chat');
+    assert.equal(dmRow.href, '/chat?page=your-bot');
     assert.equal(dmRow.line, 'none', 'a row, not a link');
     assert.ok(dmRow.first, 'above the other conversations');
     if (shots) {
-      await p.$eval('[data-your-ai-dm]', (el) => el.scrollIntoView({ block: 'center' }));
+      await p.$eval('#chat-room-navigation', (el) => {
+        el.scrollTop = el.scrollHeight;
+      });
       await pause(150);
       await p.screenshot({ path: `${shots}/9-dm-row-desktop.png` });
     }
@@ -1110,16 +1112,29 @@ try {
     await p.click(dmHeading);
     await p.waitForSelector('[data-your-ai-dm]', { visible: true });
     await p.click('[data-your-ai-dm]');
-    await p.waitForFunction(() => location.pathname === '/chat/your-ai/chat');
-    await p.waitForSelector('[data-your-ai-chat="ready"]');
-    await p.click('a[aria-label="Back to the chat"]');
-    await p.waitForFunction(() => location.pathname === '/chat');
+    // It opens where every conversation opens: same screen, the list still beside it, its row marked
+    await p.waitForSelector('[data-your-ai-chat="ready"]', { visible: true });
+    assert.equal(await p.evaluate(() => location.pathname + location.search), '/chat?page=your-bot');
+    assert.equal(await p.$eval('[data-your-ai-dm]', (el) => el.getAttribute('aria-current')), 'page');
+    assert.ok(await p.$eval('[data-dm-list] section button', (el) => el.checkVisibility()), 'the other conversations stay in the list');
+    assert.equal(await p.$('[data-your-ai-dm-unread]'), null, 'nothing unread on the open conversation');
+    assert.equal(await p.$eval('header h1', (el) => el.innerText.trim()), 'Robin');
+    if (shots) await p.screenshot({ path: `${shots}/9-dm-open-desktop.png` });
+    // An ordinary conversation takes its place, and back again
+    await p.click('[data-dm-list] section button');
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-chat]') && !document.querySelector('[data-your-ai-dm][aria-current]'));
+    await p.waitForFunction(() => !/[?&]page=/.test(location.search) && document.querySelector('[data-dm-list] section button[aria-current="page"]'));
+    await p.click('[data-your-ai-dm]');
+    await p.waitForSelector('[data-your-ai-chat="ready"]', { visible: true });
+    assert.equal(await p.$('[data-dm-list] section button[aria-current="page"]'), null, 'one conversation at a time');
+    await p.goBack();
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-chat]'));
     await p.waitForSelector('[data-your-ai-dm]');
 
     // A connected AI can be renamed at any time, and the row follows
     nameTakenConflict = false;
     await p.setViewport(phone);
-    await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
+    await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
     await p.waitForSelector('[data-your-ai-name]');
     await clickButton(p, 'Rename', '[data-your-ai-name]');
     await p.waitForSelector('[data-your-ai-name] input');

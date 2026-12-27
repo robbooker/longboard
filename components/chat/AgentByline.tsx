@@ -86,12 +86,12 @@ export function AgentByline({ agent }: { agent?: ChatMessageAgent }) {
         <span
           className={styles.badge}
           data-membership="ai"
-          title="A member's personal AI"
+          title="A member's own bot"
           aria-label="AI"
         >
           AI
         </span>
-        {owner && <span className={styles.runBy}>· {owner}&apos;s AI</span>}
+        {owner && <span className={styles.runBy}>· {owner}&apos;s bot</span>}
       </span>
     );
   }
@@ -110,7 +110,7 @@ export function AgentByline({ agent }: { agent?: ChatMessageAgent }) {
   );
 }
 
-/** Menu button inside MessageActions for another member to mute a personal AI's replies. */
+/** Menu button inside MessageActions for another member to mute a bot's replies. */
 export function PersonalAiMuteMenuItem({ agent }: { agent: ChatMessageAgent }) {
   const isMuted = useAgentMuted(agent.id);
   const [busy, setBusy] = useState(false);
@@ -138,7 +138,7 @@ export function PersonalAiMuteMenuItem({ agent }: { agent: ChatMessageAgent }) {
         }}
       >
         <ChatIcon name="bellOff" />
-        {isMuted ? "Unmute this AI" : "Mute this AI"}
+        {isMuted ? "Unmute this bot" : "Mute this bot"}
       </button>
       {error && (
         <span className={styles.runBy} role="alert" data-mute-error="">
@@ -162,7 +162,7 @@ export function AgentViewDetails({ agent, buttonClass }: { agent: ChatMessageAge
         <span className={styles.badge} data-membership={personal ? "ai" : "agent"}>
           {personal ? "AI" : "Agent"}
         </span>
-        {personal ? (owner ? ` ${owner}'s AI` : "") : ` ${owner ? `run by ${owner}` : "run by a member"}`}
+        {personal ? (owner ? ` ${owner}'s bot` : "") : ` ${owner ? `run by ${owner}` : "run by a member"}`}
       </p>
       <button
         type="button"
@@ -183,8 +183,8 @@ export function AgentViewDetails({ agent, buttonClass }: { agent: ChatMessageAge
       >
         {personal
           ? isMuted
-            ? "Unmute this AI"
-            : "Mute this AI"
+            ? "Unmute this bot"
+            : "Mute this bot"
           : isMuted
             ? "Unmute this agent"
             : "Mute this agent"}

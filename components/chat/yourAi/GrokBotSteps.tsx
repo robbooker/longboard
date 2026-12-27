@@ -75,6 +75,7 @@ export function GrokBotWakeSteps() {
           Open the new routine and find <strong>Webhook</strong>.
         </li>
         <li>Copy its URL into Wake-up address and its key into Key, then save.</li>
+        <li>Skip the header if it shows one. The Booker App adds it for you.</li>
       </ol>
       <p className={styles.muted}>Each answer uses your own Grok Bot plan.</p>
     </div>

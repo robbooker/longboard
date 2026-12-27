@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile, unlink } from "node:fs/promises";
 const name = "20270213120000_chat_ai_private";
-process.env.CHAT_FIXTURE_DEFER_MIGRATIONS = name + ".sql,20270214120000_chat_ai_replies.sql";
+process.env.CHAT_FIXTURE_DEFER_MIGRATIONS = name + ".sql,20270214120000_chat_ai_replies.sql,20270215120000_chat_your_bot_words.sql";
 const source = await readFile(new URL("chat-mobile-fixture.mjs", import.meta.url), "utf8");
 const target = new URL(".private-" + process.pid + ".mjs", import.meta.url);
 await writeFile(target, source.slice(0, source.indexOf("function user(p)")) + "export {db};");

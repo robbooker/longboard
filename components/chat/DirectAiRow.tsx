@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
-import { UNREAD_STORAGE_PREFIX, unreadBadgeText, yourAiChatHref, type YourAiStatus } from "@/lib/bringAi/yourAiState";
+import { UNREAD_STORAGE_PREFIX, YOUR_AI_CHAT_HREF, unreadBadgeText, type YourAiStatus } from "@/lib/bringAi/yourAiState";
+import DirectAiFace from "./DirectAiFace";
 import inbox from "./DirectInbox.module.css";
 import { postYourAi } from "./yourAi/request";
 import styles from "./DirectAiRow.module.css";
@@ -25,6 +25,23 @@ const subscribe = (listener: () => void) => {
 
 const CHECK_MS = 60_000;
 
+function storeUnread(accountId: string, unread: number) {
+  try {
+    window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(unread));
+  } catch {
+    // Private windows can refuse storage; the row still works.
+  }
+}
+
+/** The open conversation knows first what is still unread. */
+export function setDirectAiUnread(accountId: string, unread: number) {
+  const count = Math.max(0, unread);
+  storeUnread(accountId, count);
+  if (account !== accountId || !row || row.unread === count) return;
+  row = { ...row, unread: count };
+  emit();
+}
+
 async function check(accountId: string) {
   if (account !== accountId) {
     account = accountId;
@@ -44,14 +61,10 @@ async function check(accountId: string) {
   if (res.kind === "error") return;
   const next =
     res.kind === "ok" && res.data.connected
-      ? { name: res.data.name?.trim() || "Your AI", unread: Math.max(0, Number(res.data.unread) || 0) }
+      ? { name: res.data.name?.trim() || "Your Bot", unread: Math.max(0, Number(res.data.unread) || 0) }
       : null;
   none = !next;
-  try {
-    if (next) window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(next.unread));
-  } catch {
-    // Private windows can refuse storage; the row still works.
-  }
+  if (next) storeUnread(accountId, next.unread);
   if (next?.name === row?.name && next?.unread === row?.unread) return;
   row = next;
   emit();
@@ -81,18 +94,36 @@ export function useDirectAi(accountId?: string | null): Row | null {
   return accountId && account === accountId ? current : null;
 }
 
-/** The member's own AI as the first row of their direct messages. Nothing until one is connected. */
-export default function DirectAiRow({ accountId }: { accountId?: string | null }) {
-  const pathname = usePathname();
+type RowProps = {
+  accountId?: string | null;
+  /** The conversation is on screen. */
+  active?: boolean;
+  /** Opens the conversation here. Without it, or in a new tab, the row is a link to it. */
+  onOpen?: () => void;
+};
+
+/** The member's own bot as the first row of their direct messages. Nothing until one is connected. */
+export default function DirectAiRow({ accountId, active = false, onOpen }: RowProps) {
   const current = useDirectAi(accountId);
   if (!current) return null;
-  const unread = unreadBadgeText(current.unread);
+  const unread = active ? null : unreadBadgeText(current.unread);
   return (
-    <a href={yourAiChatHref(pathname)} className={`${inbox.item} ${styles.row}`} data-your-ai-dm="">
+    <a
+      href={YOUR_AI_CHAT_HREF}
+      className={`${inbox.item} ${styles.row}`}
+      data-your-ai-dm=""
+      data-active={active}
+      aria-current={active ? "page" : undefined}
+      onClick={(event) => {
+        if (!onOpen || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onOpen();
+      }}
+    >
       <span className={inbox.itemName}>
         <span className={inbox.itemWho}>
           <span className={inbox.itemFace} aria-hidden="true">
-            <span className={styles.tile}>{Array.from(current.name)[0]?.toUpperCase()}</span>
+            <DirectAiFace px={22} />
           </span>
           <span className={inbox.itemText}>{current.name}</span>
           <span className={inbox.itemBot}>
@@ -105,7 +136,7 @@ export default function DirectAiRow({ accountId }: { accountId?: string | null }
           </span>
         )}
       </span>
-      <span className={inbox.preview}>Private chat with your AI</span>
+      <span className={inbox.preview}>Private chat with your bot</span>
     </a>
   );
 }

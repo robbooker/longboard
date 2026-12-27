@@ -2367,7 +2367,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
    (the Terminal and Paper themes fill with their own selection colour). A phone's list is its home
    screen, where nothing is open, so it keeps its plain rows. */
 :is(.page, .themeScope) .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
-:is(.page, .themeScope) .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+:is(.page, .themeScope) .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] :is(a, button)[aria-current="page"] {
   background: var(--chat-term-select, var(--chat-palm-soft)); color: var(--chat-text); font-weight: 600;
   border-color: transparent; box-shadow: inset 3px 0 var(--chat-palm);
 }
@@ -2477,17 +2477,17 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > a,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs [aria-haspopup="dialog"],
-:is(.page, .themeScope)[data-theme="clean"] .roomTabs [data-dm-list] button { border-radius: 8px; }
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 8px; }
 /* A hovered row lifts a shade lighter than the side bar (a darker one would dim coloured marks). */
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > a:hover,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab:hover,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs [aria-haspopup="dialog"]:hover { background: var(--chat-panel-raised); }
 :is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
-:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] :is(a, button)[aria-current="page"] {
   background: var(--chat-palm-fill); color: var(--chat-on-fill); border-color: transparent; box-shadow: none;
 }
 :is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] :is(.roomCaption, .roomCaption span, .roomMuted, svg),
-:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] :is(span, small, time, svg) { color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] :is(a, button)[aria-current="page"] :is(span, small, time, svg) { color: var(--chat-on-fill); }
 :is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] .activityBadge { background: var(--chat-on-fill); color: var(--chat-palm-fill); }
 :is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] .roomMark { background: var(--chat-on-fill) !important; }
 @media not all and (max-width: 40rem) and (pointer: coarse) {
@@ -2608,12 +2608,12 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > a,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs [aria-haspopup="dialog"],
-:is(.page, .themeScope)[data-theme="juniper"] .roomTabs [data-dm-list] button { border-radius: 999px; }
+:is(.page, .themeScope)[data-theme="juniper"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 999px; }
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > a:hover,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > .searchTab:hover,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs [aria-haspopup="dialog"]:hover { background: var(--chat-panel-raised); }
 :is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
-:is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+:is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] :is(a, button)[aria-current="page"] {
   background: var(--chat-panel-raised); color: var(--chat-text); border-color: transparent; box-shadow: inset 0 0 0 2px var(--chat-text); font-weight: 600;
 }
 @media not all and (max-width: 40rem) and (pointer: coarse) {
@@ -2735,9 +2735,9 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs > a,
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs [aria-haspopup="dialog"],
-:is(.page, .themeScope)[data-theme="linden"] .roomTabs [data-dm-list] button { border-radius: 6px; }
+:is(.page, .themeScope)[data-theme="linden"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 6px; }
 :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
-:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] :is(a, button)[aria-current="page"] {
   background: var(--chat-panel); color: var(--chat-palm); border-color: transparent; font-weight: 600;
   box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05);
 }

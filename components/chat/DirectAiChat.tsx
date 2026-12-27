@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import type { ChatLook } from "@/lib/chatTheme";
+// The member's private chat with their own bot, drawn as one more conversation: the direct messages'
+// own rows and message box, inside the chat screen or a direct messages card.
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { handleChatKeyDown } from "@/lib/chatKeyboard";
+import { chatMessagePlacement, chatTimestamp, chatTimestampTitle } from "@/lib/chatTimestamp";
 import {
-  UNREAD_STORAGE_PREFIX,
   chatPollDelayMs,
   chatWaitingMode,
   draftAfterSend,
@@ -29,30 +30,27 @@ import {
   type YourAiStatus,
   type YourAiWake,
 } from "@/lib/bringAi/yourAiState";
-import { useChatTheme } from "../room/useChatTheme";
-import publicStyles from "../PublicChat.module.css";
-import { BUSY_MSG, SEND_TIMEOUT_MS, postYourAi } from "./request";
-import YourAiDraftCard from "./YourAiDraftCard";
-import styles from "./YourAiChat.module.css";
+import { AvatarBadge } from "./ChatAvatar";
+import composer from "./ChatComposer.module.css";
+import { useChatSelfName, useChatTimeZone } from "./ChatUpdates";
+import ComposerSend from "./ComposerSend";
+import DirectAiFace from "./DirectAiFace";
+import { setDirectAiUnread, useDirectAi } from "./DirectAiRow";
+import dm from "./DirectInbox.module.css";
+import { BUSY_MSG, SEND_TIMEOUT_MS, postYourAi } from "./yourAi/request";
+import YourAiDraftCard from "./yourAi/YourAiDraftCard";
+import styles from "./DirectAiChat.module.css";
 
 const RETRY_COOLDOWN_MS = 5_000;
-const CHAT_FORBIDDEN = "Your AI is unavailable right now.";
+const CHAT_FORBIDDEN = "Your bot is unavailable right now.";
 
 type Props = {
-  initialTheme: ChatLook | null;
   accountId: string;
-  /** Where the back arrow goes: the chat view this was opened from, or the Your AI page. */
-  backHref?: string;
-  fontVariableClass: string;
+  /** The signed-in member, for the name and picture on their own messages. */
+  member: { id: string; display_name: string };
+  /** False while something covers it (a phone's list, another card): nothing is asked for or marked read. */
+  visible?: boolean;
 };
-
-function storeUnread(accountId: string, unread: number) {
-  try {
-    window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(Math.max(0, unread)));
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function readStoredDraft(accountId: string): StoredDraft | null {
   try {
@@ -72,14 +70,10 @@ function writeStoredDraft(accountId: string, value: string) {
   }
 }
 
-function formatClock(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-export default function YourAiChatClient({ initialTheme, accountId, backHref = "/chat/your-ai", fontVariableClass }: Props) {
-  const { theme, palette } = useChatTheme(initialTheme, accountId);
+export default function DirectAiChat({ accountId, member, visible = true }: Props) {
+  const timeZone = useChatTimeZone();
+  const selfName = useChatSelfName(member.id) ?? member.display_name;
+  const waitingAnswers = useDirectAi(accountId)?.unread ?? 0;
   const [loaded, setLoaded] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [fatal, setFatal] = useState<{ kind: "signed_out" | "forbidden" | "unavailable" | "error"; message: string } | null>(null);
@@ -106,6 +100,8 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
 
   const mountedRef = useRef(true);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const draftBusyRef = useRef(new Set<string>());
   const pollInFlightRef = useRef(false);
   const pollControllerRef = useRef<AbortController | null>(null);
@@ -123,20 +119,19 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
   const lastReadSeqRef = useRef(0);
   const lastAnnouncedSeqRef = useRef<number | null>(null);
   const lastAnnouncedModeRef = useRef<ChatWaitingMode>("none");
-  const botNameRef = useRef("Your AI");
+  const botNameRef = useRef("Your Bot");
   const openRef = useRef(true);
   const knockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const retryCoolTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLFormElement>(null);
-  const listEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const confirmCancelRef = useRef<HTMLButtonElement>(null);
   const prevClearRef = useRef(false);
   const confirmHeadingId = useId();
 
-  botNameRef.current = status?.name?.trim() || "Your AI";
+  botNameRef.current = status?.name?.trim() || "Your Bot";
   draftRef.current = draft;
 
   // An unsent message survives signing in again: kept per account in this tab only.
@@ -150,9 +145,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
       }
       restoredDraftRef.current = saved;
       setDraft(saved.text);
-      requestAnimationFrame(() => resizeTextarea(textareaRef.current));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId]);
 
   useEffect(() => {
@@ -164,11 +157,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
     requestAnimationFrame(() => {
       if (!mountedRef.current) return;
       const box = scrollContainerRef.current;
-      if (box) {
-        box.scrollTop = box.scrollHeight;
-      } else {
-        listEndRef.current?.scrollIntoView({ block: "end" });
-      }
+      if (box) box.scrollTop = box.scrollHeight;
     });
   }, []);
 
@@ -188,17 +177,22 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
 
   const markReadIfNeeded = useCallback(
     (list: YourAiChatMessage[], unread: number) => {
+      // Answers that came while the conversation was covered stay unread until it is seen.
+      if (!visibleRef.current) return;
       const maxSeq = list.reduce((max, m) => (m.seq > max ? m.seq : max), 0);
       if (maxSeq <= 0) {
-        storeUnread(accountId, 0);
+        setDirectAiUnread(accountId, 0);
         return;
       }
       if (unread > 0 || maxSeq > lastReadSeqRef.current) {
         lastReadSeqRef.current = maxSeq;
-        storeUnread(accountId, 0);
+        setDirectAiUnread(accountId, 0);
         void postYourAi<{ unread: number }>("/api/ai/chat", { read: maxSeq }, undefined, CHAT_FORBIDDEN).then((r) => {
-          if (mountedRef.current && r.kind === "ok") storeUnread(accountId, r.data.unread);
+          if (mountedRef.current && r.kind === "ok") setDirectAiUnread(accountId, r.data.unread);
         });
+      } else {
+        // The list's check can answer after the messages were read here.
+        setDirectAiUnread(accountId, 0);
       }
     },
     [accountId],
@@ -385,7 +379,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
 
   const runPollOnce = useCallback(
     async (refreshOpenDrafts = false, retriedStale = false) => {
-      if (!mountedRef.current || pollInFlightRef.current || document.visibilityState !== "visible") return;
+      if (!mountedRef.current || pollInFlightRef.current || !visibleRef.current || document.visibilityState !== "visible") return;
       pollInFlightRef.current = true;
       const action = actionRef.current;
       const reqController = new AbortController();
@@ -448,8 +442,21 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
     // Always a new timer: one set after a timeout waits 30 s, too long once a new message is sent.
     clearTimeout(pollTimerRef.current);
     pollTimerRef.current = undefined;
-    if (shouldPoll) scheduleNextPoll(runPollOnce);
-  }, [loaded, fatal, shouldPoll, timedOut, runPollOnce, scheduleNextPoll]);
+    if (shouldPoll && visible) scheduleNextPoll(runPollOnce);
+  }, [loaded, fatal, shouldPoll, visible, timedOut, runPollOnce, scheduleNextPoll]);
+
+  // The list's own check found an answer while this conversation is on screen: show it.
+  useEffect(() => {
+    if (loaded && !fatal && visible && waitingAnswers > 0) void runPollOnce();
+  }, [loaded, fatal, visible, waitingAnswers, runPollOnce]);
+
+  // Back on screen (a phone's list, or another card, was over it): catch up at once.
+  const wasVisibleRef = useRef(visible);
+  useEffect(() => {
+    const returned = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (returned && loaded && !fatal) void runPollOnce(true, false);
+  }, [visible, loaded, fatal, runPollOnce]);
 
   // Visibility refresh + unmount cleanup only (never aborts pages on shouldPoll/timedOut state flips).
   useEffect(() => {
@@ -522,16 +529,6 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
-  // Auto-grow textarea and keep bottom in view when it grows
-  const resizeTextarea = (el: HTMLTextAreaElement | null) => {
-    if (!el) return;
-    const before = el.style.height;
-    el.style.height = "auto";
-    const next = Math.min(140, Math.max(44, el.scrollHeight)) + "px";
-    el.style.height = next;
-    if (before !== next) scrollToBottom();
-  };
-
   async function handleLoadRemaining() {
     if (loadingMore) return;
     setLoadingMore(true);
@@ -603,10 +600,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
       pendingSendRef.current = null;
       setDraft((cur) => {
         const next = draftAfterSend(cur, trimmed);
-        if (!next) {
-          writeStoredDraft(accountId, "");
-          if (textareaRef.current) textareaRef.current.style.height = "44px";
-        }
+        if (!next) writeStoredDraft(accountId, "");
         return next;
       });
       if (res.data.message) {
@@ -645,7 +639,6 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
       // A tapped suggestion never overwrites text the member already typed.
       if (fromSuggestion && draftRef.current.trim() === "") {
         setDraft(trimmed);
-        requestAnimationFrame(() => resizeTextarea(textareaRef.current));
       }
       setSendError(res.message || "Could not send that message. Try again.");
     }
@@ -761,12 +754,11 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
       setHistoryIncomplete(false);
       setDraft("");
       writeStoredDraft(accountId, "");
-      if (textareaRef.current) textareaRef.current.style.height = "44px";
       setWaiting(false);
       setTimedOut(false);
       setLastDelivery(null);
       setWake(res.data.wake);
-      storeUnread(accountId, res.data.unread);
+      setDirectAiUnread(accountId, res.data.unread);
     } else if (res.kind === "unauthorized") {
       setConfirmClear(false);
       setFatal({ kind: "signed_out", message: res.message });
@@ -778,10 +770,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
     }
   }
 
-  const botName = status?.name?.trim() || "Your AI";
-  const botInitial = botName.charAt(0).toUpperCase() || "A";
-  const ownerName = status?.owner?.trim() || "You";
-  const ownerInitial = ownerName.charAt(0).toUpperCase() || "Y";
+  const botName = status?.name?.trim() || "Your Bot";
   const waitMode = chatWaitingMode({
     open,
     waiting,
@@ -810,91 +799,60 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
   const closedNote =
     closedOverride ||
     (status?.lapsed
-      ? "Your access is not active right now, so your AI can't read anything."
+      ? "Your access is not active right now, so your bot can't read anything."
       : status?.adminPaused
-        ? "An admin paused your AI. History stays readable here."
+        ? "An admin paused your bot. History stays readable here."
         : status?.paused
-          ? `${botName} is paused. Resume it in Your AI settings to send new messages.`
-          : "Connect your AI in Your AI settings to send new messages.");
+          ? `${botName} is paused. Resume it in Your Bot settings to send new messages.`
+          : "Connect your bot in Your Bot settings to send new messages.");
+
+  // Where the other conversations have their + button.
+  const menu = (
+    <div className={styles.menuWrap}>
+      <button
+        ref={menuTriggerRef}
+        type="button"
+        className={`${composer.add} ${styles.menuBtn}`}
+        aria-label="Chat menu"
+        aria-expanded={menuOpen}
+        aria-haspopup="menu"
+        onClick={() => setMenuOpen((v) => !v)}
+      >
+        &hellip;
+      </button>
+      {menuOpen && (
+        <div className={styles.menuPanel} role="menu">
+          <a href="/chat/your-bot" className={styles.menuItem} role="menuitem">
+            Your Bot settings
+          </a>
+          <button
+            type="button"
+            className={`${styles.menuItem} ${styles.menuItemDanger}`}
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              setConfirmClear(true);
+            }}
+          >
+            Clear conversation
+          </button>
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    <main
-      className={`${publicStyles.page} ${styles.page} ${fontVariableClass}`}
-      data-theme={theme}
-      data-palette={palette}
+    <section
+      className={`${dm.embedded} ${styles.chat}`}
+      aria-label={`Private conversation with ${botName}`}
       data-your-ai-chat={loaded ? (fatal ? fatal.kind : "ready") : "loading"}
     >
       <div className={styles.srOnly} aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
 
-      <div className={styles.shell}>
-        <header className={styles.header}>
-          <div className={styles.headerLeft}>
-            <a
-              href={backHref}
-              className={`${styles.iconBtn} ${styles.iconBtnGhost}`}
-              aria-label={backHref === "/chat/your-ai" ? "Back to Your AI" : "Back to the chat"}
-            >
-              &larr;
-            </a>
-            <div className={`${styles.avatar} ${styles.avatarBot}`} aria-hidden="true">
-              {botInitial}
-            </div>
-            <div className={styles.titleGroup}>
-              <div className={styles.titleRow}>
-                <h1 className={styles.heading}>{botName}</h1>
-                <span className={styles.aiMark}>AI</span>
-              </div>
-              <p className={styles.sub} data-chat-sub>
-                {waitMode === "reading" ? (
-                  <>
-                    <span className={styles.dot} aria-hidden="true" />
-                    <span>Reading</span>
-                  </>
-                ) : (
-                  <span>Private to you</span>
-                )}
-              </p>
-            </div>
-          </div>
-
-          {loaded && !fatal && (
-            <div className={styles.menuWrap}>
-              <button
-                ref={menuTriggerRef}
-                type="button"
-                className={styles.iconBtn}
-                aria-label="Chat menu"
-                aria-expanded={menuOpen}
-                aria-haspopup="menu"
-                onClick={() => setMenuOpen((v) => !v)}
-              >
-                &hellip;
-              </button>
-              {menuOpen && (
-                <div className={styles.menuPanel} role="menu">
-                  <a href="/chat/your-ai" className={styles.menuItem} role="menuitem">
-                    Your AI settings
-                  </a>
-                  <button
-                    type="button"
-                    className={`${styles.menuItem} ${styles.menuItemDanger}`}
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setConfirmClear(true);
-                    }}
-                  >
-                    Clear conversation
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </header>
-
-        <div ref={scrollContainerRef} className={styles.messages}>
+      <div className={dm.conversation}>
+        <div ref={scrollContainerRef} className={dm.messages}>
           {!loaded && (
             <div className={styles.card}>
               <p className={styles.muted}>Loading conversation...</p>
@@ -908,7 +866,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
                   ? "Sign in to chat"
                   : fatal.kind === "unavailable"
                     ? "Not found"
-                    : "Your AI chat"}
+                    : "Your Bot chat"}
               </h2>
               <p className={styles.text} role="alert">
                 {fatal.message}
@@ -938,13 +896,13 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
                   >
                     Try again
                   </button>
-                  <a href="/chat/your-ai" className={styles.btn}>
-                    Back to Your AI
+                  <a href="/chat/your-bot" className={styles.btn}>
+                    Back to Your Bot
                   </a>
                 </div>
               ) : (
-                <a href="/chat/your-ai" className={styles.btn}>
-                  Back to Your AI
+                <a href="/chat/your-bot" className={styles.btn}>
+                  Back to Your Bot
                 </a>
               )}
             </div>
@@ -982,10 +940,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
                         if (draftRef.current.trim() === "") {
                           setDraft("What did the rooms say about ");
                         }
-                        requestAnimationFrame(() => {
-                          textareaRef.current?.focus();
-                          resizeTextarea(textareaRef.current);
-                        });
+                        requestAnimationFrame(() => textareaRef.current?.focus());
                       }}
                     >
                       <span>What did the rooms say about ...</span>
@@ -1013,25 +968,41 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
           {/* Message history */}
           {loaded &&
             !fatal &&
-            messages.map((msg) => {
+            messages.map((msg, index) => {
               const isAi = msg.author === "ai";
               const parts = isAi ? parseAiMessageText(msg.text) : [{ kind: "text" as const, text: msg.text }];
+              const before = messages[index - 1];
+              // The same day lines and grouping as every other conversation.
+              const { day, continued } = chatMessagePlacement(
+                before && { created_at: before.createdAt, member_id: before.author },
+                { created_at: msg.createdAt, member_id: msg.author },
+                { timeZone },
+              );
               return (
-                <article key={msg.id} className={styles.msg} data-chat-msg={msg.author}>
-                  <div
-                    className={`${styles.avatar} ${isAi ? styles.avatarBot : styles.avatarOwner}`}
-                    aria-hidden="true"
-                  >
-                    {isAi ? botInitial : ownerInitial}
+                <Fragment key={msg.id}>
+                {day && (
+                  <div className={dm.dayDivider} role="separator" aria-label={day}>
+                    {day}
                   </div>
-                  <div className={styles.msgHead}>
-                    <span className={styles.msgName}>{isAi ? botName : ownerName}</span>
-                    {isAi && <span className={styles.aiMark}>AI</span>}
-                    <time className={styles.msgTime} dateTime={msg.createdAt}>
-                      {formatClock(msg.createdAt)}
+                )}
+                <article
+                  className={dm.message}
+                  data-chat-msg={msg.author}
+                  data-own={isAi ? undefined : "true"}
+                  data-continued={continued || undefined}
+                >
+                  <div className={dm.messageIdentity}>
+                    <span className={`${dm.senderName} ${styles.who}`}>
+                      {isAi ? <DirectAiFace px={24} /> : <AvatarBadge memberId={member.id} px={24} />}
+                      <span>{isAi ? botName : selfName}</span>
+                      {isAi && <span className={styles.aiMark}>AI</span>}
+                    </span>
+                    <time dateTime={msg.createdAt} title={chatTimestampTitle(msg.createdAt, timeZone)}>
+                      {chatTimestamp(msg.createdAt, undefined, timeZone ? { timeZone } : undefined)}
                     </time>
                   </div>
-                  <p className={styles.msgBody}>
+                  <div className={dm.messageBody}>
+                  <p>
                     {parts.map((part, idx) =>
                       part.kind === "link" ? (
                         <a key={idx} href={part.href} className={styles.msgLink}>
@@ -1052,7 +1023,9 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
                       onAction={(id, action) => void handleDraftAction(id, action)}
                     />
                   )}
+                  </div>
                 </article>
+                </Fragment>
               );
             })}
 
@@ -1095,7 +1068,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
               <p className={styles.text}>
                 {botName} will see this the next time it checks the Booker App.
               </p>
-              <a href="/chat/your-ai?wake=1" className={styles.quietLink}>
+              <a href="/chat/your-bot?wake=1" className={styles.quietLink}>
                 Let the app wake {botName}
               </a>
             </div>
@@ -1133,7 +1106,7 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
                 <strong>{botName} did not answer after ten minutes.</strong>
               </p>
               <p className={styles.muted}>
-                Your AI app may be busy or paused. You can try again here or check Your AI settings.
+                Your bot app may be busy or paused. You can try again here or check Your Bot settings.
               </p>
               <div className={styles.btnRow}>
                 <button
@@ -1144,8 +1117,8 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
                 >
                   {retrying ? "Trying..." : "Try again"}
                 </button>
-                <a href="/chat/your-ai" className={styles.btn}>
-                  Check Your AI
+                <a href="/chat/your-bot" className={styles.btn}>
+                  Check Your Bot
                 </a>
               </div>
             </div>
@@ -1191,55 +1164,54 @@ export default function YourAiChatClient({ initialTheme, accountId, backHref = "
             </div>
           )}
 
-          <div ref={listEndRef} />
         </div>
 
         {/* Composer or read-only bar */}
         {loaded && !fatal && (
           open ? (
-            <form ref={footerRef} className={styles.footer} onSubmit={handleSubmit}>
+            <form ref={footerRef} className={dm.composer} onSubmit={handleSubmit}>
               {sendError && (
                 <p className={styles.errorLine} role="alert">
                   {sendError}
                 </p>
               )}
-              <div className={styles.composerRow}>
-                <textarea
-                  ref={textareaRef}
-                  className={styles.textarea}
-                  rows={1}
-                  value={draft}
-                  placeholder={`Message ${botName}...`}
-                  aria-label={`Message ${botName}`}
-                  maxLength={4000}
-                  readOnly={sending}
-                  onChange={(e) => {
-                    if (sending) return;
-                    setDraft(e.target.value);
-                    if (sendError) setSendError("");
-                    resizeTextarea(e.target);
-                  }}
-                  onKeyDown={(e) => {
-                    if (sending) return;
-                    handleChatKeyDown(e);
-                  }}
-                />
-                <button
-                  type="submit"
-                  className={styles.sendBtn}
-                  disabled={sending || !draft.trim()}
-                >
-                  {sending ? "Sending..." : "Send"}
-                </button>
+              <div className={composer.bar}>
+                {menu}
+                <div className={composer.field}>
+                  <textarea
+                    ref={textareaRef}
+                    className={composer.input}
+                    rows={1}
+                    value={draft}
+                    placeholder="Write a private message…"
+                    aria-label={`Message ${botName}`}
+                    maxLength={4000}
+                    readOnly={sending}
+                    onChange={(e) => {
+                      if (sending) return;
+                      setDraft(e.target.value);
+                      if (sendError) setSendError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (sending) return;
+                      handleChatKeyDown(e);
+                    }}
+                  />
+                  <ComposerSend label="Send" name="Send message" hidden={!draft.trim()} disabled={sending || !draft.trim()} />
+                </div>
               </div>
+              <small className={dm.composerNote}>
+                <span className={dm.enterHint}>Enter to send · Shift+Enter for a new line</span>
+              </small>
             </form>
           ) : (
             <div className={styles.closedBar} data-chat-closed>
-              {closedNote}
+              {menu}
+              <span>{closedNote}</span>
             </div>
           )
         )}
       </div>
-    </main>
+    </section>
   );
 }

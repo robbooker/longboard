@@ -106,6 +106,8 @@ import { flushSync } from "react-dom";
 import type { ReplyDraft } from "./ChatReplyPanel";
 import dynamic from "next/dynamic";
 import DirectInbox from "./DirectInbox";
+import { useDirectAi } from "./DirectAiRow";
+import { YOUR_AI_PAGE } from "@/lib/bringAi/yourAiState";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { ChatHeaderGuard, RoomNavGuard } from "./room/ShellGuards";
 import { DESK_FALLBACK } from "@/lib/chatPanelErrors";
@@ -164,6 +166,7 @@ import { saveToastPreference } from "@/lib/chatToastsSwitches";
 type ThreadJump = { parentId: string; messageId: string; request: number };
 /** #441: the pages built into the chat, whose ?page= name is their own id (made pages use their slug). */
 const CHAT_PAGE_NAMES: readonly string[] = [
+  YOUR_AI_PAGE,
   FAQ_CHAT_PAGE,
   GAINERS_TABLE_PAGE,
   NEWS_FEED_PAGE,
@@ -209,6 +212,8 @@ const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { s
 const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: false });
 // Booker Stock Club apps: Free Willy, The $5,000 Project, Big Trades.
 const ClubAppPage = dynamic(() => import("./clubApps/ClubAppPage"), { ssr: false });
+// The private chat with the member's own bot, downloaded the first time it is opened.
+const DirectAiChat = dynamic(() => import("./DirectAiChat"), { ssr: false });
 const ChatSuggestImprovement = dynamic(() => import("./ChatSuggestImprovement"), { ssr: false });
 // #501/#502: stage mode (a room's live video), downloaded only when someone opens it.
 const StageMode = dynamic(() => import("./stage/StageMode"), { ssr: false });
@@ -3039,14 +3044,20 @@ function PublicChatContent({
     void deliverRoomMessage(message, []);
   };
 
-  const pageTitle = pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
+  const yourAiShown = pageShown && chatPage?.id === YOUR_AI_PAGE;
+  // Opened from the conversation list, it takes the place of an open search.
+  useEffect(() => {
+    if (yourAiShown) setSearchOpen(false);
+  }, [yourAiShown]);
+  const yourAiName = useDirectAi(yourAiShown ? accountId : null)?.name ?? "Your Bot";
+  const pageTitle = yourAiShown ? yourAiName : pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
   // of its own, so several chats can be popped out at once.
   const popoutPage = !pageShown || !chatPage
     ? null
     : shownPage
       ? shownPage.slug
-      : chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === TASKS_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE || isClubAppId(chatPage.id)
+      : chatPage.id === YOUR_AI_PAGE || chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === TASKS_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE || isClubAppId(chatPage.id)
         ? chatPage.id
         : null;
   const popoutTarget = useMemo<ChatPopoutTarget>(
@@ -3465,6 +3476,8 @@ function PublicChatContent({
                 <PanelErrorBoundary key="superstar" name="Superstar Shorts page"><SuperstarShorts /></PanelErrorBoundary>
               ) : chatPage!.id === CROSSWORD_PAGE ? (
                 <PanelErrorBoundary key="crossword" name="Crossword page"><CrosswordApp /></PanelErrorBoundary>
+              ) : chatPage!.id === YOUR_AI_PAGE ? (
+                accountId && member && <PanelErrorBoundary key="your-ai" name="Your Bot chat"><DirectAiChat key={accountId} accountId={accountId} member={member} visible={!(phone && mobileNavOpen)} /></PanelErrorBoundary>
               ) : isClubAppId(chatPage!.id) ? (
                 <PanelErrorBoundary key={chatPage!.id} name="Club app page" detail={chatPage!.id}><ClubAppPage key={chatPage!.id} app={chatPage!.id} /></PanelErrorBoundary>
               ) : (
@@ -4087,6 +4100,8 @@ export default function PublicChat(props: PublicChatProps) {
   roomSelectionNow.current = roomSelection;
   const chatPageNow = useRef(chatPage);
   chatPageNow.current = chatPage;
+  const roomNow = useRef(room);
+  roomNow.current = room;
   const chatPagesNow = useRef(chatPages);
   chatPagesNow.current = chatPages;
   const canManagePagesNow = useRef(canManagePages);
@@ -4097,7 +4112,8 @@ export default function PublicChat(props: PublicChatProps) {
   // An app's page opens only for a member the server gave the app to (the Reader also for any
   // member with pages, as its link does). Every way in comes through showChatPage: a link, the
   // sidebar, a pin and Back/Forward, so a ?page=<app> put into the history opens nothing either.
-  const appPageAllowed = (id: string) => !isChatAppId(id) || (!props.pane && !!member && !!props.apps?.includes(id)) || (id === READER_PAGE && showFaq);
+  const yourAiAllowed = !props.pane && !!member && !!props.showYourAi;
+  const appPageAllowed = (id: string) => id === YOUR_AI_PAGE ? yourAiAllowed : !isChatAppId(id) || (!props.pane && !!member && !!props.apps?.includes(id)) || (id === READER_PAGE && showFaq);
   const appPageAllowedNow = useRef(appPageAllowed);
   appPageAllowedNow.current = appPageAllowed;
   const showChatPage = useCallback((id: string) => {
@@ -4131,6 +4147,7 @@ export default function PublicChat(props: PublicChatProps) {
     },
     [props.pane, props.popout, showChatPage],
   );
+  const openYourAi = useCallback(() => openChatPage(YOUR_AI_PAGE), [openChatPage]);
   // A /chat?page=<name> link (a page row opened in a new tab) opens that page once it is known.
   const pageLink = useRef(
     !props.pane && typeof window !== "undefined"
@@ -4178,6 +4195,12 @@ export default function PublicChat(props: PublicChatProps) {
       showChatPage(SUPERSTAR_PAGE);
       return;
     }
+    // The private chat with the member's own bot: only for an account that may use Your Bot.
+    if (wanted === YOUR_AI_PAGE && yourAiAllowed) {
+      pageLink.current = null;
+      showChatPage(YOUR_AI_PAGE);
+      return;
+    }
     // Weekly Crossword: opens for members the server gave the app to.
     if (wanted === CROSSWORD_PAGE && !props.pane && !!member && !!props.apps?.includes("crossword")) {
       pageLink.current = null;
@@ -4200,7 +4223,7 @@ export default function PublicChat(props: PublicChatProps) {
     pageLink.current = null;
     const found = wanted === NEW_CHAT_PAGE ? NEW_CHAT_PAGE : wanted === WAITING_CHAT_PAGES && canManagePages ? WAITING_CHAT_PAGES : chatPages.find((page) => page.slug === wanted)?.id;
     if (found) showChatPage(found);
-  }, [chatPages, canManagePages, showChatPage, showFaq, showGainersPages, currentRooms, props.pane, props.apps, member]);
+  }, [chatPages, canManagePages, showChatPage, showFaq, showGainersPages, currentRooms, props.pane, props.apps, member, yourAiAllowed]);
   // #441: when something else closes the page (a DM, a search result), the address drops ?page= and
   // names the room again, so a refresh doesn't bring back a page that is no longer on screen.
   useEffect(() => {
@@ -4414,7 +4437,16 @@ export default function PublicChat(props: PublicChatProps) {
   );
   const onDmViewChange = useCallback((name: string | null) => {
     setDmView(name);
-    if (name) setMobileNavOpen(false);
+    if (!name) return;
+    setMobileNavOpen(false);
+    // A conversation opened over the chat with the member's own bot takes its place in the address too.
+    if (chatPageNow.current?.id !== YOUR_AI_PAGE || chatPageNow.current.at !== roomSelectionNow.current) return;
+    setChatPage(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("page") !== YOUR_AI_PAGE) return;
+    url.searchParams.delete("page");
+    url.searchParams.set("room", roomNow.current);
+    window.history.replaceState(window.history.state, "", url);
   }, []);
   const onTargetClosed = useCallback(() => setDmTarget(null), []);
   const onDmInboxError = useCallback(() => {
@@ -4784,6 +4816,8 @@ export default function PublicChat(props: PublicChatProps) {
                 sidebarHost={dmSidebarHost}
                 foldable={!props.pane}
                 yourAiAccount={!props.pane && props.showYourAi ? props.accountId : null}
+                yourAiOpen={chatPage?.id === YOUR_AI_PAGE && chatPage.at === roomSelection && dmView === null && !(phone && mobileNavOpen)}
+                onOpenYourAi={props.pane ? undefined : openYourAi}
                 conversationHost={dmConversationHost}
                 conversationVisible={!mobileNavOpen && props.pane?.visible !== false}
                 settingsHost={props.pane ? undefined : dmSettingsHost}

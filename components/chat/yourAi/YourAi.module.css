@@ -1,4 +1,4 @@
-/* /chat/your-ai — uses only the Booker App's --chat-* theme variables so all chat themes and text sizes work. */
+/* /chat/your-bot — uses only the Booker App's --chat-* theme variables so all chat themes and text sizes work. */
 .page {
   min-height: 100dvh;
   padding: 0;
@@ -228,20 +228,6 @@
   min-width: 0;
 }
 
-.avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--chat-palm-soft);
-  border: 1px solid var(--chat-palm);
-  color: var(--chat-palm);
-  font-size: calc(14px * var(--chat-text-scale, 1));
-  font-weight: 700;
-  flex-shrink: 0;
-}
 
 .identityText {
   display: flex;
