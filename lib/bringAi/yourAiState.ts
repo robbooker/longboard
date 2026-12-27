@@ -77,6 +77,15 @@ export function displayRooms(slugs: string[]): Array<{ slug: string; label: stri
   return out;
 }
 
+/** The key alone, when someone pastes the whole header Grok Bot shows ("Authorization: Bearer <key>"). */
+export function cleanWakeKey(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^authorization\s*:\s*/i, "")
+    .replace(/^bearer(?:\s+|$)/i, "")
+    .trim();
+}
+
 /** Strips control and bidi/direction characters, collapses whitespace, and cuts at 60 Unicode code points. */
 export function cleanAppName(raw: string | null | undefined): string {
   if (typeof raw !== "string") return "";

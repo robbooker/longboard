@@ -127,6 +127,7 @@ try {
       if (url.pathname === '/api/ai/settings' && req.method() === 'POST') {
         const body = JSON.parse(req.postData() || '{}');
         if (body.wake) {
+          assert.equal(body.wake.key, 'super-secret-key-48f9', 'a pasted header is cut down to the key');
           settingsState = {
             ...settingsState,
             wake: { host: new URL(body.wake.address).hostname, setAt: new Date().toISOString(), ok: null },
@@ -282,13 +283,13 @@ try {
     await p.waitForSelector('[data-your-ai-wake]');
     assert.match(
       await p.$eval('[data-grok-bot-wake]', (el) => el.innerText),
-      /webhook trigger[\s\S]*my_messages[\s\S]*send_to_owner[\s\S]*Copy message[\s\S]*Webhook[\s\S]*Wake-up address/,
+      /webhook trigger[\s\S]*my_messages[\s\S]*send_to_owner[\s\S]*Copy message[\s\S]*Webhook[\s\S]*Wake-up address[\s\S]*Skip the header/,
       'how to get the address and key out of Grok Bot',
     );
     assert.equal(await p.$eval('input[name="wake-key"]', (el) => el.type), 'password');
     assert.equal(await p.$eval('input[name="wake-key"]', (el) => el.autocomplete), 'new-password');
     await p.type('input[name="wake-address"]', 'https://grokbot.example/wake/91c4');
-    await p.type('input[name="wake-key"]', 'super-secret-key-48f9');
+    await p.type('input[name="wake-key"]', 'Authorization: Bearer super-secret-key-48f9');
     if (shots) await p.screenshot({ path: `${shots}/4a-wake-phone.png` });
     await clickButton(p, 'Save');
     await p.waitForFunction(() => document.body.innerText.includes('Saved. Send a test'));

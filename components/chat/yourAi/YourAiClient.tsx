@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ChatLook } from "@/lib/chatTheme";
 import {
+  cleanWakeKey,
   UNREAD_STORAGE_PREFIX,
   WAITING_STORAGE_KEY,
   createRoomSwitchQueue,
@@ -538,7 +539,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     event.preventDefault();
     if (wakeBusy) return;
     const addr = wakeAddress.trim();
-    const key = wakeKey.trim();
+    const key = cleanWakeKey(wakeKey);
     if (!addr || !key) {
       setWakeError("Paste both the wake-up address and the key.");
       return;

@@ -922,3 +922,13 @@ describe("The member's AI in the direct messages list", () => {
       expect(stateMod.yourAiBackHref(from)).toBe("/chat/your-ai");
   });
 });
+
+describe("the wake-up key", () => {
+  it("keeps only the key when the whole header is pasted", () => {
+    for (const pasted of ["k-48f9", " k-48f9\n", "Bearer k-48f9", "bearer  k-48f9", "Authorization: Bearer k-48f9", "authorization:Bearer k-48f9"]) {
+      expect(stateMod.cleanWakeKey(pasted)).toBe("k-48f9");
+    }
+    expect(stateMod.cleanWakeKey("bearer48f9")).toBe("bearer48f9");
+    expect(stateMod.cleanWakeKey("Authorization: Bearer ")).toBe("");
+  });
+});
