@@ -6,6 +6,7 @@ import { requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { helperAllowedFor, helperAudience } from "@/lib/chatHelperAudience";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
+import { canOpenYourAiPage } from "@/lib/bringAi/access";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import QuadChat from "@/components/chat/QuadChat";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
@@ -59,6 +60,7 @@ export default async function QuadPage() {
         canAttach={canUploadChatAttachments(auth.access)}
         canUseAi={canUseChatAi(auth.access)}
         canCreatePolls={canCreateChatPolls(auth.access)}
+        showYourAi={canOpenYourAiPage(auth)}
         serverSession={auth.serverSession}
         isAdmin={admin}
         // Booker Bot: the same people who have it in the single chat (app/chat/page.tsx).

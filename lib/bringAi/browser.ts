@@ -2,14 +2,50 @@ import { z } from "zod";
 import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
 import { back, client, validRequest } from "./oauth";
 import { browser, form, json, missing, params, resource, route, sameOrigin, settings } from "./server";
+import { displayRooms } from "./yourAiState";
 
 const escape = (s: string) =>
-  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-function page(body: string, status = 200) {
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+const STYLE = `:root{--bg:#f2f7f3;--panel:#ffffff;--raised:#edf4ef;--line:#cfded4;--text:#13231b;--muted:#55695e;--accent:#1d7142;--fill:#70d894;--on-fill:#102017;--soft:rgba(45,151,84,.13);--err:#c73f35;--shadow:rgba(25,52,36,.14)}
+@media(prefers-color-scheme:dark){:root{--bg:#07110d;--panel:#0d1914;--raised:#13231b;--line:#284236;--text:#edf5f0;--muted:#8ba297;--accent:#65d68a;--fill:#65d68a;--on-fill:#08170f;--soft:rgba(101,214,138,.14);--err:#ff6a5e;--shadow:rgba(0,0,0,.46)}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--text);font:15px/1.48 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+.shell{max-width:460px;min-height:100dvh;margin:0 auto;display:flex;flex-direction:column;background:var(--bg)}
+@media(min-width:640px){body{padding:28px 16px 40px}.shell{min-height:auto;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 44px var(--shadow)}}
+header{padding:14px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:18px;line-height:1.25}
+.sub{margin:2px 0 0;font-size:13px;color:var(--muted)}
+main{padding:16px;display:flex;flex-direction:column;gap:14px;flex:1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.raised{background:var(--raised)}
+.card h2{margin:0;font-size:15px;line-height:1.3}
+p{margin:0}
+.muted{font-size:13px;color:var(--muted)}
+.id{display:flex;align-items:center;gap:10px}
+.av{width:36px;height:36px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--soft);border:1px solid var(--accent);color:var(--accent);font-weight:700;flex-shrink:0}
+.nameRow{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.mark{display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;border:1px solid var(--accent);background:var(--soft);color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.03em}
+ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+li{display:flex;align-items:flex-start;gap:9px}
+.dot{width:6px;height:6px;border-radius:999px;background:var(--accent);margin-top:.55em;flex-shrink:0}
+.dot.m{background:var(--muted)}
+code{display:block;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:12.5px/1.4 ui-monospace,"SFMono-Regular",Menlo,monospace;overflow-wrap:anywhere}
+.warn{color:var(--err);font-weight:600;font-size:13.5px}
+form{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+button,a.btn{min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:600 14px/1.25 inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;flex:1 1 130px}
+button.primary,a.btn.primary{background:var(--fill);border-color:var(--fill);color:var(--on-fill);font-weight:700}
+button:focus-visible,a.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}`;
+
+function page(body: string, status = 200, subtitle = "") {
+  const sub = subtitle ? `<p class="sub">${subtitle}</p>` : "";
   return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your AI</title>
- <style>body{max-width:32rem;margin:10vh auto;padding:1rem;font:18px/1.5 system-ui;color:#172838;overflow-wrap:anywhere}button,a{font:inherit;padding:.6rem 1rem;border:0;border-radius:.4rem;background:#154672;color:white;cursor:pointer}button+button{margin-left:.6rem;background:#eef2f5;color:#172838}code{display:block;background:#eef2f5;padding:.75rem}</style>
- <main><h1>Your AI</h1>${body}</main></html>`,
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Allow access - Booker App</title><style>${STYLE}</style><div class="shell"><header><h1>Allow access</h1>${sub}</header><main>${body}</main></div></html>`,
     {
       status,
       headers: {
@@ -23,32 +59,45 @@ function page(body: string, status = 200) {
     },
   );
 }
+function noticeCard(title: string, body: string, extra = "") {
+  return `<section class="card"><h2>${escape(title)}</h2><p>${escape(body)}</p>${extra}</section>`;
+}
 function guidance(reason: unknown) {
   if (reason === "full_sign_in") return "Sign in with your Rob Booker email and password to connect your AI.";
   if (reason === "open_chat") return "Open the chat once first, then connect your AI.";
 }
 const refused = () =>
-  page("Your current membership doesn’t include this feature. You can still use your usual chat rooms.", 403);
+  page(
+    noticeCard(
+      "Your AI is part of Inner Circle",
+      "Your current membership does not include this feature. You can still use your usual chat rooms.",
+    ),
+    403,
+  );
 export const authorize = route(async (req) => {
   const post = req.method === "POST";
   if (post && !sameOrigin(req)) return missing();
   const q = post ? await form(req) : params(new URL(req.url).searchParams);
   if (!q || !q.client_id || !q.redirect_uri || (!post && "answer" in q))
-    return page("This request is incomplete.", 400);
+    return page(noticeCard("Incomplete request", "This request is incomplete."), 400);
   q.resource ??= resource;
   const app = await client(req, q.client_id);
   if (!app?.redirect_uris.includes(q.redirect_uri))
-    return page("We couldn’t verify the address for this app.", 400);
+    return page(noticeCard("Could not verify app", "We could not verify the address for this app."), 400);
   // Never redirect before a member has answered: anyone can register an address.
-  if (!validRequest(q)) return page("This request is incomplete.", 400);
+  if (!validRequest(q)) return page(noticeCard("Incomplete request", "This request is incomplete."), 400);
   if (post && q.answer !== "allow") return back(q, { error: "access_denied" });
   const actor = await browser(req);
   if (actor === 401)
     return page(
-      '<p>Sign in to chat in a new tab, then come back here and reload this page.</p><a target="_blank" rel="noopener noreferrer" href="/chat/login">Sign in to chat</a>',
+      noticeCard(
+        "Sign in to chat",
+        "Sign in to chat in a new tab, then come back here and reload this page.",
+        '<p><a class="btn primary" target="_blank" rel="noopener noreferrer" href="/chat/login">Sign in to chat</a></p>',
+      ),
     );
   if (actor === 404) return missing();
-  if (actor === 503) return page("Please try again in a moment.", 503);
+  if (actor === 503) return page(noticeCard("Temporarily unavailable", "Please try again in a moment."), 503);
   if (typeof actor === "number") return refused();
   if (post) {
     const code = newChatLoginSecret();
@@ -61,13 +110,14 @@ export const authorize = route(async (req) => {
         hash: chatSecretHash(code),
       },
     });
-    if (saved?.reason) return page(guidance(saved.reason)!, 403);
+    if (saved?.reason) return page(noticeCard("Cannot connect yet", guidance(saved.reason)!), 403);
     return back(q, saved ? { code } : { error: "access_denied" });
   }
   const info = await settings(actor, {});
   if (!info) return refused();
-  if (info.reason) return page(guidance(info.reason)!, 403);
-  if (info.paused || info.adminPaused) return page("Your AI is paused. Resume it before connecting.", 403);
+  if (info.reason) return page(noticeCard("Cannot connect yet", guidance(info.reason)!), 403);
+  if (info.paused || info.adminPaused)
+    return page(noticeCard("Your AI is paused", "Your AI is paused. Resume it before connecting."), 403);
   const hidden = [
     "client_id",
     "redirect_uri",
@@ -81,11 +131,61 @@ export const authorize = route(async (req) => {
     .filter((k) => q[k] !== undefined)
     .map((k) => `<input type="hidden" name="${k}" value="${escape(q[k])}">`)
     .join("");
-  return page(`<p>Signed in as <strong>${escape(info.owner || "a chat member")}</strong>.</p>
- <p>${app.kind === "dcr" ? "This app registered itself. Check its address carefully." : "App from " + escape(new URL(q.client_id).hostname)} Connection address</p><code>${escape(q.redirect_uri)}</code>
- <p>Allow this app to read and search messages in your enabled rooms, catch you up and research stocks? It can keep reading until you disconnect it. It can’t post or trade.</p>
- <p>Only allow an app you trust and an account you control.</p>
- <form method="post" action="/api/ai/authorize">${hidden}<button name="answer" value="allow">Allow</button><button name="answer" value="deny">Cancel</button></form>`);
+  const ownerName = typeof info.owner === "string" && info.owner.trim() ? info.owner.trim() : "a chat member";
+  const botName = typeof info.name === "string" && info.name.trim() ? info.name.trim() : "Your AI";
+  const botInitial = escape(botName.charAt(0).toUpperCase() || "A");
+  const allRooms: string[] = Array.isArray(info.rooms) ? info.rooms : [];
+  const disabledSet = new Set<string>(Array.isArray(info.disabledRooms) ? info.disabledRooms : []);
+  const enabledRoomLabels = displayRooms(allRooms.filter((slug) => !disabledSet.has(slug))).map((r) => r.label);
+  const roomsLine =
+    enabledRoomLabels.length > 0
+      ? `Rooms you can open: ${enabledRoomLabels.join(", ")}.`
+      : "No rooms are switched on yet. You can turn rooms on in Your AI settings.";
+  const originLine =
+    app.kind === "dcr"
+      ? '<p class="warn">This app registered itself. Check its address carefully.</p>'
+      : `<p class="muted">App from ${escape(new URL(q.client_id).hostname)}</p>`;
+  const connectedApp =
+    typeof info.connectedApp === "string" && info.connectedApp.trim() ? info.connectedApp.trim() : null;
+  const replaceLine = connectedApp
+    ? `<p class="card raised">This replaces ${escape(connectedApp)}, which will be disconnected.</p>`
+    : "";
+  return page(
+    `<section class="card">
+      <div class="id">
+        <span class="av" aria-hidden="true">${botInitial}</span>
+        <div>
+          <div class="nameRow"><strong>${escape(botName)}</strong><span class="mark">AI</span></div>
+          <p class="muted">Connecting for ${escape(ownerName)}</p>
+        </div>
+      </div>
+      <p>${escape(botName)} is asking to connect to your Booker App account.</p>
+      <p>What ${escape(botName)} reads goes to the company that runs your AI.</p>
+    </section>
+    <section class="card raised">
+      <h2>Goes back to</h2>
+      ${originLine}
+      <code>${escape(q.redirect_uri)}</code>
+    </section>
+    <section class="card raised">
+      <h2>What ${escape(botName)} may read</h2>
+      <ul>
+        <li><span class="dot" aria-hidden="true"></span><span>${escape(roomsLine)}</span></li>
+        <li><span class="dot m" aria-hidden="true"></span><span>Never private messages between members.</span></li>
+      </ul>
+    </section>
+    <section class="card raised">
+      <h2>What ${escape(botName)} may do</h2>
+      <ul>
+        <li><span class="dot" aria-hidden="true"></span><span>Look up what the rooms said about a stock and check the Gainers list.</span></li>
+        <li><span class="dot m" aria-hidden="true"></span><span>Never trades and never posts on its own.</span></li>
+      </ul>
+    </section>
+    ${replaceLine}
+    <form method="post" action="/api/ai/authorize">${hidden}<button type="submit" name="answer" value="deny">Cancel</button><button type="submit" class="primary" name="answer" value="allow">Allow</button></form>`,
+    200,
+    `Signed in as ${escape(ownerName)}`,
+  );
 });
 
 const patch = z.union([

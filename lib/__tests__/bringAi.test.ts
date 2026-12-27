@@ -719,3 +719,41 @@ it("defaults omitted resources on both grants and accepts other client authentic
   const wrong = await post("/api/ai/authorize", params);
   expect([wrong.status, wrong.headers.get("location")]).toEqual([400, null]);
 });
+
+it("renders the approval page with escaped text, no script, unchanged headers, real room names, and self-registered warning", async () => {
+  const nastyRedirect = 'https://example.test/return?x=1&y="><script>alert(1)</script>';
+  const reg = await post(
+    "/api/ai/register",
+    JSON.stringify({ redirect_uris: [nastyRedirect] }),
+  );
+  const { client_id: nastyClient } = await reg.json();
+  await settings({ name: '<b>"Robin"&</b>' });
+  try {
+    const q = new URLSearchParams({
+      ...approval(),
+      client_id: nastyClient,
+      redirect_uri: nastyRedirect,
+    });
+    q.delete("answer");
+    const res = await authorize(new Request(issuer + "/api/ai/authorize?" + q));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("referrer-policy")).toBe("same-origin");
+    expect(res.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    );
+    const html = await res.text();
+    expect(html.toLowerCase()).not.toContain("<script");
+    expect(html).not.toContain('<b>"Robin"&</b>');
+    expect(html).toContain("&lt;b&gt;&quot;Robin&quot;&amp;&lt;/b&gt;");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("Goes back to");
+    expect(html).toContain("This app registered itself. Check its address carefully.");
+    expect(html).toContain("Never private messages between members.");
+    expect(html).toContain("Social");
+  } finally {
+    await settings({ name: "My AI" });
+  }
+});

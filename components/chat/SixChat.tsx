@@ -652,7 +652,7 @@ function SixContents(props: PublicChatProps) {
       ref={root}
       data-six-view
     >
-      <ChatProfileSettings accountId={props.accountId} member={member ?? null} />
+      <ChatProfileSettings accountId={props.accountId} member={member ?? null} showYourAi={props.showYourAi} />
       <ChatAppControls version={props.appVersion ?? "development"} />
       {/* #669: the count in the browser tab's title and the red dot on its icon. */}
       {member && <ChatTabCount memberName={member.display_name} />}

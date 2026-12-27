@@ -1,0 +1,375 @@
+// Your AI page (/chat/your-ai) and Profile settings row browser test against the shared fixture
+// (localhost:3767, database 127.0.0.1:54967). Synthetic accounts only.
+//
+// Modes:
+// - --mode=on  (with BRING_AI_AUDIENCE=members): Profile settings row opens /chat/your-ai,
+//   connect flow with a faked /api/ai/settings answer (1 -> 2a -> 2b -> 2c -> 7), Copy button,
+//   rapid room switches + failure rollback, Pause / Resume, adminPaused, Disconnect confirmation
+//   (Escape returns focus, Disconnect returns to 1), and 403 ineligible state (8).
+// - --mode=off (BRING_AI_AUDIENCE unset): /chat/your-ai is 404 not found, and Profile settings
+//   has no Your AI row.
+//
+// CHAT_SHOT_DIR=<dir> in --mode=on also saves real screenshots into <dir>/.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import puppeteer from 'puppeteer';
+import { signIn } from './browser-login.mjs';
+
+const mode = process.argv.find((a) => a.startsWith('--mode='))?.slice('--mode='.length) || 'on';
+const base = process.env.CHAT_TEST_URL || 'http://localhost:3767';
+const fixture = process.env.CHAT_FIXTURE_URL || 'http://127.0.0.1:54967';
+for (const url of [base, fixture]) assert(['localhost', '127.0.0.1'].includes(new URL(url).hostname));
+const shots = process.env.CHAT_SHOT_DIR;
+if (shots) await mkdir(shots, { recursive: true });
+
+const aliceEmail = 'alice@example.test';
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const desktop = { width: 1280, height: 800, isMobile: false, hasTouch: false };
+const phone = { width: 390, height: 844, isMobile: true, hasTouch: true };
+const narrow = { width: 360, height: 844, isMobile: true, hasTouch: true };
+
+const browser = await puppeteer.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+  args: ['--no-sandbox'],
+});
+const errors = [];
+
+const openPage = async (viewport = phone) => {
+  const ctx = await browser.createBrowserContext();
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(60000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.setViewport(viewport);
+  return p;
+};
+
+const clickButton = (p, text) =>
+  p.evaluate((t) => {
+    const b = [...document.querySelectorAll('button')].find((el) => el.textContent.trim() === t && !el.disabled && el.checkVisibility());
+    if (!b) throw new Error('Button not found: ' + t);
+    b.click();
+  }, text);
+
+const waitScreen = (p, name) =>
+  p.waitForFunction((n) => document.querySelector('[data-your-ai-screen]')?.getAttribute('data-your-ai-screen') === n, {}, name);
+
+try {
+  console.log('Browser', await browser.version(), 'mode=' + mode);
+
+  // Signed out check: /chat/your-ai redirects to /chat/login.
+  {
+    const r = await fetch(base + '/chat/your-ai', { redirect: 'manual' });
+    assert.equal(r.status, 307, 'signed out redirected');
+    assert.equal(new URL(r.headers.get('location'), base).pathname, '/chat/login');
+  }
+
+  const p = await openPage(desktop);
+  await signIn(p, base, aliceEmail, { next: '/chat?room=social', composer: 'textarea[aria-label="Message Social"]' });
+
+  if (mode === 'off') {
+    // Profile settings has NO Your AI row when feature is off.
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('chat-open-profile-settings')));
+    await p.waitForSelector('dialog[open]');
+    const hasRow = await p.$('[data-profile-your-ai]');
+    assert.equal(hasRow, null, 'no Profile settings row when BRING_AI_AUDIENCE is off');
+
+    // /chat/your-ai returns 404 when feature is off.
+    const res = await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
+    assert.equal(res.status(), 404, '/chat/your-ai is 404 when off');
+    console.log('PASS chat-your-ai:off');
+  } else {
+    // 1. Profile settings shows "Your AI" row and opens /chat/your-ai.
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('chat-open-profile-settings')));
+    await p.waitForSelector('[data-profile-your-ai]', { visible: true });
+    const rowHref = await p.$eval('[data-profile-your-ai]', (el) => el.getAttribute('href'));
+    assert.equal(rowHref, '/chat/your-ai');
+
+    // 2. Intercept /api/ai/settings with a controlled fake state to test all transitions reliably.
+    let state = {
+      name: null,
+      owner: 'Dana',
+      rooms: ['social', 'main', 'shortscout', 'gainers', 'club'],
+      disabledRooms: ['shortscout'],
+      paused: false,
+      adminPaused: false,
+      connected: false,
+      connectedApp: 'Grok Bot',
+      lapsed: false,
+      lastSeen: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
+    };
+    let statusPolls = 0;
+    let failNextRoomSave = false;
+    let return403 = null;
+    const roomRequests = [];
+
+    await p.setRequestInterception(true);
+    const onRequest = (req) => {
+      const url = new URL(req.url());
+      if (url.pathname === '/api/ai/settings' && req.method() === 'POST') {
+        const body = JSON.parse(req.postData() || '{}');
+        if (return403) {
+          req.respond({
+            status: 403,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: return403 }),
+          });
+          return;
+        }
+        if (body.status) {
+          statusPolls += 1;
+          if (state.name && !state.connected && statusPolls >= 2) {
+            state = { ...state, connected: true };
+          }
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+          return;
+        }
+        if (typeof body.name === 'string') {
+          state = { ...state, name: body.name };
+          statusPolls = 0;
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+          return;
+        }
+        if (Array.isArray(body.disabledRooms)) {
+          roomRequests.push([...body.disabledRooms]);
+          if (failNextRoomSave) {
+            failNextRoomSave = false;
+            req.respond({
+              status: 500,
+              contentType: 'application/json',
+              body: JSON.stringify({ error: 'Could not save room setting.' }),
+            });
+            return;
+          }
+          state = { ...state, disabledRooms: [...body.disabledRooms] };
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+          return;
+        }
+        if (typeof body.paused === 'boolean') {
+          state = { ...state, paused: body.paused };
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+          return;
+        }
+        if (body.disconnect === true) {
+          state = { ...state, connected: false, name: null, paused: false };
+          req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
+          return;
+        }
+      }
+      req.continue();
+    };
+    p.on('request', onRequest);
+
+    await p.setViewport(phone);
+    // Force light theme for phone shots.
+    await p.evaluate(async () => {
+      localStorage.setItem('longboard-public-chat-theme-v1', 'light');
+      await fetch('/api/chat/theme', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme: 'light', palette: null }),
+      });
+    });
+
+    await p.goto(base + '/chat/your-ai', { waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'intro');
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on 1');
+    if (shots) await p.screenshot({ path: `${shots}/1-intro-phone.png` });
+
+    // 1 -> 2a
+    await clickButton(p, 'Connect your AI');
+    await waitScreen(p, 'name');
+    const addr = await p.$eval('[data-your-ai-address]', (el) => el.textContent.trim());
+    assert.equal(addr, 'https://chat.robbooker.com/api/ai/mcp');
+    await p.type('input[type="text"]', 'Robin');
+    if (shots) await p.screenshot({ path: `${shots}/2a-name-phone.png` });
+
+    // Copy button works (clipboard or fallback selection)
+    await clickButton(p, 'Copy');
+    await pause(150);
+
+    // 2a -> 2b
+    await clickButton(p, 'Continue');
+    await waitScreen(p, 'waiting');
+    if (shots) await p.screenshot({ path: `${shots}/2b-waiting-phone.png` });
+
+    // 2b polls every 4s and advances to 2c automatically when connected turns true
+    await waitScreen(p, 'connected');
+    if (shots) await p.screenshot({ path: `${shots}/2c-connected-phone.png` });
+
+    // 2c -> 7
+    await clickButton(p, 'Done');
+    await waitScreen(p, 'settings');
+    assert.ok((await p.evaluate(() => document.body.innerText)).includes('Booker Stock Club'), 'real room name shown');
+    if (shots) await p.screenshot({ path: `${shots}/7-settings-phone.png` });
+
+    // Room switch: toggle Social off, then verify rollback on error
+    const socialCheckedBefore = await p.$eval('[data-room-switch="social"]', (el) => el.getAttribute('aria-checked'));
+    assert.equal(socialCheckedBefore, 'true');
+    await p.click('[data-room-switch="social"]');
+    await p.waitForFunction(() => document.querySelector('[data-room-switch="social"]')?.getAttribute('aria-checked') === 'false');
+    await pause(200);
+    assert.ok(roomRequests.at(-1).includes('social'), 'disabledRooms saved social');
+
+    // Failure reverts switch with error message
+    failNextRoomSave = true;
+    await p.click('[data-room-switch="main"]');
+    await p.waitForFunction(() => document.body.innerText.includes('Could not save room setting.'));
+    const mainReverted = await p.$eval('[data-room-switch="main"]', (el) => el.getAttribute('aria-checked'));
+    assert.equal(mainReverted, 'true', 'failed switch reverted');
+
+    // Reset social back on for clean shots
+    await p.click('[data-room-switch="social"]');
+    await pause(200);
+
+    // Desktop 1280 x 800 shot of 7
+    if (shots) {
+      await p.setViewport(desktop);
+      await pause(150);
+      await p.screenshot({ path: `${shots}/7-settings-desktop.png` });
+
+      // Dark theme shot of 7 on phone
+      await p.setViewport(phone);
+      await p.evaluate(async () => {
+        localStorage.setItem('longboard-public-chat-theme-v1', 'dark');
+        await fetch('/api/chat/theme', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ theme: 'dark', palette: null }),
+        });
+      });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await waitScreen(p, 'settings');
+      await p.waitForFunction(() => document.querySelector('[data-your-ai-screen]')?.getAttribute('data-theme') === 'dark');
+      await pause(150);
+      await p.screenshot({ path: `${shots}/7-settings-dark-phone.png` });
+
+      // Largest text size (1.4x) on 360px phone
+      await p.setViewport(narrow);
+      await p.evaluate(async () => {
+        localStorage.setItem('longboard-public-chat-theme-v1', 'light');
+        await fetch('/api/chat/theme', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ theme: 'light', palette: null }),
+        });
+      });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await waitScreen(p, 'settings');
+      await p.waitForFunction(() => document.querySelector('[data-your-ai-screen]')?.getAttribute('data-theme') === 'light');
+      await p.evaluate(() => document.documentElement.style.setProperty('--chat-text-scale', '1.4'));
+      await pause(150);
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll at 1.4x on 360px');
+      await p.screenshot({ path: `${shots}/7-settings-largest-360.png` });
+      await p.evaluate(() => document.documentElement.style.removeProperty('--chat-text-scale'));
+      await p.setViewport(phone);
+    }
+
+    // 7 -> 7b (Pause -> Resume)
+    await clickButton(p, 'Pause');
+    await p.waitForFunction(() => document.body.innerText.includes('Paused') && document.body.innerText.includes('Resume'));
+    if (shots) await p.screenshot({ path: `${shots}/7b-paused-phone.png` });
+    await clickButton(p, 'Resume');
+    await p.waitForFunction(() => document.body.innerText.includes('Active') && document.body.innerText.includes('Pause'));
+
+    // 7 -> 7c (Disconnect confirmation + Escape returns focus)
+    await clickButton(p, 'Disconnect');
+    await p.waitForSelector('[data-your-ai-confirm]');
+    if (shots) await p.screenshot({ path: `${shots}/7c-confirm-phone.png` });
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-confirm]'));
+    const focusedText = await p.evaluate(() => document.activeElement?.textContent?.trim());
+    assert.equal(focusedText, 'Disconnect', 'Escape returns focus to Disconnect button');
+
+    // Confirm disconnect -> back to 1
+    await clickButton(p, 'Disconnect');
+    await p.waitForSelector('[data-your-ai-confirm]');
+    await p.evaluate(() => {
+      const btn = [...document.querySelectorAll('[data-your-ai-confirm] button')].find((b) => b.textContent.trim() === 'Disconnect');
+      btn.click();
+    });
+    await waitScreen(p, 'intro');
+
+    // adminPaused state: shows "An admin paused your AI." and no Resume button
+    state = { ...state, name: 'Robin', connected: true, paused: false, adminPaused: true, lapsed: false };
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'settings');
+    const adminText = await p.evaluate(() => document.body.innerText);
+    assert.ok(adminText.includes('An admin paused your AI.'), 'adminPaused message shown');
+    const hasResume = await p.evaluate(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Resume'));
+    assert.equal(hasResume, false, 'no Resume button when adminPaused');
+
+    // lapsed state: shows connectedApp, lapsed message, and only Disconnect button
+    state = { ...state, name: 'Robin', connected: true, paused: false, adminPaused: false, lapsed: true, connectedApp: 'Grok Bot' };
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'settings');
+    const lapsedText = await p.evaluate(() => document.body.innerText);
+    assert.ok(lapsedText.includes('Grok Bot'), 'lapsed shows connectedApp');
+    assert.ok(lapsedText.includes("Your access is not active right now, so your AI can't read anything."), 'lapsed message shown');
+    const lapsedButtons = await p.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.checkVisibility()).map((b) => b.textContent.trim()));
+    assert.deepEqual(lapsedButtons, ['Disconnect'], 'lapsed shows only Disconnect button');
+    state = { ...state, lapsed: false };
+
+    // Screen 8: 403 ineligible sentence shown verbatim
+    return403 = 'Your current membership does not include this feature. You can still use your usual chat rooms.';
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'ineligible');
+    assert.ok((await p.evaluate(() => document.body.innerText)).includes(return403), '403 sentence shown verbatim');
+    if (shots) await p.screenshot({ path: `${shots}/8-ineligible-phone.png` });
+
+    // Also capture real approval page 3 (light & dark) and 3b when CHAT_SHOT_DIR is set
+    if (shots) {
+      p.off('request', onRequest);
+      await p.setRequestInterception(false);
+      // Register a synthetic DCR client and visit /api/ai/authorize
+      const regRes = await fetch(base + '/api/ai/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ client_name: 'Sample AI', redirect_uris: ['https://example.test/callback'] }),
+      });
+      if (regRes.status === 201 || regRes.status === 200) {
+        const { client_id } = await regRes.json();
+        // Set name Robin via real settings API first so the approval page shows Robin
+        await p.evaluate(async () => {
+          await fetch('/api/ai/settings', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: 'Robin' }),
+          });
+        });
+        const q = new URLSearchParams({
+          client_id,
+          redirect_uri: 'https://example.test/callback',
+          resource: 'https://chat.robbooker.com/api/ai/mcp',
+          response_type: 'code',
+          code_challenge_method: 'S256',
+          code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+        });
+        await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+        await p.goto(base + '/api/ai/authorize?' + q.toString(), { waitUntil: 'domcontentloaded' });
+        await p.screenshot({ path: `${shots}/3-allow-phone.png`, fullPage: true });
+
+        await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+        await pause(100);
+        await p.screenshot({ path: `${shots}/3-allow-dark-phone.png`, fullPage: true });
+
+        // Capture 3b (no Inner Circle / refused 403 page) from the real /api/ai/authorize route
+        const ctx3b = await browser.createBrowserContext();
+        const p3b = await ctx3b.newPage();
+        await p3b.setViewport(phone);
+        await p3b.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+        await p3b.setExtraHTTPHeaders({ authorization: 'Bearer trigger-refused' });
+        const res3b = await p3b.goto(base + '/api/ai/authorize?' + q.toString(), { waitUntil: 'domcontentloaded' });
+        assert.equal(res3b.status(), 403, '3b refused status is 403');
+        await p3b.screenshot({ path: `${shots}/3b-allow-no-ic-phone.png` });
+        await ctx3b.close();
+      }
+    }
+
+    console.log('PASS chat-your-ai:on');
+  }
+
+  assert.deepEqual(errors, [], 'no uncaught page errors');
+} finally {
+  await browser.close();
+}

@@ -43,9 +43,11 @@ function usePart<P>(open: boolean, load: () => Promise<{ default: ComponentType<
 export default function ChatProfileSettings({
   accountId,
   member,
+  showYourAi = false,
 }: {
   accountId?: string | null;
   member: ChatMember | null;
+  showYourAi?: boolean;
 }) {
   const identity = useChatIdentity();
   const live = identity?.accountId === accountId ? identity?.member : null;
@@ -311,6 +313,15 @@ export default function ChatProfileSettings({
                 </p>
               )}
             </div>
+            <hr className={styles.rule} />
+          </>
+        )}
+        {showYourAi && (
+          <>
+            <a href="/chat/your-ai" className={styles.yourAiRow} data-profile-your-ai>
+              <span>Your AI</span>
+              <span aria-hidden="true">&rarr;</span>
+            </a>
             <hr className={styles.rule} />
           </>
         )}
