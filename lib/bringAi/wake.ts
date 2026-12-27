@@ -1,8 +1,8 @@
 import { isIP } from "node:net";
 import { admins, rpc } from "./server";
 
-// Populate only after confirming the routine provider's exact host.
-export const wakeHosts: readonly string[] = [];
+// Exact hosts only. Grok Bot routines are woken at https://api2.cursor.sh/automations/webhook/<id>.
+export const wakeHosts: readonly string[] = ["api2.cursor.sh"];
 export function wakeHost(address: string, hosts = wakeHosts) {
   const match = /^https:\/\/([a-z0-9.-]+)(?::443)?(?:[/?]|$)/i.exec(address);
   if (!match || /[\\#\s\x00-\x1f\x7f]/.test(address)) return null;

@@ -4783,6 +4783,7 @@ export default function PublicChat(props: PublicChatProps) {
                 fallbackFocus={navTrigger}
                 sidebarHost={dmSidebarHost}
                 foldable={!props.pane}
+                yourAiAccount={!props.pane && props.showYourAi ? props.accountId : null}
                 conversationHost={dmConversationHost}
                 conversationVisible={!mobileNavOpen && props.pane?.visible !== false}
                 settingsHost={props.pane ? undefined : dmSettingsHost}

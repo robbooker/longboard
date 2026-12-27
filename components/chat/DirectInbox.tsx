@@ -115,6 +115,7 @@ import { useAttachments } from "./hooks/useAttachments";
 import { FoldHeading, useSidebarFolds } from "./SidebarFold";
 import { CHAT_SHOW_DMS_EVENT, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
 import DirectConversationList from "./DirectConversationList";
+import YourAiDmRow from "./yourAi/YourAiDmRow";
 import { SendWaitText } from "./room/SendWaitText";
 
 const EMPTY_DIRECT_MESSAGES: DirectMessage[] = [];
@@ -232,7 +233,10 @@ export default function DirectInbox({
   deviceOwner = "",
   deviceContents = null,
   foldable = false,
+  yourAiAccount = null,
 }: {
+  /** The signed-in account when it may use Your AI: its AI is the first row of the list. */
+  yourAiAccount?: string | null;
   /** D-324: the list's "Direct messages" heading folds the list (the chat's left column only). */
   foldable?: boolean;
   /** DEVICE-STORE: this member's device copy (account:member), or "" when not kept. */
@@ -2265,6 +2269,7 @@ export default function DirectInbox({
           send a request.
         </p>
       ) : null}
+      {!listFolded && yourAiAccount && <YourAiDmRow accountId={yourAiAccount} />}
       {!listFolded && (
         <DirectConversationList
           conversations={conversations}

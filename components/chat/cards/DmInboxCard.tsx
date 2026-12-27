@@ -10,6 +10,7 @@ import { OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
 import PublicChat, { type PublicChatProps } from "../PublicChat";
 import PanelErrorBoundary from "../PanelErrorBoundary";
 import DirectConversationList from "../DirectConversationList";
+import YourAiDmRow from "../yourAi/YourAiDmRow";
 import styles from "./DmInboxCard.module.css";
 
 export type DmInboxCardProps = {
@@ -33,6 +34,7 @@ export default function DmInboxCard({ conversations, openId, onOpen, onBack, vis
   if (!conversation)
     return (
       <div className={styles.list} data-dm-card="list" aria-label="Your direct messages">
+        {chat.showYourAi && <YourAiDmRow accountId={chat.accountId} />}
         {conversations.length ? (
           <DirectConversationList conversations={conversations} onOpen={(c) => onOpen(c.id)} />
         ) : (

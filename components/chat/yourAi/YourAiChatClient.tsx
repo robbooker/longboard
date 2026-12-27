@@ -41,6 +41,8 @@ const CHAT_FORBIDDEN = "Your AI is unavailable right now.";
 type Props = {
   initialTheme: ChatLook | null;
   accountId: string;
+  /** Where the back arrow goes: the chat view this was opened from, or the Your AI page. */
+  backHref?: string;
   fontVariableClass: string;
 };
 
@@ -76,7 +78,7 @@ function formatClock(iso: string): string {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-export default function YourAiChatClient({ initialTheme, accountId, fontVariableClass }: Props) {
+export default function YourAiChatClient({ initialTheme, accountId, backHref = "/chat/your-ai", fontVariableClass }: Props) {
   const { theme, palette } = useChatTheme(initialTheme, accountId);
   const [loaded, setLoaded] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -829,7 +831,11 @@ export default function YourAiChatClient({ initialTheme, accountId, fontVariable
       <div className={styles.shell}>
         <header className={styles.header}>
           <div className={styles.headerLeft}>
-            <a href="/chat/your-ai" className={`${styles.iconBtn} ${styles.iconBtnGhost}`} aria-label="Back to Your AI">
+            <a
+              href={backHref}
+              className={`${styles.iconBtn} ${styles.iconBtnGhost}`}
+              aria-label={backHref === "/chat/your-ai" ? "Back to Your AI" : "Back to the chat"}
+            >
               &larr;
             </a>
             <div className={`${styles.avatar} ${styles.avatarBot}`} aria-hidden="true">
