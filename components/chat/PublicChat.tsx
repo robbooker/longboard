@@ -3250,7 +3250,7 @@ function PublicChatContent({
       data-stage={stageOpen || undefined}
       data-room={shortScoutRoom ? "shortscout" : room}
       data-tour-ready={(!viewHidden && identityStatus === "ready" && !loading && !roomDenied && !replyTarget &&
-        !stageWanted && (!stageVideoHere || inlineDm || stage.answered)) || undefined}
+        !inlineDm && !searchOpen && !pageShown && !stageWanted && (!stageVideoHere || stage.answered)) || undefined}
       data-chat-view={viewId}
       data-device-ready={deviceReady || undefined}
       // #666 (for the browser tests, nothing reads it in the product): the bell's unread counts are in
@@ -4033,7 +4033,8 @@ export default function PublicChat(props: PublicChatProps) {
     [cache],
   );
   // #407: the dialogs and notices below sit outside the room's page, so they take the theme here.
-  const { theme, palette, setTheme, tourAuto } = useChatTheme(props.initialTheme, props.accountId);
+  const tourAccount = !props.pane && !props.popout && props.tourMember && member ? props.accountId ?? null : null;
+  const { theme, palette, setTheme, tourAuto } = useChatTheme(props.initialTheme, props.accountId, !!tourAccount);
   const helperEnabled = !props.pane && !props.popout && !!props.helperOn;
   const helperActionsRef = useRef<RoomHelperActions | null>(null);
   const helperTriggerRef = useRef<HTMLElement | null>(null);
@@ -4114,11 +4115,8 @@ export default function PublicChat(props: PublicChatProps) {
     [dmGlobalHost, setDmGlobalHost] = useState<HTMLDivElement | null>(null);
   // UI-PHONE-NAV: on a phone the room list (the mobile navigation) is the home screen and
   // mobileNavOpen means "showing the list". History entries say which screen they show.
-  const tour = useTour(
-    !props.pane && !props.popout && props.tourMember && member ? props.accountId ?? null : null,
-    tourAuto, mobileNavOpen, setMobileNavOpen,
-  );
-  const touring = !!tour.session;
+  const tour = useTour(tourAccount, tourAuto, mobileNavOpen, setMobileNavOpen);
+  const touring = !!tour.session?.opened;
   const [phone, setPhone] = useState(false);
   const phoneRef = useRef(false);
   // Plain /chat opens on the list; after the first check the page is in a conversation.
@@ -4897,7 +4895,7 @@ export default function PublicChat(props: PublicChatProps) {
                 {props.accountId && <ChatPushPromptSheet />}
                 {tour.session && (
                   <PanelErrorBoundary name="Tour" fallbackFrame={() => null} onError={tour.close}>
-                    <ChatTour account={tour.session.account} automatic={tour.session.auto} phone={phone}
+                    <ChatTour onOpened={tour.opened} account={tour.session.account} automatic={tour.session.auto} phone={phone}
                       compactQuery={COMPACT_LAYOUT} showList={setMobileNavOpen} close={tour.close} />
                   </PanelErrorBoundary>
                 )}

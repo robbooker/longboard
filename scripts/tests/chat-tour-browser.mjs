@@ -23,6 +23,10 @@ const [fresh, old] = await sql("select id,email from profiles where email in ('b
 await sql("update chat_accounts set created_at=case when id=$1 then now() else '2020-01-01' end where id in ($1,$2)", [fresh.id, old.id]);
 await sql('update chat_activity_preferences set tour_seen_at=null,tour_result=null where account_id in ($1,$2)', [fresh.id, old.id]);
 
+await sql("delete from chat_feature_usage_daily where account_id=$1 and feature='tour-started'", [fresh.id]);
+const starts = async () => (await sql(
+  "select coalesce(sum(opens),0)::int as n from chat_feature_usage_daily where account_id=$1 and feature='tour-started'", [fresh.id],
+))[0].n;
 const errors = [];
 const browser = await puppeteer.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium", headless: true, args: ['--no-sandbox'] });
 const desktop = { width: 1440, height: 900 };
@@ -38,21 +42,22 @@ async function absent(page, answer, result) {
   await pause(350);
   assert.equal(await page.$(panel), null);
 }
-const login = async (person, auto, result = null) => {
+const login = async (person, auto, result = null, setup) => {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(60000);
   await page.setViewport(desktop);
+  if (setup) await setup(page);
   const answer = themeAnswer(page);
   await signIn(page, base, person.email, { next: '/chat?room=main', composer: 'textarea[aria-label="Message LB"]' });
   if (auto) assert.deepEqual((await answer).tour, { auto: true, result: null });
   else await absent(page, answer, result);
   return page;
 };
-async function verify(page, id, name) {
+async function verify(page, id, name, settle = 400) {
   await page.waitForSelector(panel + '[data-tour-step="' + id + '"]', { visible: true });
-  await pause(400);
+  if (settle) await pause(settle);
   const issue = await page.evaluate(id => {
     const card = document.querySelector('[data-tour-step]');
     if (card?.dataset.tourStep !== id || !card.contains(document.activeElement)) return 'step or focus';
@@ -63,6 +68,7 @@ async function verify(page, id, name) {
     if (announcements.length !== 1 || announcements[0].textContent.trim() !== expected) return 'announcement';
     const c = card.getBoundingClientRect();
     if (c.left < 0 || c.top < 0 || c.right > innerWidth || c.bottom > innerHeight || c.height < 44) return 'outside window';
+    if (id === 'live' && !card.querySelector('p').textContent.startsWith('Open Chat + Webinars in this group.')) return 'wrong webinar room';
     if (id === 'welcome' || id === 'done') return null;
     const target = [...document.querySelectorAll('[data-tour="' + id + '"]')].find(e => e.checkVisibility() && !e.closest('[inert]'));
     if (!target) return 'no visible target';
@@ -127,16 +133,102 @@ async function run(page, phone) {
     else await button(page, index ? 'Next' : 'Start the tour');
   }
 }
-try {
-  const page = await login(fresh, true);
+// The aborted import has its own tab so the intentionally failed module is never reused.
+async function brokenDownload(context) {
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(60000);
+  await tab.setViewport(desktop);
+  await tab.setCacheEnabled(false);
+  await tab.setRequestInterception(true);
+  let aborted = false, caught = false;
+  tab.on('console', message => {
+    if (message.text().includes('[chat-panel-error] Tour')) caught = true;
+  });
+  tab.on('pageerror', error => {
+    // React development builds may surface the injected loading error as well as reporting it to the boundary.
+    if (!aborted || !/ChatTour/i.test(error.message) || !/chunk|import/i.test(error.message)) errors.push(error.message);
+  });
+  tab.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/_next/') && /ChatTour.*\.js$/i.test(path)) {
+      aborted = true;
+      return request.abort('failed');
+    }
+    return request.continue();
+  });
+  await tab.goto(base + '/chat?room=main', { waitUntil: 'domcontentloaded' });
   const composer = '[data-tour="writing"]';
+  await alive(tab, composer, 'onChange');
+  await tab.type(composer, 'draft stays here');
+  await menu(tab);
+  for (let i = 0; i < 100 && !caught; i++) await pause(100);
+  assert(aborted && caught, 'the Tour boundary caught the aborted JavaScript download');
+  assert.equal(await tab.$(panel), null);
+  assert.equal(await tab.$eval(composer, el => el.value), 'draft stays here');
+  assert(!await tab.evaluate(() => document.body.innerText.includes('The chat had a problem')));
+  // Keep the development error overlay from intercepting the click.
+  await tab.evaluate(() => document.querySelectorAll('nextjs-portal').forEach(e => e.remove()));
+  await alive(tab, settings, 'onClick');
+  await tab.click(settings);
+  await tab.waitForSelector('[data-start-tour]', { visible: true });
+  await tab.close();
+}
+
+async function noDialog(page, ms) {
+  const opened = await page.waitForSelector(panel, { visible: true, timeout: ms }).catch(error => {
+    if (error.name !== 'TimeoutError') throw error;
+    return null;
+  });
+  assert.equal(opened, null, 'tour opened too early');
+}
+
+try {
+  let deny = true, held, claims = 0;
+  const page = await login(fresh, true, null, async tab => {
+    await tab.setRequestInterception(true);
+    tab.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/chat/tour' && request.method() === 'POST' &&
+          JSON.parse(request.postData()).result === 'shown') {
+        claims++;
+        if (deny) return request.respond({ status: 200, contentType: 'application/json', body: '{"first":false}' });
+        held = request;
+        return;
+      }
+      return request.continue();
+    });
+  });
+  const rejected = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chat/tour');
+  await noDialog(page, 5600);
+  assert.equal((await rejected).status(), 200);
+  await noDialog(page, 650);
+  assert.equal(claims, 1);
+  deny = false;
+  const eligible = themeAnswer(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal((await eligible).tour.auto, true);
+  const composer = '[data-tour="writing"]';
+  await alive(page, composer, 'onChange');
   await page.focus(composer);
   // Cross the four-second start timer while the member is writing.
   await pause(4650);
   assert(await page.$eval(composer, el => el === document.activeElement));
   assert.equal(await page.$(panel), null);
+  assert.equal(claims, 1, 'no claim while typing');
+  await page.$eval(composer, el => el.blur());
+  for (let i = 0; i < 150 && !held; i++) await pause(100);
+  assert(held, 'claim after typing stopped');
+  await page.focus(composer);
+  const accepted = page.waitForResponse(r => r.request() === held);
+  await held.continue();
+  assert.equal((await accepted).status(), 200);
+  await noDialog(page, 900);
+  assert(await page.$eval(composer, el => el === document.activeElement));
   await page.$eval(composer, el => el.blur());
   await verify(page, 'welcome');
+  assert.equal(claims, 2, 'the successful claim was reused once free');
+  // Let the normal five-second usage batch land before checking Welcome.
+  await pause(5300);
+  assert.equal(await starts(), 0);
   assert.match(await page.$eval('#tour-copy', e => e.textContent), /Want a one-minute tour/);
   const [claimed] = await sql('select tour_seen_at,tour_result from chat_activity_preferences where account_id=$1', [fresh.id]);
   assert(claimed.tour_seen_at && claimed.tour_result === null);
@@ -148,14 +240,30 @@ try {
   await page.bringToFront();
 
   await menu(page);
-  await verify(page, 'welcome');
+  await page.waitForSelector(panel + '[data-tour-step="welcome"]', { visible: true });
+  await page.keyboard.press('Enter');
+  assert.equal(await page.$eval(panel, el => el.dataset.tourStep), 'welcome');
   assert.equal(await page.$eval('#tour-copy', e => e.textContent), 'A one-minute tour of the Booker App.');
+  await pause(450);
+  await verify(page, 'welcome', undefined, 0);
   await page.keyboard.press('Enter');
   await verify(page, 'find');
+  for (let i = 0; i < 60 && !await starts(); i++) await pause(250);
+  assert.equal(await starts(), 1, 'Start the tour counted once');
+  assert.equal(claims, 2, 'manual replay did not claim');
   await page.keyboard.press('ArrowRight');
   await verify(page, 'rooms');
   await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',
     { key: 'ArrowRight', repeat: true, bubbles: true, cancelable: true })));
+  await verify(page, 'rooms');
+  assert(await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',
+    { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }))), 'Alt+Left is left to the browser');
+  await verify(page, 'rooms');
+  await page.keyboard.down('Tab');
+  const firstFocus = await page.evaluate(() => document.activeElement.textContent);
+  await page.keyboard.down('Tab');
+  await page.keyboard.up('Tab');
+  assert.notEqual(await page.evaluate(() => document.activeElement.textContent), firstFocus, 'held Tab moved focus');
   await verify(page, 'rooms');
   await page.keyboard.press('ArrowLeft');
   await verify(page, 'find');
@@ -176,6 +284,7 @@ try {
   await run(page, false);
 
   const finished = await login(fresh, false, 'done');
+  await brokenDownload(finished.browserContext());
   await finished.browserContext().close();
   const existing = await login(old, false);
   await menu(existing);
@@ -200,6 +309,28 @@ try {
   await newPhone.keyboard.press('Enter');
   await verify(newPhone, 'find');
   await finish(newPhone, () => button(newPhone, 'Skip tour'), 'skipped');
+  // Start again from an unseen fixture on the phone list. Keep the menu open across the first check.
+  await sql('update chat_activity_preferences set tour_seen_at=null,tour_result=null where account_id=$1', [old.id]);
+  await newPhone.evaluate(id => localStorage.removeItem('chat-tour:' + id), old.id);
+  const listPhone = await existing.browserContext().newPage();
+  listPhone.on('pageerror', error => errors.push(error.message));
+  listPhone.setDefaultTimeout(60000);
+  await listPhone.setViewport(phoneSize);
+  const listInvitation = themeAnswer(listPhone);
+  await listPhone.goto(base + '/chat', { waitUntil: 'domcontentloaded' });
+  assert.equal((await listInvitation).tour.auto, true);
+  await alive(listPhone, 'nav ' + settings, 'onClick');
+  await listPhone.click('nav ' + settings);
+  await listPhone.waitForSelector('[data-start-tour]', { visible: true });
+  await noDialog(listPhone, 4600);
+  await listPhone.keyboard.press('Escape');
+  await listPhone.waitForSelector('[data-start-tour]', { hidden: true });
+  await noDialog(listPhone, 2000);
+  await listPhone.waitForSelector(panel, { visible: true, timeout: 3000 });
+  await verify(listPhone, 'welcome');
+  assert.match(await listPhone.$eval('#tour-copy', e => e.textContent), /Want a one-minute tour/);
+  assert(await listPhone.$eval(field, el => el.checkVisibility() && !el.closest('[inert]')));
+  await finish(listPhone, () => button(listPhone, 'Not now'), 'skipped');
   await existing.browserContext().close();
   await page.bringToFront();
 
@@ -210,8 +341,14 @@ try {
     await page.waitForSelector('main[data-tour-ready][data-theme="' + theme + '"]');
     await menu(page);
     await verify(page, 'welcome');
+    const original = await page.$(panel);
+    const start = await page.$(panel + ' button:last-child');
     await button(page, 'Start the tour');
     await verify(page, 'find', theme);
+    assert(await original.evaluate(el => el.isConnected && el.dataset.tourStep === 'find'));
+    assert(await start.evaluate(el => el === document.activeElement && el.textContent === 'Next'));
+    await original.dispose();
+    await start.dispose();
     await button(page, 'Next');
     await verify(page, 'rooms', theme);
     if (theme === 'terminal') {

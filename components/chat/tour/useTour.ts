@@ -12,58 +12,88 @@ export function tourBlocked() {
     )).some(node => node.getClientRects().length);
 }
 
+// An initially free screen needs no additional delay. After a blocker, require an
+// uninterrupted quiet interval, even if another menu opens and closes during it.
+// A short poll, not a watch on every change to the page: a busy room changes many times a
+// second, and this can stay alive for as long as a Big News card sits unanswered.
+export function watchTourAvailability() {
+  let quiet = true;
+  let blockedAt = 0;
+  let waiting: (() => void) | undefined;
+  function check() {
+    if (tourBlocked()) {
+      quiet = false;
+      blockedAt = Date.now();
+      return;
+    }
+    if (!quiet && Date.now() - blockedAt >= 3000) quiet = true;
+    if (quiet && waiting) {
+      const ready = waiting;
+      waiting = undefined;
+      ready();
+    }
+  }
+  const poll = window.setInterval(check, 500);
+  document.addEventListener("focusin", check);
+  document.addEventListener("visibilitychange", check);
+  return {
+    whenFree(ready: () => void) {
+      waiting = ready;
+      check();
+    },
+    stop() {
+      waiting = undefined;
+      clearInterval(poll);
+      document.removeEventListener("focusin", check);
+      document.removeEventListener("visibilitychange", check);
+    },
+  };
+}
+
+type Session = { account: string; trigger: HTMLElement | null; list: boolean; auto: boolean; opened: boolean };
+
 export function useTour(account: string | null, auto: boolean, list: boolean, showList: (open: boolean) => void) {
-  const [session, setSession] = useState<{ account: string; trigger: HTMLElement | null; list: boolean; auto: boolean } | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const offered = useRef("");
-  const manual = useRef(false);
-  // The newest list state, read when the tour starts. begin must not change when the phone moves between
-  // its list and a room: that would cancel a claim already sent to the server, and the tour, claimed, would never open.
+  // Keep begin stable while the member moves between the list and a room.
   const listNow = useRef(list);
   listNow.current = list;
   const begin = useCallback((trigger?: HTMLElement, automatic = false) => {
     if (!account) return;
     offered.current = account;
-    manual.current = !automatic;
     const focus = trigger ?? document.activeElement;
-    setSession({ account, trigger: focus instanceof HTMLElement ? focus : null, list: listNow.current, auto: automatic });
+    setSession({ account, trigger: focus instanceof HTMLElement ? focus : null, list: listNow.current, auto: automatic, opened: false });
   }, [account]);
+  const opened = useCallback((previous: HTMLElement | null) => {
+    const currentList = listNow.current;
+    setSession(current => current && {
+      ...current, opened: true, list: currentList, trigger: current.auto ? previous : current.trigger,
+    });
+  }, []);
   useEffect(() => {
     if (!account || !auto || offered.current === account || localResult(account)) return;
-    // Let the delayed Big News card and stage settle. Wait out any other open surface.
-    let cancelled = false;
-    const check = async () => {
-      if (cancelled || offered.current === account || localResult(account)) return;
-      if (tourBlocked()) {
-        timer = window.setTimeout(check, 750);
-        return;
-      }
-      offered.current = account;
-      manual.current = false;
-      try {
-        const response = await fetch("/api/chat/tour", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ result: "shown" }),
-        });
-        if (!response.ok || (await response.json())?.first !== true || cancelled || manual.current) return;
-        begin(undefined, true);
-      } catch {
-        // An uncertain claim must never produce a duplicate invitation.
-      }
-    };
-    let timer = window.setTimeout(check, 4000);
+    let watcher: ReturnType<typeof watchTourAvailability> | undefined;
+    const timer = window.setTimeout(() => {
+      watcher = watchTourAvailability();
+      watcher.whenFree(() => {
+        watcher?.stop();
+        if (offered.current !== account && !localResult(account)) begin(undefined, true);
+      });
+    }, 4000);
     return () => {
-      cancelled = true;
       clearTimeout(timer);
+      watcher?.stop();
     };
-  }, [auto, account, begin]);
+  }, [auto, account, begin, session]);
 
   return {
     launch: account ? begin : undefined,
     session: session?.account === account ? session : null,
+    opened,
     close() {
-      if (!session) return;
-      showList(session.list);
       setSession(null);
+      if (!session?.opened) return;
+      showList(session.list);
       requestAnimationFrame(() => session.trigger?.focus({ preventScroll: true }));
     },
   };

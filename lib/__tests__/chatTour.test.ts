@@ -1,3 +1,4 @@
+import { watchTourAvailability } from "@/components/chat/tour/useTour";
 import { tourPlacement } from "@/components/chat/tour/placement";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -143,6 +144,49 @@ describe("tooltip placement", () => {
         expect(height).toBeGreaterThan(44);
         expect(left >= box.left + 80 || left + 344 <= box.left || top >= box.top + 44 || top + height <= box.top).toBe(true);
       }
+    }
+  });
+});
+
+describe("automatic opening", () => {
+  it("starts immediately when free, then waits three uninterrupted seconds after a blocker", () => {
+    vi.useFakeTimers();
+    const drawing = { busy: false };
+    const events = new EventTarget();
+    vi.stubGlobal("document", Object.assign(events, {
+      querySelector: () => drawing.busy ? null : {},
+      querySelectorAll: () => [],
+    }));
+    vi.stubGlobal("window", globalThis);
+    try {
+      // The watcher looks twice a second, so a blocker counts from the last look that saw it.
+      const watcher = watchTourAvailability();
+      const claim = vi.fn(), show = vi.fn();
+      watcher.whenFree(claim);
+      expect(claim).toHaveBeenCalledOnce();
+      drawing.busy = true;
+      vi.advanceTimersByTime(500);
+      drawing.busy = false;
+      vi.advanceTimersByTime(2000);
+      watcher.whenFree(show);
+      expect(show).not.toHaveBeenCalled();
+      drawing.busy = true;
+      vi.advanceTimersByTime(4000);
+      expect(show).not.toHaveBeenCalled();
+      drawing.busy = false;
+      vi.advanceTimersByTime(2999);
+      expect(show).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(show).toHaveBeenCalledOnce();
+      drawing.busy = true;
+      watcher.whenFree(show);
+      drawing.busy = false;
+      watcher.stop();
+      vi.advanceTimersByTime(4000);
+      expect(show).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 });

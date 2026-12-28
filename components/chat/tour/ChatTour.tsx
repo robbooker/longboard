@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { stepScreen, tourSteps, type StepId } from "@/content/chatTour";
 import { localResult, type TourResult } from "@/lib/chatTour";
 import { noteFeature } from "@/lib/chatUsage";
-import { tourBlocked } from "./useTour";
+import { watchTourAvailability } from "./useTour";
 import { tourPlacement } from "./placement";
 import styles from "./ChatTour.module.css";
 
@@ -14,6 +14,7 @@ type Props = {
   phone: boolean;
   compactQuery: string;
   showList: (open: boolean) => void;
+  onOpened: (previous: HTMLElement | null) => void;
   close: () => void;
 };
 
@@ -43,7 +44,22 @@ function place(card: HTMLElement, ring: HTMLElement, node?: HTMLElement) {
   card.style.top = spot.top + "px";
 }
 
-export default function ChatTour({ account, automatic, phone, compactQuery, showList, close }: Props) {
+async function claimTour() {
+  try {
+    const response = await fetch("/api/chat/tour", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ result: "shown" }),
+    });
+    return response.ok && (await response.json())?.first === true;
+  } catch {
+    return false;
+  }
+}
+
+export default function ChatTour({ account, automatic, phone, compactQuery, showList, onOpened, close }: Props) {
+  // StrictMode can run the opening effect twice. Both runs must share one claim.
+  const claim = useRef<Promise<boolean> | null>(null);
+  const nextButton = useRef<HTMLButtonElement>(null);
   const [steps, setSteps] = useState(() => tourSteps(id => !!target(id), phone, automatic, target("live")?.dataset.tourLabel));
   const direction = useRef(1);
   const acceptKeysAt = useRef(Infinity);
@@ -83,6 +99,8 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
   }
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!["Escape", "Enter", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
     if (event.repeat || performance.now() < acceptKeysAt.current) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -98,32 +116,48 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
 
   useLayoutEffect(() => {
     const modal = dialog.current!;
-    const nav = target("find")?.closest("nav");
-    const scroll = nav?.scrollTop ?? 0;
-    let timer: number;
+    let cancelled = false;
+    const availability = automatic ? watchTourAvailability() : null;
+    let nav: HTMLElement | null = null;
+    let scroll = 0;
     const key = (event: KeyboardEvent) => keys.current(event);
-    const open = () => {
-      if (automatic && tourBlocked()) {
-        timer = window.setTimeout(open, 500);
-        return;
-      }
+    const show = () => {
+      if (cancelled) return;
+      availability?.stop();
       try {
+        const previous = document.activeElement;
+        nav = target("find")?.closest("nav") ?? null;
+        scroll = nav?.scrollTop ?? 0;
         modal.showModal();
         acceptKeysAt.current = performance.now() + 400;
         card.current?.focus({ preventScroll: true });
         window.addEventListener("keydown", key, true);
+        onOpened(previous instanceof HTMLElement ? previous : null);
       } catch {
         dismiss.current();
       }
     };
-    open();
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("keydown", key, true);
-      modal.close();
-      if (nav) nav.scrollTop = scroll;
+    const open = async () => {
+      if (cancelled) return;
+      claim.current ??= claimTour();
+      const first = await claim.current;
+      if (cancelled) return;
+      if (!first) return dismiss.current();
+      // The member may have started typing or opened another surface during the request.
+      availability?.whenFree(show);
     };
-  }, [automatic]);
+    if (availability) availability.whenFree(open);
+    else show();
+    return () => {
+      cancelled = true;
+      availability?.stop();
+      window.removeEventListener("keydown", key, true);
+      if (modal.open) {
+        modal.close();
+        if (nav) nav.scrollTop = scroll;
+      }
+    };
+  }, [automatic, onOpened]);
 
   useLayoutEffect(() => {
     const panel = card.current!, outline = ring.current!;
@@ -135,7 +169,8 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
     prepare();
     compact.addEventListener("change", prepare);
     place(panel, outline);
-    panel.focus({ preventScroll: true });
+    // Back disappears on Welcome. Recover focus only when the focused control went away.
+    if (dialog.current?.open && !panel.contains(document.activeElement)) nextButton.current?.focus({ preventScroll: true });
     let frame: number, last: HTMLElement | undefined;
     let originalMargin = "";
     let missingSince = 0;
@@ -209,7 +244,7 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
         {`Step ${index + 1} of ${steps.length}. ${step.title}. ${step.text}`}
       </div>
       <div key={step.id} ref={ring} className={styles.ring} data-tour-ring={step.id} data-center={step.screen === "any" || undefined} />
-      <div key={"card-" + step.id} ref={card} className={styles.card} data-tour-step={step.id}
+      <div ref={card} className={styles.card} data-tour-step={step.id}
         tabIndex={-1}>
         <div>
           <div className={styles.count}>{index + 1} of {steps.length}</div>
@@ -219,7 +254,7 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
         <div className={styles.actions}>
           <button type="button" className={styles.skip} onClick={() => finish("skipped")}>{welcome ? "Not now" : "Skip tour"}</button>
           {!welcome && <button type="button" onClick={back}>Back</button>}
-          <button type="button" className={styles.next} onClick={next}>
+          <button ref={nextButton} type="button" className={styles.next} onClick={next}>
             {welcome ? "Start the tour" : step.id === "done" ? "Done" : "Next"}
           </button>
         </div>
