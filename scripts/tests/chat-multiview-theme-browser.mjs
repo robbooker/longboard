@@ -224,7 +224,7 @@ try{
   // Juniper and Linden: two more light looks. Each reaches every pane and card, keeps its own shapes,
   // and marks the pane or card being typed in with a 2px ring in its accent, on that one alone.
   for(const L of [
-   {id:'juniper',label:'Juniper',tint:'rgb(216, 48, 31)',ring:/^rgb\(216, 48, 31\) 0px 0px 0px 2px, rgba\(216, 48, 31, 0\.18\) 0px 10px 28px 0px$/,radius:'20px',font:/^system-ui/,ownFont:false},
+   {id:'juniper',label:'Juniper',tint:'rgb(220, 22, 80)',ring:/^rgb\(220, 22, 80\) 0px 0px 0px 2px, rgba\(220, 22, 80, 0\.18\) 0px 10px 28px 0px$/,radius:'20px',font:/^system-ui/,ownFont:false},
    {id:'linden',label:'Linden',tint:'rgb(75, 95, 230)',ring:/^rgb\(75, 95, 230\) 0px 0px 0px 2px, rgba\(75, 95, 230, 0\.2\) 0px 0px 0px 6px, /,radius:'8px',font:/^"Linden Inter", /,ownFont:true},
   ]){
    await p.setViewport({width:1440,height:900});

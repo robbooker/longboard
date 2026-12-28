@@ -1,4 +1,5 @@
 "use client";
+import { Bar, Card, useDesktop } from "./juniper/lazy";
 // #379 Six view: six cards, three across and two down, to fill a monitor. Each card is a type from
 // the registry (lib/chatCards.ts) drawn by its component (cards/cardComponents.tsx): a room, a DM
 // or the Gainers Table today. The layout is saved per member on the server (/api/chat/card-layout)
@@ -220,6 +221,7 @@ function CardPicker({
 function SixContents(props: PublicChatProps) {
   // #407: the same app-wide theme as the single chat; the toolbar, card headers and every card follow it.
   const { theme, palette } = useChatTheme(props.initialTheme, props.accountId);
+  const juniper = useDesktop(theme);
   const updates = useChatUpdates()!;
   const identity = useChatIdentity();
   const member =
@@ -645,70 +647,8 @@ function SixContents(props: PublicChatProps) {
   );
   const stageRooms = useStageLiveRooms([...(props.stageVideo && !mobile ? cardRooms : []), ...videoRooms]);
   const liveRooms = stageRooms.live;
-  return (
-    <ChatActivityProvider memberId={member?.id}>
-    <StageRoomsContext.Provider value={stageRooms}>
-    <div
-      className={`${publicStyles.themeScope} ${quad.page} ${styles.page}`}
-      data-theme={theme}
-      data-palette={palette}
-      ref={root}
-      data-six-view
-    >
-      <ChatProfileSettings accountId={props.accountId} member={member ?? null} showYourAi={props.showYourAi} />
-      <ChatAppControls version={props.appVersion ?? "development"} />
-      {/* Big news: one card under the toolbar, until it is opened or closed. */}
-      {member && ready && (
-        <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
-          <BigNewsLater mayLeave={guard} />
-        </PanelErrorBoundary>
-      )}
-      {/* #669: the count in the browser tab's title and the red dot on its icon. */}
-      {member && <ChatTabCount memberName={member.display_name} />}
-      {/* #668: the red Go Live alert, for a webinar in a room that is on no card (computer only). */}
-      {member && !mobile && (
-        <GoLiveAlertStack
-          memberId={member.id}
-          accountId={props.accountId}
-          on={ready}
-          viewingRooms={[...cardRooms, ...videoRooms]}
-          allowedRooms={allowedRooms}
-        />
-      )}
-      <header data-news-header className={quad.toolbar}>
-        <a
-          href="/chat"
-          onClick={(e) => {
-            if (!guard()) e.preventDefault();
-          }}
-        >
-          ← Single chat
-        </a>
-        <h1>Six view</h1>
-        {/* #660: the single chat's Unread DMs button, with the same number. The wrapper (no box of its
-            own) keeps the toolbar's plain button look off it, so it stays red. */}
-        {member && (
-          <span style={{ display: "contents" }}>
-            <UnreadDmsButton shape={mobile ? "phone" : "header"} onShow={dms.show} />
-          </span>
-        )}
-        {/* #415: a pause marker while Trader Radio plays and no Gainers card is on screen. */}
-        {!layout.some((slot, index) => (mobile ? index === active : true) && slot?.type === "room" && slot.source === "gainers") && (
-          <ChatRadio shape="pill" />
-        )}
-        <nav className={styles.viewSwitch} aria-label="Multi-card view">
-          <a
-            href="/chat/quad"
-            onClick={(e) => {
-              if (!guard()) e.preventDefault();
-            }}
-          >
-            Quad
-          </a>
-          <a href="/chat/six" aria-current="page">
-            Six
-          </a>
-        </nav>
+  const actions = (
+    <>
         {/* #470: computers only (the CSS hides it on narrower windows, which have no card edges). */}
         <button
           className={styles.resetWidths}
@@ -720,7 +660,7 @@ function SixContents(props: PublicChatProps) {
           Reset widths
         </button>
         {/* #420: themes and colours are in Profile settings (its Look section). */}
-        <button onClick={() => window.dispatchEvent(new Event("chat-open-profile-settings"))}>Profile settings</button>
+        {!juniper && (<button onClick={() => window.dispatchEvent(new Event("chat-open-profile-settings"))}>Profile settings</button>)}
         <button
           onClick={() => {
             if (guard()) window.dispatchEvent(new Event("chat-refresh-app"));
@@ -728,6 +668,25 @@ function SixContents(props: PublicChatProps) {
         >
           Refresh app
         </button>
+    </>
+  );
+  const indicators = (
+    <>
+        {/* #660: the single chat's Unread DMs button, with the same number. The wrapper (no box of its
+            own) keeps the toolbar's plain button look off it, so it stays red. */}
+        {member && (
+          <span style={{ display: "contents" }}>
+            <UnreadDmsButton shape={mobile ? "phone" : "header"} onShow={dms.show} />
+          </span>
+        )}
+        {/* #415: a pause marker while Trader Radio plays and no Gainers card is on screen. */}
+        {!layout.some((slot, index) => (mobile ? index === active : true) && slot?.type === "room" && slot.source === "gainers") && (
+          <ChatRadio shape="pill" />
+        )}
+    </>
+  );
+  const tools = (
+    <>
         {/* Booker Bot, for whoever has it in the single chat. Its actions name the card they act on. */}
         {props.helperOn && props.accountId && (
           <MultiViewHelp
@@ -768,6 +727,71 @@ function SixContents(props: PublicChatProps) {
             productUpdates={!!props.bootstrap?.featureChannel}
             canAccessSuperstar={Boolean(options?.apps?.includes("superstar"))}
           />
+        )}
+    </>
+  );
+  return (
+    <ChatActivityProvider memberId={member?.id}>
+    <StageRoomsContext.Provider value={stageRooms}>
+    <div
+      className={`${publicStyles.themeScope} ${quad.page} ${styles.page}`}
+      data-theme={theme}
+      data-palette={palette}
+      ref={root}
+      data-six-view
+    >
+      <ChatProfileSettings accountId={props.accountId} member={member ?? null} showYourAi={props.showYourAi} />
+      <ChatAppControls version={props.appVersion ?? "development"} />
+      {/* Big news: one card under the toolbar, until it is opened or closed. */}
+      {member && ready && (
+        <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
+          <BigNewsLater mayLeave={guard} />
+        </PanelErrorBoundary>
+      )}
+      {/* #669: the count in the browser tab's title and the red dot on its icon. */}
+      {member && <ChatTabCount memberName={member.display_name} />}
+      {/* #668: the red Go Live alert, for a webinar in a room that is on no card (computer only). */}
+      {member && !mobile && (
+        <GoLiveAlertStack
+          memberId={member.id}
+          accountId={props.accountId}
+          on={ready}
+          viewingRooms={[...cardRooms, ...videoRooms]}
+          allowedRooms={allowedRooms}
+        />
+      )}
+      <header data-news-header className={quad.toolbar}>
+        {juniper ? (
+          <Bar view={"Six"} guard={guard} member={member} actions={actions}>
+            {indicators}{tools}
+          </Bar>
+        ) : (
+          <>
+        <a
+          href="/chat"
+          onClick={(e) => {
+            if (!guard()) e.preventDefault();
+          }}
+        >
+          ← Single chat
+        </a>
+        <h1>Six view</h1>
+        {indicators}
+        <nav className={styles.viewSwitch} aria-label="Multi-card view">
+          <a
+            href="/chat/quad"
+            onClick={(e) => {
+              if (!guard()) e.preventDefault();
+            }}
+          >
+            Quad
+          </a>
+          <a href="/chat/six" aria-current="page">
+            Six
+          </a>
+        </nav>
+        {actions}{tools}
+          </>
         )}
       </header>
       {(error || notice) && (
@@ -839,16 +863,17 @@ function SixContents(props: PublicChatProps) {
                       headerClassName={`${quad.paneHeader} ${styles.cardHeader}`}
                       bodyClassName={quad.body}
                       header={<>
+                      {juniper && <Card name={slot?.source || slot?.type || "chat"} />}
                       <h2 id={headingId} className={styles.cardTitle}>
                         <span className={quad.srOnly}>Card {index + 1}: </span>
-                        {definition && (slot?.type === "room" || slot?.type === "dm") && (
+                        {!juniper && definition && (slot?.type === "room" || slot?.type === "dm") && (
                           <span className={styles.cardKind}>{slot?.type === "room" ? "#" : "DM"}</span>
                         )}
                         {title}
                       </h2>
                       {/* #505: this card's room is live: Watch live opens the stage in a tab of its own. */}
                       {slot?.type === "room" && !mobile && liveRooms.has(slot.source as ChatRoom) && (
-                        <StageWatchLive room={slot.source} roomLabel={title} compact />
+                        <StageWatchLive room={slot.source} roomLabel={title} juniper={juniper} compact />
                       )}
                       {slot?.type === "room" && slot.source === "gainers" && <ChatRadio room shape="pane" />}
                       {component?.skipLatest && (

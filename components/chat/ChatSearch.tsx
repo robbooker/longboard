@@ -35,10 +35,12 @@ function openOnClick(event: MouseEvent<HTMLElement>, open: () => void) {
 export default function ChatSearch({
   room,
   allowedRooms,
+  request,
   canUseSemanticSearch = true,
   onOpen,
   canOpen,
 }: {
+  request?: { query: string };
   room: ChatRoom;
   allowedRooms: readonly ChatRoom[];
   /** #549: false for public-webinar-only sign-ins (keyword search only, no paid embeddings). */
@@ -52,6 +54,12 @@ export default function ChatSearch({
   const nameLabel = useChatNameLabel();
   const timeZone = useChatTimeZone();
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    if (request) {
+      setQuery(request.query);
+      document.getElementById(queryId)?.focus();
+    }
+  }, [request, queryId]);
   const [scope, setScope] = useState<string>(
     options.some((option) => option.value === room) ? room : (options[0]?.value ?? "social"),
   );

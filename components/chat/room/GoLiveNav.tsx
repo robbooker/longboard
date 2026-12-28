@@ -63,6 +63,7 @@ export default function GoLiveNav({
   studioMemberRooms,
   allowedRooms,
   schedule,
+  onChecked,
   onShown,
 }: {
   memberId: string | null | undefined;
@@ -76,6 +77,7 @@ export default function GoLiveNav({
   /** Server-loaded real webinar schedule; undefined falls back to WEBINAR_SCHEDULE. */
   schedule?: GoLiveScheduleInput;
   /** #663: told whether the list draws anything (no webinars: nothing), for the Arrange panel. */
+  onChecked?: (rooms: Partial<Record<ChatRoom, boolean>>) => void;
   onShown?: (shown: boolean) => void;
 }) {
   const { folded, setFolded } = useSidebarFolds(memberId);
@@ -98,6 +100,11 @@ export default function GoLiveNav({
     [items],
   );
   const checkKey = isFolded ? todayKey : roomsKey;
+  useEffect(() => {
+    if (onChecked) onChecked(Object.fromEntries(
+      (checkKey.split(",").filter(Boolean) as ChatRoom[]).map(slug => [slug, studioLive.has(slug) || states?.[slug] === "live"])
+    ));
+  }, [checkKey, onChecked, studioLive, states]);
   const checkedKeyRef = useRef(checkKey);
   const shown = items.length > 0;
   useEffect(() => onShown?.(shown), [onShown, shown]);

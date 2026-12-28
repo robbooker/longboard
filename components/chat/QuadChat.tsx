@@ -1,4 +1,5 @@
 "use client";
+import { Bar, Card, useDesktop } from "./juniper/lazy";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openChatPopout } from "@/lib/chatPopout";
@@ -44,6 +45,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
   const panes = dual ? 2 : 4;
   // #407: the same app-wide theme as the single chat; the toolbar, card headers and every card follow it.
   const { theme, palette } = useChatTheme(props.initialTheme, props.accountId);
+  const juniper = useDesktop(theme);
   const updates = useChatUpdates()!;
   const identity = useChatIdentity();
   const member =
@@ -293,45 +295,22 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
       (mobile ? index === active : expanded === null || expanded === index) &&
       choices.find((c) => c.key === key)?.room === "gainers",
   );
-  return (
-    <div
-      className={`${publicStyles.themeScope} ${styles.page}`}
-      data-theme={theme}
-      data-palette={palette}
-      data-panes={panes}
-      ref={root}
-    >
-      <ChatProfileSettings accountId={props.accountId} member={member ?? null} showYourAi={props.showYourAi} />
-      <ChatAppControls version={props.appVersion ?? "development"} />
-      {/* Big news: one card under the toolbar, until it is opened or closed. */}
-      {member && ready && (
-        <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
-          <BigNewsLater mayLeave={guard} />
-        </PanelErrorBoundary>
-      )}
-      {/* #669: the count in the browser tab's title and the red dot on its icon. */}
-      {member && <ChatTabCount memberName={member.display_name} />}
-      {/* #668: the red Go Live alert, for a webinar in a room that is on no pane (computer only). */}
-      {member && !mobile && (
-        <GoLiveAlertStack
-          memberId={member.id}
-          accountId={props.accountId}
-          on={ready}
-          viewingRooms={[...paneRooms, ...videoRooms]}
-          allowedRooms={props.allowedRooms}
-        />
-      )}
-      <header data-news-header className={styles.toolbar}>
-        <a
-          href="/chat"
-          onClick={(e) => {
-            if (!guard()) e.preventDefault();
-            else if (dual) chooseDualView(false);
+  const actions = (
+    <>
+        {/* #420: themes and colours are in Profile settings (its Look section). */}
+        {!juniper && (<button onClick={() => window.dispatchEvent(new Event("chat-open-profile-settings"))}>
+          Profile settings</button>)}
+        <button
+          onClick={() => {
+            if (guard()) window.dispatchEvent(new Event("chat-refresh-app"));
           }}
         >
-          ← Single chat
-        </a>
-        <h1>{dual ? "Dual view" : "Quad view"}</h1>
+          Refresh app
+        </button>
+    </>
+  );
+  const indicators = (
+    <>
         {/* #660: the single chat's Unread DMs button, with the same number. The wrapper (no box of its
             own) keeps the toolbar's plain button look off it, so it stays red. */}
         {member && (
@@ -341,29 +320,10 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
         )}
         {/* #415: a pause marker while Trader Radio plays and no Gainers pane is on screen. */}
         {!gainersShown && <ChatRadio shape="pill" />}
-        {/* #379: Six is a sibling view; offered only where three cards across fit. */}
-        {!dual && (
-          <a
-            className={styles.sixLink}
-            href="/chat/six"
-            onClick={(e) => {
-              if (!guard()) e.preventDefault();
-            }}
-          >
-            Six view →
-          </a>
-        )}
-        {/* #420: themes and colours are in Profile settings (its Look section). */}
-        <button onClick={() => window.dispatchEvent(new Event("chat-open-profile-settings"))}>
-          Profile settings
-        </button>
-        <button
-          onClick={() => {
-            if (guard()) window.dispatchEvent(new Event("chat-refresh-app"));
-          }}
-        >
-          Refresh app
-        </button>
+    </>
+  );
+  const tools = (
+    <>
         {/* Booker Bot, for whoever has it in the single chat. Its actions name the pane they act on. */}
         {props.helperOn && props.accountId && (
           <MultiViewHelp
@@ -400,6 +360,69 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
               place: (index, room) => place(index, `room:${room}`),
             }}
           />
+        )}
+    </>
+  );
+  return (
+    <div
+      className={`${publicStyles.themeScope} ${styles.page}`}
+      data-theme={theme}
+      data-palette={palette}
+      data-panes={panes}
+      ref={root}
+    >
+      <ChatProfileSettings accountId={props.accountId} member={member ?? null} showYourAi={props.showYourAi} />
+      <ChatAppControls version={props.appVersion ?? "development"} />
+      {/* Big news: one card under the toolbar, until it is opened or closed. */}
+      {member && ready && (
+        <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
+          <BigNewsLater mayLeave={guard} />
+        </PanelErrorBoundary>
+      )}
+      {/* #669: the count in the browser tab's title and the red dot on its icon. */}
+      {member && <ChatTabCount memberName={member.display_name} />}
+      {/* #668: the red Go Live alert, for a webinar in a room that is on no pane (computer only). */}
+      {member && !mobile && (
+        <GoLiveAlertStack
+          memberId={member.id}
+          accountId={props.accountId}
+          on={ready}
+          viewingRooms={[...paneRooms, ...videoRooms]}
+          allowedRooms={props.allowedRooms}
+        />
+      )}
+      <header data-news-header className={styles.toolbar}>
+        {juniper ? (
+          <Bar view={dual ? "Dual" : "Quad"} guard={guard} member={member} updates={!!props.bootstrap?.featureChannel} superstar={choices.some(c => c.app === "superstar")} actions={actions}>
+            {indicators}{tools}
+          </Bar>
+        ) : (
+          <>
+        <a
+          href="/chat"
+          onClick={(e) => {
+            if (!guard()) e.preventDefault();
+            else if (dual) chooseDualView(false);
+          }}
+        >
+          ← Single chat
+        </a>
+        <h1>{dual ? "Dual view" : "Quad view"}</h1>
+        {indicators}
+        {/* #379: Six is a sibling view; offered only where three cards across fit. */}
+        {!dual && (
+          <a
+            className={styles.sixLink}
+            href="/chat/six"
+            onClick={(e) => {
+              if (!guard()) e.preventDefault();
+            }}
+          >
+            Six view →
+          </a>
+        )}
+        {actions}{tools}
+          </>
         )}
       </header>
       {(error || notice) && (
@@ -452,6 +475,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   headerClassName={styles.paneHeader}
                   bodyClassName={styles.body}
                   header={<>
+                  {juniper && <Card name={choice?.room ?? choice?.app ?? (choice?.video ? "video" : "chat")} />}
                   <label className={styles.selectLabel}>
                     <span className={styles.srOnly}>Conversation in pane {index + 1}</span>
                     <select value={key} onChange={(e) => change(index, e.target.value)}>
@@ -461,7 +485,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   </label>
                   {/* #505: this pane's room is live: Watch live opens the stage in a tab of its own. */}
                   {choice?.room && !mobile && liveRooms.has(choice.room) && (
-                    <StageWatchLive room={choice.room} roomLabel={choice.label} compact />
+                    <StageWatchLive room={choice.room} roomLabel={choice.label} juniper={juniper} compact />
                   )}
                   {choice?.room === "gainers" && <ChatRadio room shape="pane" />}
                   {choice?.room === "gainers" && (

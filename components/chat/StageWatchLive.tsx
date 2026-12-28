@@ -5,7 +5,7 @@
 import { stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
 import styles from "./PublicChat.module.css";
 
-export default function StageWatchLive({ room, roomLabel, compact }: { room: string; roomLabel?: string; compact?: boolean }) {
+export default function StageWatchLive({ room, roomLabel, compact, juniper }: { juniper?: boolean; room: string; roomLabel?: string; compact?: boolean }) {
   return (
     <a
       {...stageWatchLink(room)}
@@ -18,9 +18,10 @@ export default function StageWatchLive({ room, roomLabel, compact }: { room: str
     >
       <b>
         <i aria-hidden="true" />
-        LIVE
+        {juniper ? "On air" : "LIVE"}
       </b>
-      <span>{compact ? "Watch" : "Watch live"}</span>
+      {juniper && !compact && <span>Watch</span>}
+      {!juniper && <span>{compact ? "Watch" : "Watch live"}</span>}
     </a>
   );
 }

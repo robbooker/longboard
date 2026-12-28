@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./PublicChat.module.css";
 
 // A disclosure of ordinary buttons/links: native Tab navigation, no menu-role trap.
-export default function ChatHeaderMenu({ children }: { children: (close: () => void) => ReactNode }) {
+export default function ChatHeaderMenu({ children, trigger: icon }: { trigger?: ReactNode; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -49,11 +49,11 @@ export default function ChatHeaderMenu({ children }: { children: (close: () => v
         aria-controls="chat-settings-panel"
         onClick={() => setOpen(!open)}
       >
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        {icon ?? <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="2" />
           <circle cx="12" cy="12" r="2" />
           <circle cx="19" cy="12" r="2" />
-        </svg>
+        </svg>}
       </button>
       {open ? (
         <div

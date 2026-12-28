@@ -31,6 +31,7 @@ export type RoomMessageListProps = {
   gainers: boolean;
   recordings: boolean;
   announcement: boolean;
+  juniper?: boolean;
   themeReady: boolean;
   unreadStart: string | null;
   /** When the room finished loading; newer messages slide in. 0 while loading. */
@@ -67,6 +68,7 @@ function RoomMessageList({
   gainers,
   recordings,
   announcement,
+  juniper,
   themeReady,
   unreadStart,
   loadedAt,
@@ -194,6 +196,7 @@ function RoomMessageList({
               </div>
             )}
             <RoomMessageRow
+              juniperBot={juniper && !!message.bot_slug}
               pinControls={pinControls}
               continued={placement.continued}
               inGroup={group.inGroup}

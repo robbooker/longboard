@@ -4,6 +4,17 @@
   "ignore": ["**/__tests__/**","**/*.test.*","scripts/tests/**"],
   "areas": [
     {
+      "id": "juniper",
+      "name": "Juniper layout",
+      "protects": "The Juniper chat layout, room shortcuts, toolbar and live and gainers cards.",
+      "files": ["components/chat/juniper/**"],
+      "public": [
+        { "file": "components/chat/juniper/layout.ts", "offers": "Juniper visibility and access checks for the chat shell and sidebar." },
+        { "file": "components/chat/juniper/lazy.ts", "offers": "Theme-gated components, eager layout styles and desktop breakpoint for chat." }
+      ],
+      "allowed": []
+    },
+    {
       "id": "gainers",
       "name": "Gainers",
       "protects": "The Gainers Table, the gainers room's alerts and news, the balloons, the lookups that fill in each stock's facts, and the daily gainers page.",
@@ -317,7 +328,7 @@
         { "file": "components/chat/stage/StagePhone.tsx", "offers": "The stage on a phone, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
         { "file": "components/chat/hooks/useStagePhone.ts", "offers": "Whether this screen should show the phone stage, asked by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
         { "file": "components/chat/hooks/useStageStatus.ts", "offers": "A room's live-video state, kept up to date, for the chat screen and the pop-out chat.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/popout/ChatOnlyWindow.tsx"] },
-        { "file": "components/chat/hooks/useStageLiveRooms.ts", "offers": "Which rooms are live right now, for the Quad and Six views.", "onlyFrom": ["components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
+        { "file": "components/chat/hooks/useStageLiveRooms.ts", "offers": "Which rooms are live right now, for the Quad and Six views.", "onlyFrom": ["components/chat/juniper/Navigation.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
         { "file": "components/chat/StageWatchLive.tsx", "offers": "The Watch live button in the room header and the multi-room views.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
         { "file": "components/chat/popout/HostPanelPopoutButton.tsx", "offers": "The button in the room header that opens the pop-out host panel.", "onlyFrom": ["components/chat/room/ChatHeader.tsx"] },
         { "file": "components/chat/cards/LiveVideoCard.tsx", "offers": "The Live video card in the Quad and Six views.", "onlyFrom": ["components/chat/cards/cardComponents.tsx", "components/chat/QuadChat.tsx"] },
@@ -566,7 +577,7 @@
         "app/api/chat/activity/**"
       ],
       "public": [
-        { "file": "components/chat/ChatActivityBell.tsx", "offers": "The bell and its list, in the room header and the Six view's toolbar; and the four calls the chat screen uses to open what a notification or pop-up alert points at.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/SixChat.tsx", "components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/ChatActivityBell.tsx", "offers": "The bell and its list, in the room header and the Six view's toolbar; and the four calls the chat screen uses to open what a notification or pop-up alert points at.", "onlyFrom": ["components/chat/juniper/Bar.tsx", "components/chat/room/ChatHeader.tsx", "components/chat/SixChat.tsx", "components/chat/PublicChat.tsx"] },
         { "file": "components/chat/ChatActivityContext.tsx", "offers": "The page's one shared read of the bell: the provider each chat screen wraps itself in, and the hook that hands the unread counts to whatever shows them (the sidebar, pins, the tab title, the Go live alerts, the helper)." },
         { "file": "components/chat/ChatToasts.tsx", "offers": "The pop-up alerts, shown by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
         { "file": "components/chat/BigNewsLater.tsx", "offers": "One news card for the whole chat page, once it has started.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },

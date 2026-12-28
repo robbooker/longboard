@@ -492,7 +492,7 @@ try{
  for(const L of [
   {id:'juniper',label:'Juniper',from:'clean',ownFont:false,shell:'20px',heading:'none',
    here:{fill:'rgb(247, 247, 247)',words:'rgb(34, 34, 34)',mark:/^rgb\(34, 34, 34\) 0px 0px 0px 2px inset$/},
-   box:{edge:'rgb(34, 34, 34)',ring:/^rgb\(34, 34, 34\) 0px 0px 0px 1px, rgba\(0, 0, 0, 0\.1\) 0px 4px 14px 0px$/,radius:24},
+   box:{edge:'rgb(34, 34, 34)',ring:/^rgb\(34, 34, 34\) 0px 0px 0px 1px, rgba\(0, 0, 0, 0\.1\) 0px 4px 14px 0px$/,radius:999},
    page:l=>l.page>0.95&&l.panel>0.95,pageSays:'a white panel on a white page'},
   {id:'linden',label:'Linden',from:'juniper',ownFont:true,shell:'8px',heading:'uppercase',
    here:{fill:'rgb(255, 255, 255)',words:'rgb(58, 73, 212)',mark:/rgba\(52, 62, 92, 0\.09\) 0px 0px 0px 1px/},
@@ -559,7 +559,7 @@ try{
   await look();
   // The message box while it is typed in: the look's own edge and ring, on its own corners.
   await page.click('textarea[aria-label^="Message "]');await page.keyboard.type(`Looks like ${L.label}`);await sleep(300);
-  const box=await page.$eval('textarea[aria-label^="Message "]',e=>{const c=getComputedStyle(e.parentElement);return {edge:c.borderTopColor,ring:c.boxShadow,radius:parseFloat(c.borderTopLeftRadius)};});
+  const box=await page.$eval('textarea[aria-label^="Message "]',(e,theme)=>{const c=getComputedStyle(theme==="juniper"?e.parentElement.parentElement:e.parentElement);return {edge:c.borderTopColor,ring:c.boxShadow,radius:parseFloat(c.borderTopLeftRadius)};},L.id);
   assert.equal(box.edge,L.box.edge,`the message box's edge ${JSON.stringify(box)}`);
   assert.match(box.ring,L.box.ring,`and its ring ${JSON.stringify(box)}`);
   assert.equal(box.radius,L.box.radius,`and its corners ${JSON.stringify(box)}`);
