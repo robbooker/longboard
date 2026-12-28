@@ -30,7 +30,9 @@ try{
  await menu(bob);await pinButton(bob);await clickText(bob,'Pin LB');await bob.waitForSelector('[data-chat-pins="option"] button[aria-pressed=true]');assert.equal(await bob.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await bob.keyboard.press('Escape');
  // The nav drawer exposes the same Pinned section on mobile.
  const mobileButton=await bob.$('button[aria-label="Open room navigation"]');if(mobileButton)await mobileButton.click();await bob.screenshot({path:'/tmp/chat-pins-mobile.png'});
- await alice.click('[aria-label="Unpin Social"]');await alice.waitForSelector('[aria-label="Open pinned Social"]',{hidden:true});await alice.reload({waitUntil:'domcontentloaded'});await pinReady(alice,'LB');assert.deepEqual((await pins(alice)).map(p=>p.room||p.conversationId),['main',dm]);
+ await alice.click('[aria-label="Unpin Social"]');await alice.waitForSelector('[aria-label="Open pinned Social"]',{hidden:true});
+ // The page's own read must be answered before Bob is blocked below: answered after, it rightly drops his pin before the click.
+ const ownRead=alice.waitForResponse(r=>r.url().endsWith('/api/chat/pins')&&r.request().method()==='GET');await alice.reload({waitUntil:'domcontentloaded'});await pinReady(alice,'LB');await(await ownRead).text();assert.deepEqual((await pins(alice)).map(p=>p.room||p.conversationId),['main',dm]);
  // Revalidation prevents a stale pinned DM from opening after blocking.
  await alice.evaluate(async id=>fetch('/api/chat/inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'block',target:id})}),dm);await alice.click('[aria-label="Open pinned Bob"]');await alice.waitForSelector('[aria-label="Open pinned Bob"]',{hidden:true});assert.deepEqual((await pins(alice)).map(p=>p.room),['main']);
  // Current room catalog includes Gainers, independently of the original favorite constraint.
