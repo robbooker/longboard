@@ -43,12 +43,18 @@ export function MuseConnectSteps({ address }: { address: string }) {
   );
 }
 
-/** Step 3 alone, shown in the wake-up section when the connected app is Muse. */
-export function MuseWakeSteps() {
+/** Step 3 alone, shown once Muse is connected and in the wake-up section. */
+export function MuseWakeSteps({
+  title = "With Muse",
+  text = "Send Muse this message so it answers you here.",
+}: {
+  title?: string;
+  text?: string;
+}) {
   return (
     <div className={`${styles.card} ${styles.cardRaised}`} data-muse-wake="">
-      <h3>With Muse</h3>
-      <p className={styles.text}>Send Muse this message so it answers you here.</p>
+      <h3>{title}</h3>
+      <p className={styles.text}>{text}</p>
       <CopyMessageBox
         text={MUSE_SCHEDULE_REQUEST}
         dataName="muse-schedule"

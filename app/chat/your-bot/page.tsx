@@ -5,7 +5,6 @@ import YourAiClient from "@/components/chat/yourAi/YourAiClient";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { canOpenYourAiPage, yourAiCanonicalRedirect } from "@/lib/bringAi/access";
 import { cold, resource } from "@/lib/bringAi/server";
-import { isChatAdmin } from "@/lib/chatRole";
 import { requireChatUser } from "@/lib/chatAuth";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { michroma } from "@/lib/fonts/chatBladeFont";
@@ -36,7 +35,6 @@ export default async function YourAiPage({ searchParams }: { searchParams: Promi
   return (
     <YourAiClient
       key={auth.user.id + query.toString()}
-      showMuse={isChatAdmin(auth)}
       botId={bot}
       addingTo={add}
       initialTheme={chatLookFromCookies(await cookies())}
