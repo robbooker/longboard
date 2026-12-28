@@ -18,6 +18,7 @@ import {
   formatPercent,
   formatPrice,
   formatShares,
+  splitDeskAges,
   staleLimitLabel,
   tone,
   type DeskBy,
@@ -232,6 +233,7 @@ function Side({ side }: { side: string | null }) {
 function AccountStrip({ desk }: { desk: DeskView }) {
   const { account } = desk;
   const { gross, long, short } = account.exposure;
+  const showExposure = !desk.readAt || (desk.readAt.positions !== null && !desk.positions.some((p) => p.missingPnl));
   const longShare = gross > 0 ? Math.round((long / (long + short || 1)) * 100) : 50;
   return (
     <section className={styles.strip} aria-label="Account" data-desk-section="account">
@@ -250,7 +252,7 @@ function AccountStrip({ desk }: { desk: DeskView }) {
       <div className={styles.tile}>
         <span className={styles.label}>Open P&amp;L</span>
         <Money value={account.openPnl} sign className={styles.tileNumber} />
-        <span className={styles.note}>{desk.positions.length} positions</span>
+        {desk.readAt?.positions !== null && <span className={styles.note}>{desk.positions.length} positions</span>}
       </div>
       <div className={styles.tile}>
         <span className={styles.label}>Equity</span>
@@ -262,21 +264,36 @@ function AccountStrip({ desk }: { desk: DeskView }) {
       </div>
       <div className={styles.tile}>
         <span className={styles.label}>Exposure</span>
-        <Money value={gross} className={styles.tileNumber} />
-        <span className={styles.bar} aria-hidden="true">
-          <span className={styles.barLong} style={{ width: `${longShare}%` }} />
-        </span>
-        <span className={styles.note}>
-          <span>
-            <i className={styles.keyLong} aria-hidden="true" />
-            Long <span className={styles.num}>{formatMoney(long, { cents: false })}</span>
-          </span>
-          <span>
-            <i className={styles.keyShort} aria-hidden="true" />
-            Short <span className={styles.num}>{formatMoney(short, { cents: false })}</span>
-          </span>
-        </span>
+        <Money value={showExposure ? gross : account.reportedExposure ?? null} className={styles.tileNumber} />
+        {showExposure && (
+          <>
+            <span className={styles.bar} aria-hidden="true">
+              <span className={styles.barLong} style={{ width: `${longShare}%` }} />
+            </span>
+            <span className={styles.note}>
+              <span>
+                <i className={styles.keyLong} aria-hidden="true" />
+                Long <span className={styles.num}>{formatMoney(long, { cents: false })}</span>
+              </span>
+              <span>
+                <i className={styles.keyShort} aria-hidden="true" />
+                Short <span className={styles.num}>{formatMoney(short, { cents: false })}</span>
+              </span>
+            </span>
+          </>
+        )}
       </div>
+    </section>
+  );
+}
+
+function UnavailablePositions() {
+  return (
+    <section className={styles.panel} data-desk-section="positions" data-desk-unavailable="positions">
+      <h3 className={styles.heading}>Open positions</h3>
+      <p className={styles.staleNote} role="status">
+        TradeZero isn&apos;t answering. Your positions can&apos;t be shown right now. Check them in TradeZero.
+      </p>
     </section>
   );
 }
@@ -294,7 +311,9 @@ function PositionsTable({
   selectedPositionId: string | null;
   onSelectPosition: (position: DeskPosition) => void;
 }) {
+  if (desk.readAt?.positions === null) return <UnavailablePositions />;
   const { totals } = desk;
+  const missingPnl = desk.positions.some((p) => p.missingPnl);
   return (
     <section className={styles.panel} aria-labelledby="desk-positions" data-desk-section="positions">
       <h3 className={styles.heading} id="desk-positions">
@@ -345,11 +364,11 @@ function PositionsTable({
                   <td><Side side={p.side} /></td>
                   <td className={`${styles.right} ${styles.num}`}>{formatShares(p.shares)}</td>
                   <td className={`${styles.right} ${styles.num}`}>{formatPrice(p.avgPrice)}</td>
-                  <td className={`${styles.right} ${styles.num}`}>{formatPrice(p.last)}</td>
-                  <td className={styles.right}><Money value={p.openPnl} sign /></td>
-                  <td className={styles.right}><Percent value={p.openPnlPct} /></td>
+                  <td className={`${styles.right} ${styles.num}`}>{p.missingPnl ? <Missing /> : formatPrice(p.last)}</td>
+                  <td className={styles.right}><Money value={p.missingPnl ? null : p.openPnl} sign /></td>
+                  <td className={styles.right}>{p.missingPnl ? <Missing /> : <Percent value={p.openPnlPct} />}</td>
                   <td className={styles.right}><Money value={p.dayPnl} sign /></td>
-                  <td className={styles.right}><Money value={p.exposure} /></td>
+                  <td className={styles.right}><Money value={p.missingPnl ? null : p.exposure} /></td>
                   <td className={`${styles.right} ${styles.num} ${styles.muted}`}>{deskClock(p.openedAt, now)}</td>
                   <td><By who={p.openedBy} /></td>
                 </tr>
@@ -360,10 +379,10 @@ function PositionsTable({
             <tr data-desk-totals>
               <th className={styles.symbol} scope="row">Total</th>
               <td className={styles.muted} colSpan={4}>{totals.count} positions</td>
-              <td className={styles.right}><Money value={totals.openPnl} sign /></td>
-              <td className={styles.right}><Percent value={totals.openPnlPct} /></td>
+              <td className={styles.right}><Money value={missingPnl ? null : totals.openPnl} sign /></td>
+              <td className={styles.right}>{missingPnl ? <Missing /> : <Percent value={totals.openPnlPct} />}</td>
               <td className={styles.right}><Money value={totals.dayPnl} sign /></td>
-              <td className={styles.right}><Money value={totals.exposure} /></td>
+              <td className={styles.right}><Money value={missingPnl ? null : totals.exposure} /></td>
               <td colSpan={2} />
             </tr>
           </tfoot>
@@ -1697,20 +1716,44 @@ function OrdersTable({
     }
   };
 
-  const openCount = desk.orders.length;
+  const confirmOne = (activeConfirm: CancelOrderConfirmation, label: string, prompt: string) => (
+    <span className={styles.confirmInline} role="group" aria-label={`Cancel ${label} order`}>
+      <span className={styles.confirmPrompt}>{prompt}</span>
+      <button
+        type="button"
+        className={styles.cancelConfirmBtn}
+        disabled={cancelingId === activeConfirm.orderId}
+        onClick={() => void handleCancelOne(activeConfirm)}
+        data-desk-cancel-confirm={activeConfirm.orderId}
+      >
+        {cancelingId === activeConfirm.orderId ? "…" : "Confirm"}
+      </button>
+      <button
+        type="button"
+        className={styles.inlineBtn}
+        disabled={cancelingId === activeConfirm.orderId}
+        onClick={() => setConfirmCancelOrder(null)}
+      >
+        Keep
+      </button>
+    </span>
+  );
+  const unread = desk.readAt?.orders === null;
+  const openCount = unread ? null : desk.orders.length;
 
   return (
-    <section className={styles.panel} aria-labelledby="desk-orders" data-desk-section="orders">
+    <section className={styles.panel} aria-labelledby="desk-orders" data-desk-section="orders" data-desk-unavailable={unread ? "orders" : undefined}>
       <div className={styles.panelHead}>
         <h3 className={styles.heading} id="desk-orders">
-          Open orders <span className={styles.count}>{openCount}</span>
+          Open orders {openCount !== null && <span className={styles.count}>{openCount}</span>}
         </h3>
-        {canTrade && (openCount > 0 || confirmCancelAll !== null) && (
+        {canTrade && (Boolean(openCount) || confirmCancelAll !== null) && (
           <div className={styles.cancelAllWrap}>
             {confirmCancelAll ? (
               <div className={styles.confirmInline} role="group" aria-label="Confirm cancel all">
                 <span className={styles.confirmPrompt}>
-                  Cancel all {confirmCancelAll.count} open {confirmCancelAll.count === 1 ? "order" : "orders"}?
+                  {unread ? "Cancel all open orders? The current count is unavailable." :
+                    `Cancel all ${confirmCancelAll.count} open ${confirmCancelAll.count === 1 ? "order" : "orders"}?`}
                 </span>
                 <button
                   type="button"
@@ -1736,7 +1779,7 @@ function OrdersTable({
                 className={styles.cancelAllBtn}
                 disabled={cancelingAll || !accountId || !generation}
                 onClick={() => {
-                  if (!accountId || !generation) return;
+                  if (!accountId || !generation || !openCount) return;
                   setConfirmCancelOrder(null);
                   setConfirmCancelAll({ accountId, generation, count: openCount });
                 }}
@@ -1756,6 +1799,14 @@ function OrdersTable({
           {cancelNotice.text}
         </p>
       )}
+      {unread ? (
+        <>
+          {canTrade && confirmCancelOrder && confirmOne(confirmCancelOrder, confirmCancelOrder.orderId, `Cancel order ${confirmCancelOrder.orderId}?`)}
+          <p className={styles.staleNote} role="status">
+            TradeZero isn&apos;t answering. Your orders can&apos;t be shown right now. Check them in TradeZero.
+          </p>
+        </>
+      ) : (
       <div className={styles.frame} tabIndex={0} aria-label="Open orders, scrolls">
         <table className={styles.table}>
           <thead>
@@ -1816,26 +1867,7 @@ function OrdersTable({
                           {o.status === "Pending cancel" ? "Canceling…" : "—"}
                         </span>
                       ) : activeConfirm ? (
-                        <span className={styles.confirmInline} role="group" aria-label={`Cancel ${o.symbol} order`}>
-                          <span className={styles.confirmPrompt}>Cancel this order?</span>
-                          <button
-                            type="button"
-                            className={styles.cancelConfirmBtn}
-                            disabled={isCanceling}
-                            onClick={() => void handleCancelOne(activeConfirm)}
-                            data-desk-cancel-confirm={o.id}
-                          >
-                            {isCanceling ? "…" : "Confirm"}
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.inlineBtn}
-                            disabled={isCanceling}
-                            onClick={() => setConfirmCancelOrder(null)}
-                          >
-                            Keep
-                          </button>
-                        </span>
+                        confirmOne(activeConfirm, o.symbol, "Cancel this order?")
                       ) : (
                         <span className={styles.rowActions}>
                           <button
@@ -1875,6 +1907,7 @@ function OrdersTable({
           </tbody>
         </table>
       </div>
+      )}
     </section>
   );
 }
@@ -1897,6 +1930,7 @@ function doneStatusAttr(status: DeskDoneOrder["status"]): string {
 }
 
 function DoneOrdersTable({ desk }: { desk: DeskView }) {
+  if (desk.readAt?.orders === null) return null;
   const doneOrders = Array.isArray(desk.doneOrders) ? desk.doneOrders : [];
   return (
     <section className={styles.panel} aria-labelledby="desk-done-orders" data-desk-section="done-orders">
@@ -2313,8 +2347,18 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
     );
   const { desk, skew, owner, canReadGainers, tradezero, unconfirmedOrder } = state;
   // Ages come from the server's clock, so a browser clock that is off doesn't make the data look stale.
-  const age = nowMs - skew - Date.parse(desk.updatedAt);
-  const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
+  const freshness = (at: string) => deskFreshness(nowMs - skew - Date.parse(at), desk.source, desk.staleAfterMs);
+  const fresh = desk.updatedAt ? freshness(desk.updatedAt) : null;
+  // Group equal ages, but name the sections when a partial read leaves a mix of ages.
+  const ages = new Map<string, string[]>();
+  const splitAges = splitDeskAges(desk.readAt);
+  if (splitAges && desk.readAt) {
+    for (const [key, at] of Object.entries(desk.readAt)) {
+      if (!at) continue;
+      const label = freshness(at).label;
+      ages.set(label, [...(ages.get(label) ?? []), key === "pnl" ? "P&L" : key]);
+    }
+  }
   const now = new Date(nowMs - skew);
   const tzConnected =
     tradezero?.status === "connected" &&
@@ -2363,7 +2407,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
     );
   return (
     <div className={styles.scroll} data-trading-desk data-desk-state="ready" data-compact={compact || undefined}>
-      <div className={styles.desk} data-desk-stale={fresh.stale || undefined}>
+      <div className={styles.desk} data-desk-stale={fresh?.stale || undefined}>
         <header className={styles.head}>
           <div className={styles.titleRow}>
             <h2 className={styles.title}>TradeZero</h2>
@@ -2390,10 +2434,12 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
                 Automated · {desk.automation === "running" ? "Running" : desk.automation === "paused" ? "Paused" : "Off"}
               </span>
             )}
-            <span className={styles.updated} data-desk-updated role="status" aria-live="off">
-              {fresh.stale && <i className={styles.warnMark} aria-hidden="true">!</i>}
-              {fresh.label}
-            </span>
+            {fresh && !splitAges && (
+              <span className={styles.updated} data-desk-updated role="status" aria-live="off">
+                {fresh.stale && <i className={styles.warnMark} aria-hidden="true">!</i>}
+                {fresh.label}
+              </span>
+            )}
             {owner && (
               <a
                 className={styles.stripLink}
@@ -2408,9 +2454,14 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
           </div>
         </header>
         <TradeZeroConnectionBar tradezero={tradezero} accountType={tzAccountType} owner={owner} onRefresh={refresh} />
-        {fresh.stale && (
+        {splitAges && Array.from(ages, ([label, sections]) => (
+          <div key={label} className={styles.updated} style={{ whiteSpace: "normal" }} data-desk-updated>{sections.join(", ")} · {label}</div>
+        ))}
+        {fresh?.stale && (
           <p className={styles.staleNote} data-desk-stale-note>
-            No fresh numbers from the {desk.source} for over {staleLimitLabel(desk.staleAfterMs)}. What you see may be out of date.
+            {splitAges
+              ? `Some readings are over ${staleLimitLabel(desk.staleAfterMs)} old. What you see may be out of date.`
+              : `No fresh numbers from the ${desk.source} for over ${staleLimitLabel(desk.staleAfterMs)}. What you see may be out of date.`}
           </p>
         )}
         {desk.feedErrors.length > 0 && (
