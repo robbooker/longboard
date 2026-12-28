@@ -1,5 +1,6 @@
-// Set to the launch day (YYYY-MM-DD, UTC) at merge.
-export const TOUR_AUTO_START_FROM: string | null = null;
+// The launch day (YYYY-MM-DD, UTC). An account made on or after it is offered the tour by itself, once.
+// Older accounts start it from the ••• menu or by typing "tour" in Find. null switches the automatic offer off.
+export const TOUR_AUTO_START_FROM: string | null = "2026-12-29";
 
 export function tourResult(value: unknown) {
   return value === "done" || value === "skipped" ? value : null;
