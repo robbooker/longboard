@@ -8,7 +8,7 @@ name: Chat browser tests (picked)
 # which still runs every test on each pull request. Names are the ones in
 # scripts/tests/browser-manifest.mjs (name or name:variant); a name that is not there fails the run.
 # pictures=true also keeps the screenshots the tests can save (in the run's "picked-browser-tests"
-# download, folder shots/).
+# download, folder shots/, one folder per test's own setting).
 on:
   workflow_dispatch:
     inputs:
@@ -30,7 +30,8 @@ jobs:
   picked:
     name: Picked browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # One runner, one test after another: long enough for the longest single test with all its parts.
+    timeout-minutes: 90
     env:
       # The same settings as the shards of "Chat browser tests".
       PUPPETEER_SKIP_DOWNLOAD: '1'
@@ -66,32 +67,48 @@ jobs:
           key: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
           restore-keys: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - name: Browser tests
+        # bash by name: with it GitHub adds pipefail, so a failure in the middle of a pipe stops the step.
+        shell: bash
         env:
           # Through the environment, never pasted into the script: the list is typed by a person.
           TESTS: ${{ inputs.tests }}
           PICTURES: ${{ inputs.pictures }}
         run: |
           set -f
-          if ! printf '%s' "$TESTS" | grep -Eq '^[A-Za-z0-9:_ -]+$'; then
-            echo "::error::tests may hold only test names (letters, digits, - _ :) with spaces between"
+          # Names and spaces only, on one line (a pattern checked line by line would let a second line through).
+          case "$TESTS" in
+            *[!A-Za-z0-9:_\ -]*)
+              echo "::error::tests may hold only test names (letters, digits, - _ :) with spaces between"
+              exit 1 ;;
+          esac
+          # Unquoted on purpose, here and below: one word per name. set -f keeps the shell from expanding anything in it.
+          set -- $TESTS
+          if [ "$#" -eq 0 ]; then
+            # With no names the runner would run every test, one after another, on this one machine.
+            echo "::error::name at least one test"
             exit 1
           fi
           # The runner takes a name it does not know for "nothing to run" and passes. Here that is a failure.
-          planned="$(node scripts/tests/run-browser-tests.mjs $TESTS --list | grep '^shard ' | tr ' ' '\n')"
-          for name in $TESTS; do
+          listing="$(node scripts/tests/run-browser-tests.mjs "$@" --list)"
+          planned="$(printf '%s\n' "$listing" | { grep '^shard ' || true; } | tr ' ' '\n')"
+          for name in "$@"; do
             case "$name" in chat-*) ;; *) name="chat-$name" ;; esac
             if ! printf '%s\n' "$planned" | grep -Eq "^${name}(:[A-Za-z0-9_-]+)?$"; then
-              echo "::error::no browser test is named $name (see scripts/tests/browser-manifest.mjs)"
+              echo "::error::no browser test that runs is named $name (see scripts/tests/browser-manifest.mjs)"
               exit 1
             fi
           done
           out="$RUNNER_TEMP/browser-tests"
           if [ "$PICTURES" = "true" ]; then
-            mkdir -p "$out/shots/arrange" "$out/shots/fold"
-            export CHAT_SHOT_DIR="$out/shots" ARRANGE_SHOTS="$out/shots/arrange" FOLD_SHOTS="$out/shots/fold"
+            # Each test names its own folder for pictures (CHAT_SHOT_DIR, FOLD_SHOTS, SCREENS, ...): every
+            # such name the tests read gets a folder of its own under shots/.
+            for var in $(grep -rhoE 'process\.env\.[A-Z][A-Z_]*' --include='*-browser.mjs' scripts/tests | sed 's/^process\.env\.//' | { grep -E '^(SHOTS|SCREENS|[A-Z_]+_(SHOTS|SCREENS|SHOT_DIR|SHOTS_DIR))$' || true; } | sort -u); do
+              mkdir -p "$out/shots/$var"
+              export "$var=$out/shots/$var"
+            done
           fi
-          # Unquoted on purpose: one argument per name. set -f keeps the shell from expanding anything in it.
-          node scripts/tests/run-browser-tests.mjs $TESTS --out "$out"
+          # One retry, as in the full job: a test that passes only on its second try is reported as flaky.
+          node scripts/tests/run-browser-tests.mjs "$@" --retries 1 --out "$out"
       - name: Keep logs, results and pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
