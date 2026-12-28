@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHAT_PALETTES, CHAT_THEME_VALUES, gainersThemeOf, isLightChatTheme } from "@/lib/chatTheme";
 import { CHAT_HELPER_THEMES } from "@/lib/chatHelperActions";
+import { CHAT_JUNIPER_FONT_CSS, CHAT_JUNIPER_FONT_URL, ensureChatJuniperFont } from "@/lib/chatJuniperFont";
 import { CHAT_LINDEN_FONT_CSS, CHAT_LINDEN_FONT_URL, ensureChatLindenFont } from "@/lib/chatLindenFont";
 
 const root = path.resolve(__dirname, "../..");
@@ -293,11 +294,25 @@ describe("Juniper and Linden", () => {
     expect(linden.pairs[name], `${name} ${linden.pairs[name].toFixed(2)}:1`).toBeGreaterThanOrEqual(OTHER);
   });
 
-  it("Juniper is set in the app's own sans: nothing is downloaded for it", () => {
-    expect(juniper.tokens["--chat-font-ui"]).toBeUndefined();
+  it("Juniper is set in Figtree, asked for only once the theme is on screen", () => {
     const base = rule(css.page, ".themeScope")["--chat-font-ui"];
     expect(base).toBe('system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif');
+    // Until the file is here, and for a letter it lacks, the app's own sans.
+    expect(juniper.tokens["--chat-font-ui"]).toBe(`"Juniper Figtree", ${base}`);
+    expect(juniper.tokens["font-family"]).toBe("var(--chat-font-ui)");
     for (const sheet of Object.values(css)) expect(sheet).not.toMatch(/@font-face|woff/);
+    expect(CHAT_JUNIPER_FONT_URL).toBe("/fonts/figtree/Figtree-var-latin.woff2");
+    expect(CHAT_JUNIPER_FONT_CSS).toContain('font-family:"Juniper Figtree"');
+    expect(CHAT_JUNIPER_FONT_CSS).toContain("font-weight:300 900");
+    expect(CHAT_JUNIPER_FONT_CSS).toContain("font-display:swap");
+    const served = readFileSync(path.join(root, "public", CHAT_JUNIPER_FONT_URL));
+    expect(served.subarray(0, 4).toString("latin1")).toBe("wOF2");
+    expect(served.length).toBeLessThan(40_000);
+    expect(raw("public/fonts/figtree/OFL.txt")).toContain("SIL Open Font License");
+    const hook = raw("components/chat/room/useChatTheme.ts");
+    expect(hook.match(/ensureChatJuniperFont\(\)/g)).toHaveLength(1);
+    expect(hook).toContain("if (juniper) ensureChatJuniperFont();");
+    for (const file of ["app/layout.tsx", "app/chat/page.tsx", "app/globals.css"]) if (existsSync(path.join(root, file))) expect(raw(file)).not.toMatch(/chatJuniperFont|fonts\/figtree\//);
   });
 
   it("Linden is set in Inter, asked for only once the theme is on screen", () => {
@@ -321,22 +336,25 @@ describe("Juniper and Linden", () => {
     for (const file of ["app/layout.tsx", "app/chat/page.tsx", "app/globals.css"]) if (existsSync(path.join(root, file))) expect(raw(file)).not.toMatch(/chatLindenFont|fonts\/inter\//);
   });
 
-  it("adds Linden's font rule to the page once, and never on the server", () => {
+  it.each([
+    ["Linden", "data-chat-linden-font", CHAT_LINDEN_FONT_CSS, ensureChatLindenFont],
+    ["Juniper", "data-chat-juniper-font", CHAT_JUNIPER_FONT_CSS, ensureChatJuniperFont],
+  ] as const)("adds %s's font rule to the page once, and never on the server", (_, attribute, fontCss, ensureFont) => {
     const added: Array<{ attrs: Record<string, string>; textContent: string }> = [];
     const doc = {
       createElement: () => {
         const el = { attrs: {} as Record<string, string>, textContent: "", setAttribute: (name: string, value: string) => void (el.attrs[name] = value) };
         return el;
       },
-      querySelector: (selector: string) => (selector === "style[data-chat-linden-font]" && added.length ? (added[0] as unknown as Element) : null),
+      querySelector: (selector: string) => (selector === `style[${attribute}]` && added.length ? (added[0] as unknown as Element) : null),
       head: { appendChild: (el: unknown) => (added.push(el as (typeof added)[number]), el) },
     };
-    ensureChatLindenFont(doc as unknown as Document);
-    ensureChatLindenFont(doc as unknown as Document);
+    ensureFont(doc as unknown as Document);
+    ensureFont(doc as unknown as Document);
     expect(added).toHaveLength(1);
-    expect(added[0].attrs).toEqual({ "data-chat-linden-font": "" });
-    expect(added[0].textContent).toBe(CHAT_LINDEN_FONT_CSS);
-    expect(() => ensureChatLindenFont(undefined)).not.toThrow();
+    expect(added[0].attrs).toEqual({ [attribute]: "" });
+    expect(added[0].textContent).toBe(fontCss);
+    expect(() => ensureFont(undefined)).not.toThrow();
   });
 
   it("Juniper has soft, rounded shapes: a 20px panel, pill controls, the room you are in outlined in ink", () => {

@@ -93,6 +93,7 @@ const server=createServer(async(req,res)=>{
  const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
  if(/^\/chat(?:\?|$|\/(?:six|dual|quad))/.test(req.url)){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}</style><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script src="/bundle.js"></script>');}
  if(['/bundle.js','/bundle.css'].includes(req.url)){res.setHeader('Content-Type',req.url.endsWith('css')?'text/css':'text/javascript');return res.end(await readFile(join(dir,req.url.slice(1))));}
+ if(req.url==='/fonts/figtree/Figtree-var-latin.woff2'){res.setHeader('Content-Type','font/woff2');return res.end(await readFile(join(root,'public',req.url)));}
  if(req.url==='/chat-sw.js'){res.setHeader('Content-Type','text/javascript');return res.end('');}
  if(req.url.startsWith('/api/chat/card-layout')){
   if(layoutStatus!==200)return send({error:'layout_unavailable'},layoutStatus);
@@ -127,6 +128,7 @@ try {
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no page overflow');
  if(shots)await p.screenshot({path:join(shots,'juniper-'+name+'.png')});
  };
+ const fontReady=p=>p.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Juniper Figtree')&&f.status==='loaded'));
  const start='/chat?room=main',box='textarea[aria-label^="Message "]';
  const once=async page=>{
  const n=await page.evaluate(()=>document.body.innerText.match(/\bon air\b/gi)?.length??0);
@@ -161,6 +163,7 @@ try {
  await visible(p,'[data-juniper-logo]');
  assert.equal(await p.$eval('[data-juniper-logo]',e=>e.textContent),'Booker App');
  await visible(p,'[data-juniper-strip]');
+ await fontReady(p);
  await p.waitForFunction(()=>document.querySelector('[data-juniper-gainers]')?.textContent.includes('ABCD'));
  await pause(900);
  assert.equal(await p.$('[data-juniper-watch]'),null);
