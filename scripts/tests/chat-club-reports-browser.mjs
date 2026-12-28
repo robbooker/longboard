@@ -84,7 +84,6 @@ const others = CLUB_REPORTS.filter((report) => report.slug !== slug);
 const path = "/chat/club-reports/" + slug;
 const inApp = "/chat?page=research-" + slug;
 const journal = "/chat/club-journal";
-const link = 'a[href="' + inApp + '"]';
 const reportPage = "[data-research=" + slug + "]";
 // The journal links to the newest report: for an admin, one held back too.
 const newest = CLUB_REPORTS[0];
@@ -263,9 +262,11 @@ try {
   {
     const { context, page } = await open({ width: 390, height: 844 }, clubToken);
     await page.goto(base + journal, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector(link);
-    await click(page, link);
-    await page.waitForSelector("#calculator");
+    const readable = CLUB_REPORTS.find((report) => report.released);
+    const openLink = 'a[href="/chat?page=research-' + readable.slug + '"]';
+    await page.waitForSelector(openLink);
+    await click(page, openLink);
+    await page.waitForSelector("[data-research=" + readable.slug + "] [data-chart]");
     await page.goto(base + path, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("#calculator");
     assert.equal(new URL(page.url()).searchParams.get("page"), "research-" + slug);
