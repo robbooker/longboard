@@ -1,8 +1,8 @@
 /* D-324: a sidebar group heading that folds its group. It keeps the heading's own look (font, color,
-   case, spacing come from the heading it sits in) and adds a small +/− at the end of the row. */
+   case, spacing come from the heading it sits in) and adds an arrow at the start of the row. */
 /* Doubled class: wins over a host's own button rules (the Pinned section's bordered buttons). */
 .fold.fold {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; margin: 0; padding: 2px 0;
+  display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; min-height: 26px; margin: 0; padding: 2px 0;
   border: 0; border-radius: 4px; background: transparent; color: inherit;
   font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer;
 }

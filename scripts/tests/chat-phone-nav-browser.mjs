@@ -63,7 +63,7 @@ try{
  assert.equal(await page.$eval(`${nav} h1`,e=>e.textContent),'Chat');
  assert.ok(await page.$(`${nav} button[aria-label^="Chat notifications"]`),'bell on the list');
  assert.ok(await page.$(`${nav} button[aria-label="Chat settings"]`),'••• menu on the list');
- assert.ok(await page.evaluate(n=>[...document.querySelectorAll(`${n} button`)].some(b=>b.textContent.trim()==='Search chat'),nav),'Search row');
+ assert.deepEqual(await page.$$eval(nav+' input[role="combobox"]',es=>es.filter(e=>e.checkVisibility()).map(e=>e.placeholder)),['Find a room or ask a question'],'one Find box');
  const headings=await page.$$eval(`${nav} [class*="navHeading"]`,h=>h.map(e=>e.textContent));assert.ok(headings.includes('LB Boardroom'),headings.join());
  assert.ok(await page.$(`${nav} aside[aria-label="Private conversations"]`),'DMs are on the list');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

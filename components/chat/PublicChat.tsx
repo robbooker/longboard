@@ -183,6 +183,9 @@ const CHAT_PAGE_NAMES: readonly string[] = [
   ...CHAT_APPS.filter((app) => !isPageApp(app)).map((app) => app.id),
 ];
 
+type FindDms = { owner?: string; rows: Parameters<typeof publishDmList>[0] };
+const EMPTY_FIND_DMS: FindDms["rows"] = [];
+
 const ChatSearch = dynamic(() => import("./ChatSearch"), {
   ssr: false,
   loading: () => (
@@ -447,6 +450,9 @@ function PublicChatContent({
   featureChannel = false,
   phoneList = false,
   helperActionsRef,
+  findDms,
+  focusFindDestination,
+  onAsk,
   helpOpen = false,
   onToggleHelp,
 }: PublicChatProps & {
@@ -464,6 +470,9 @@ function PublicChatContent({
   /** True while this kept room view is hidden behind the active room. */
   viewHidden?: boolean;
   helperActionsRef?: React.RefObject<RoomHelperActions | null>;
+  findDms: Parameters<typeof publishDmList>[0];
+  focusFindDestination: React.RefObject<boolean>;
+  onAsk?: (text: string, trigger: HTMLElement) => void;
   helpOpen?: boolean;
   onToggleHelp?: (trigger: HTMLButtonElement) => void;
 }) {
@@ -1298,6 +1307,22 @@ function PublicChatContent({
   const activityNow = useRef(activityData);
   activityNow.current = activityData;
   const chatRef = useRef<HTMLElement>(null);
+  // A room pick can replace this view. Only the newly visible destination takes focus.
+  useEffect(() => {
+    if (!focusFindDestination.current || viewHidden || mobileNavOpen || !chatRef.current) return;
+    focusFindDestination.current = false;
+    // The room's messages take the focus when they are drawn, so the keyboard scrolls them at once;
+    // otherwise the column does. Focusable only for this hand-over: with a lasting tabindex on the
+    // column every click on a message would focus the whole column, and Page Up or an arrow key
+    // would then move the page instead of the messages.
+    const chat = chatRef.current;
+    const log = chat.querySelector<HTMLElement>('[role="log"][data-photo-set="room"]');
+    // Under an open page the messages stay in the document but are not shown, and cannot take focus.
+    const target = log && log.getClientRects().length > 0 ? log : chat;
+    target.setAttribute("tabindex", "-1");
+    target.addEventListener("blur", () => target.removeAttribute("tabindex"), { once: true });
+    target.focus({ preventScroll: true });
+  }, [focusFindDestination, viewHidden, mobileNavOpen, roomSelection]);
   const openSheet = useCallback((mode: "info" | "dm-settings") => {
     const active = document.activeElement;
     sheetReturn.current = active instanceof HTMLElement && active !== document.body ? active : null;
@@ -2406,7 +2431,27 @@ function PublicChatContent({
   const desktopJuniper = useDesktop(juniper ? theme : "");
   const [barHost, setBarHost] = useState<HTMLElement | null>(null);
   const [watchHost, setWatchHost] = useState<HTMLDivElement | null>(null);
-  const [searchRequest, requestSearch] = useState<{ query: string }>();
+  const [searchRequest, requestSearch] = useState<{ query: string; run?: boolean }>();
+  const searchTaken = useCallback((taken: { query: string }) => {
+    requestSearch((pending) => pending === taken ? undefined : pending);
+  }, []);
+  // The destination takes focus when Find closes the drawer. Only the phone keeps its
+  // list behind Booker Bot. On a tablet the opener remains visible after the drawer closes.
+  const findQuestion = useCallback((text: string, field: HTMLInputElement) => {
+    if (mobileReplies && !phone) {
+      navWasOpen.current = false;
+      setMobileNavOpen(false);
+      onAsk?.(text, navTrigger.current ?? field);
+    } else onAsk?.(text, field);
+  }, [mobileReplies, phone, setMobileNavOpen, onAsk, navTrigger]);
+  const findSearch = useCallback((query: string) => {
+    navWasOpen.current = false;
+    requestSearch({ query, run: true });
+    setRoomSelection((value) => value + 1);
+    setDmTarget(null);
+    setSearchOpen(true);
+    setMobileNavOpen(false);
+  }, [setRoomSelection, setDmTarget, setMobileNavOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3330,7 +3375,10 @@ function PublicChatContent({
             navigationBusy={sendState === "loading" || !!adminAction}
             saveSnapshot={saveSnapshot}
             onNavigate={onNavigate}
-            onToggleSearch={toggleSearch}
+            onFindSearch={findSearch}
+            onAsk={onAsk ? findQuestion : undefined}
+            findDms={findDms}
+            focusFindDestination={focusFindDestination}
             setSearchOpen={setSearchOpen}
             setMobileNavOpen={setMobileNavOpen}
             setRoomSelection={setRoomSelection}
@@ -3485,6 +3533,7 @@ function PublicChatContent({
               <PanelErrorBoundary name="Search">
               <ChatSearch
                 request={searchRequest}
+                onRequestTaken={searchTaken}
                 key={JSON.stringify([accountId, member?.id, room, allowedRooms, canUseAi])}
                 room={room}
                 allowedRooms={allowedRooms}
@@ -3981,17 +4030,44 @@ export default function PublicChat(props: PublicChatProps) {
   const { theme, palette, setTheme } = useChatTheme(props.initialTheme, props.accountId);
   const helperEnabled = !props.pane && !props.popout && !!props.helperOn;
   const helperActionsRef = useRef<RoomHelperActions | null>(null);
-  const helperTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const helperTriggerRef = useRef<HTMLElement | null>(null);
+  const [findDms, setFindDms] = useState<FindDms>();
+  const lastFindDms = useRef<FindDms | undefined>(undefined);
+  const updateDmList = useCallback((rows: Parameters<typeof publishDmList>[0]) => {
+    publishDmList(rows);
+    // The switcher needs unread updates. Find only shows names, in inbox order.
+    const previous = lastFindDms.current;
+    const before = previous?.owner === member?.id ? previous?.rows ?? EMPTY_FIND_DMS : EMPTY_FIND_DMS;
+    if (before.length === rows.length && rows.every((row, i) => row.id === before[i].id && row.name === before[i].name)) return;
+    const next = { owner: member?.id, rows };
+    lastFindDms.current = next;
+    setFindDms(next);
+  }, [member?.id]);
+  const [question, setQuestion] = useState<{ id: number; text: string }>();
+  const questionTaken = useCallback((id: number) => {
+    setQuestion((pending) => pending?.id === id ? undefined : pending);
+  }, []);
+  const nextQuestion = useRef(0);
   const [helperOpen, setHelperOpen] = useState(false);
   // The helper's code is loaded and mounted only after its first open, so it never takes part in the
   // page's first render.
   const [helperMounted, setHelperMounted] = useState(false);
+  const askFromFind = useCallback((text: string, trigger: HTMLElement) => {
+    helperTriggerRef.current = trigger;
+    setQuestion({ id: ++nextQuestion.current, text });
+    setHelperMounted(true);
+    setHelperOpen(true);
+  }, []);
   const toggleHelp = useCallback((trigger: HTMLButtonElement) => {
     helperTriggerRef.current = trigger;
     setHelperMounted(true);
+    setQuestion(undefined);
     setHelperOpen((open) => !open);
   }, []);
-  const closeHelp = useCallback(() => setHelperOpen(false), []);
+  const closeHelp = useCallback(() => {
+    setQuestion(undefined);
+    setHelperOpen(false);
+  }, []);
   // #493: with Dual view on, opening a folding phone (room for two chats again) goes back to Dual
   // view, unless a message is still sending or a file is waiting. Only the single chat page does this.
   const singlePage = !props.pane && !props.popout;
@@ -4116,6 +4192,7 @@ export default function PublicChat(props: PublicChatProps) {
     return () => cancelAnimationFrame(frame);
   }, [showDmsOnArrival, phoneBack]);
   const navTrigger = useRef<HTMLButtonElement>(null);
+  const focusFindDestination = useRef(false);
   const room = selection.room;
   const [currentRooms, setCurrentRooms] = useState(props.allowedRooms);
   // DEVICE-STORE: this member's recent rooms and DMs kept on the device (lib/chatDeviceStore.ts).
@@ -4644,6 +4721,9 @@ export default function PublicChat(props: PublicChatProps) {
         onNavigate={navigate}
         onRoomsUpdated={roomsUpdated}
         clearSession={clearSession}
+        focusFindDestination={focusFindDestination}
+        findDms={findDms && findDms.owner === member?.id ? findDms.rows : EMPTY_FIND_DMS}
+        onAsk={helperEnabled ? askFromFind : undefined}
         helperActionsRef={helperEnabled ? helperActionsRef : undefined}
         helpOpen={helperEnabled ? helperOpen : false}
         onToggleHelp={helperEnabled ? toggleHelp : undefined}
@@ -4843,6 +4923,8 @@ export default function PublicChat(props: PublicChatProps) {
                   <PanelErrorBoundary name="Booker Bot" label="Booker Bot" variant="floating" onDismiss={closeHelp} resetKey={helperOpen}>
                   <ChatHelper
                     open={helperOpen}
+                    question={question}
+                    onQuestionTaken={questionTaken}
                     onClose={closeHelp}
                     triggerRef={helperTriggerRef}
                     phone={phone}
@@ -4896,7 +4978,7 @@ export default function PublicChat(props: PublicChatProps) {
                 onViewChange={onDmViewChange}
                 onActiveConversation={props.pane ? undefined : setDmConversationId}
                 onLinkedConversation={props.pane ? undefined : onLinkedConversation}
-                onConversations={props.pane ? undefined : publishDmList}
+                onConversations={props.pane ? undefined : updateDmList}
               />
               </PanelErrorBoundary>
             )}

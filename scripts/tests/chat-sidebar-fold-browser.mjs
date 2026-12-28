@@ -50,6 +50,35 @@ async function openList(p,view,room='social'){
  await pause(600);
 }
 
+const allButton='#chat-room-navigation [data-sidebar-fold-all]';
+async function checkAll(page,groups,open){
+ const action=open?'collapse':'expand';
+ await page.waitForFunction((selector,groups,open,action)=>{
+  const button=document.querySelector(selector);
+  const headings=[...document.querySelectorAll('#chat-room-navigation [data-sidebar-fold]')].filter(e=>e.checkVisibility());
+  return button?.dataset.sidebarFoldAll===action && headings.length===groups.length &&
+   headings.every((e,i)=>e.dataset.sidebarFold===groups[i] && e.getAttribute('aria-expanded')===String(open));
+ },{},allButton,groups,open,action);
+ assert.deepEqual(await page.$eval(allButton,e=>[e.tagName,e.type,e.textContent.trim(),!!e.previousElementSibling?.querySelector('[role="combobox"]')]),
+  ['BUTTON','button',open?'Collapse all':'Expand all',true],'one control right under Find, with the correct next action');
+ assert.equal(await page.$eval(fold('lb'),e=>e.getAttribute('data-fold-current')),open?null:'true','current LB mark follows the fold');
+ assert.equal(await visibleCount(page,roomRow('main')),open?1:0,'the current room follows its group');
+ const saved=await page.evaluate(id=>JSON.parse(localStorage.getItem('longboard-chat-sidebar-folds:v2:'+id)),alice.member.id);
+ assert.deepEqual([...saved[open?'open':'closed']].sort(),[...groups].sort(),'each visible heading has a saved choice');
+ assert.deepEqual(saved[open?'closed':'open'],[]);
+}
+async function bulkFolds(page,groups,touch){
+ assert.equal(await page.$eval(allButton,e=>e.dataset.sidebarFoldAll),'collapse');
+ if(touch)assert(await page.$eval(allButton,e=>e.getBoundingClientRect().height>=44),'44px bulk target');
+ for(const open of [false,true]){
+  if(touch)await page.tap(allButton);
+  else await page.click(allButton);
+  await checkAll(page,groups,open);
+  await page.reload();
+  await checkAll(page,groups,open);
+ }
+}
+
 try{
  console.log('Browser',await browser.version());
  const context=await browser.createBrowserContext(),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(60000);
@@ -67,6 +96,7 @@ try{
  }
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await shot(page,'after-desktop');
+ await bulkFolds(page,groups,false);
 
  // 1. Fold LB Boardroom: only the heading stays. Keyboard (Enter/Space) folds and unfolds as well.
  assert(await visibleCount(page,roomRow('lb-announcements'))>0,'LB announcements row before folding');
@@ -134,6 +164,7 @@ try{
  for(const group of aboveDms)await setFold(page,group,false);
  await page.setViewport(phone);await openList(page,'phone');
  await shot(page,'after-phone');
+ await bulkFolds(page,groups,true);
  await setFold(page,'lb',true);
  for(const room of ['main','lb-announcements','lb-recordings'])assert.equal(await visibleCount(page,roomRow(room)),0,`${room} hidden on a phone`);
  await say('lb-announcements','Phone fold bulletin');

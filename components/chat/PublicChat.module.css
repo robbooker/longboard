@@ -1172,9 +1172,10 @@
  .mobileNavArrow { flex-shrink:0; font-size:calc(22px * var(--chat-text-scale, 1)); line-height:1; }
  .roomTabs { display:none; }
  .shell[data-nav-open="true"] > .roomTabs { display:flex; position:fixed; inset:0; z-index:85; flex-direction:column; flex-wrap:nowrap; align-items:stretch; gap:12px; padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom)); overflow-y:auto; background:var(--chat-panel); border:0; animation:navEnter 180ms ease-out; }
- .roomTabs a,.roomTabs .searchTab { margin:0; padding:14px; font-size:calc(16px * max(1, var(--chat-text-scale, 1))); text-align:left; }
+ .roomTabs a { margin:0; padding:14px; font-size:calc(16px * max(1, var(--chat-text-scale, 1))); text-align:left; }
  .roomTabs > span { margin:8px 0; max-width:none; text-align:left; }
  .shell[data-nav-open="true"] > .chat { visibility:hidden; }
+ .roomTabs > .mobileNavBack { margin-bottom: 6px; }
  .mobileNavArrow:focus-visible,.mobileNavBack:focus-visible { outline:2px solid var(--chat-palm); outline-offset:2px; }
 }
 @media(prefers-reduced-motion:reduce) { .shell[data-nav-open="true"] > .roomTabs { animation:none; } }
@@ -1231,7 +1232,7 @@
 /* Keep navigation a vertical list; wide labels scroll inside its column. */
 .roomTabs { min-width:0; min-height:0; max-width:100%; flex-wrap:nowrap; overflow-x:auto; }
 .roomTabs > * { flex-shrink:0; }
-.roomTabs > a,.roomTabs > .searchTab,.roomTabs > .mobileNavBack { min-width:max-content; white-space:nowrap; }
+.roomTabs > a,.roomTabs > .mobileNavBack { min-width:max-content; white-space:nowrap; }
 .roomTabs > a .activityBadge { flex-shrink:0; white-space:nowrap; }
 .navHeading { white-space:nowrap; }
 
@@ -1498,7 +1499,6 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .roomTabs > .navHeading { margin:8px 0 0; padding:0; color:var(--chat-muted); font:800 calc(12px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); letter-spacing:.08em; text-transform:uppercase; }
 .roomTabs > a .roomRowText { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; margin:0; max-width:none; color:inherit; font-size:inherit; text-align:left; }
 .roomTabs > a .roomRowText > .socialRoomLabel { display:inline-flex; align-items:baseline; gap:4px; margin:0; max-width:none; color:inherit; font-size:inherit; text-align:left; }
-.roomTabs > .searchTab { display:inline-flex; align-items:center; gap:8px; }
 .roomTabs > a .roomCaption,.roomTabs > a .roomCaption span { margin:0; max-width:none; color:var(--chat-muted); font:500 calc(12px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui); letter-spacing:0; text-transform:none; text-align:left; white-space:normal; }
 @media(min-width:1100px) {
  .roomTabs { gap:6px; }
@@ -1666,22 +1666,36 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .roomMark { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 2px; }
 .roomTabs > .navHeading {
-  margin: 14px 0 2px; padding: 0 10px; color: var(--chat-muted);
-  font: 600 calc(12px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); letter-spacing: .02em; text-transform: none;
+  margin: 18px 0 2px; padding: 0 10px; color: var(--chat-text);
+  font: 600 calc(13px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); letter-spacing: .02em; text-transform: none;
 }
-/* The first heading. Plain /chat before the page's script has run is drawn with the phone's top bar
-   in front of it (hidden on any screen but a phone's, see UI-PHONE-NAV below): the heading is the
-   first one then too. (:where keeps both selectors at the same weight.) */
-.roomTabs > .navHeading:first-of-type,
-.roomTabs > :where(.phoneListBar:first-of-type) ~ .navHeading:nth-of-type(2) { margin-top: 4px; }
-.roomTabs > a,
-.roomTabs > .searchTab {
+/* A room or page picked from Find with the keyboard hands the focus to the messages (or the column). */
+:is(.messages, .chat):focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
+/* Wider than its words, so the button does not move by a pixel when a look's own font arrives. */
+.roomTabs > .foldAll {
+  align-self: flex-end; box-sizing: border-box; min-width: calc(92px * var(--chat-text-scale, 1)); white-space: nowrap;
+  margin: 0 4px; padding: 2px 6px; min-height: 22px;
+  border: 0; background: transparent; color: var(--chat-muted); cursor: pointer;
+  font: 500 calc(12px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui); text-align: right;
+}
+.roomTabs > .foldAll:hover { color: var(--chat-text); text-decoration: underline; }
+.roomTabs > .foldAll:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
+@media (pointer: coarse) { .roomTabs > .foldAll { min-height: 44px; } }
+.roomTabs > .zoneLine {
+  align-self: stretch; height: 0; margin: 13px 10px 10px; padding: 0;
+  border: 0; border-top: 1px solid var(--chat-line);
+}
+/* Find and the phone bar are also divs. Use the actual preceding controls instead of
+   counting divs, so a first product with no top links sits close to Find. */
+.roomTabs > .zoneLine + .navHeading,
+.roomTabs > .foldAll + .navHeading { margin-top: 0; }
+.roomTabs > a {
   justify-content: flex-start; gap: 10px; min-height: 32px; padding: 5px 10px;
   border: 0; border-radius: 6px; background: transparent; box-shadow: none;
   color: var(--chat-text); font: 400 calc(14px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui); letter-spacing: 0; text-transform: none;
 }
-.roomTabs > a:hover, .roomTabs > .searchTab:hover { background: color-mix(in srgb, var(--chat-text) 6%, transparent); color: var(--chat-text); }
-.roomTabs > a[aria-current="page"], .roomTabs > .searchTab[aria-pressed="true"] {
+.roomTabs > a:hover { background: color-mix(in srgb, var(--chat-text) 6%, transparent); color: var(--chat-text); }
+.roomTabs > a[aria-current="page"] {
   background: var(--chat-palm-soft); color: var(--chat-text); box-shadow: none; font-weight: 600;
 }
 .roomTabs > a[data-unread] { font-weight: 600; }
@@ -1697,7 +1711,6 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 }
 .roomTabs > a .roomRowText { flex: 1 1 auto; }
 .roomTabs > a .roomCaption { display: none; }
-.roomTabs > .searchTab svg { width: 14px; height: 14px; margin-left: -3px; }
 /* Member list and new DM are plain rows too. */
 .roomTabs [aria-haspopup="dialog"] {
   width: 100%; min-height: 32px; padding: 5px 10px; border: 0; border-radius: 6px; background: transparent;
@@ -1709,7 +1722,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 @media (min-width: 1100px) { .roomTabs { gap: 1px; padding: 12px 8px; } }
 @media (max-width: 1099px) { .shell[data-nav-open="true"] > .roomTabs { gap: 2px; } }
 @media (pointer: coarse) {
-  .roomTabs > a, .roomTabs > .searchTab, .roomTabs [aria-haspopup="dialog"] { min-height: 44px; font-size: calc(16px * max(1, var(--chat-text-scale, 1))); }
+  .roomTabs > a, .roomTabs [aria-haspopup="dialog"] { min-height: 44px; font-size: calc(16px * max(1, var(--chat-text-scale, 1))); }
 }
 .roomTabs > a > .roomRowText { flex: 1 1 auto; text-align: left; }
 /* #329: a member's own page suggestion is dimmed and says where it stands; an admin's waiting count. */
@@ -1799,12 +1812,11 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
     transition: transform 240ms cubic-bezier(.2, .8, .2, 1), visibility 0s linear 240ms;
   }
   .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs .mobileNavBack { display: none; }
-  /* Before the script: the sidebar's own Search row is in the drawing too; a phone has its own below the bar. */
-  .shell[data-phone-start="list"] > .roomTabs > .searchTab { display: none; }
+
 }
 /* Before the script, plain /chat is drawn with the phone's top bar as well; any other screen leaves it out. */
 @media not all and (max-width: 40rem) and (pointer: coarse) {
-  .shell[data-phone-start="list"] > .roomTabs > :is(.phoneListBar, .phoneSearch) { display: none; }
+  .shell[data-phone-start="list"] > .roomTabs > .phoneListBar { display: none; }
 }
 
 /* The list's top bar: a large title, the bell and the ••• menu. */
@@ -1817,18 +1829,73 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 /* The bar is as tall as its buttons from the start: they arrive with the page's script, and the rows under the bar stay where they were. */
 .phoneListActions { display: flex; align-items: center; gap: 6px; min-height: 44px; }
 .phoneListActions .menuTrigger { width: 44px; height: 44px; border: 0; background: transparent; }
-.phoneSearch {
-  display: flex; align-items: center; gap: 8px; min-width: 0 !important; margin: 10px 14px 4px; padding: 10px 12px;
-  border: 0; border-radius: 12px; background: var(--chat-panel-raised); color: var(--chat-muted);
-  font: 400 calc(16px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui); text-align: left; cursor: pointer;
+/* Find stays in the sidebar flow. Its list floats over the following sections. */
+.roomTabs > .findBox {
+  position: relative; flex: none; min-width: 0; margin: 2px 2px 0;
+  display: flex; align-items: center; gap: 6px; padding: 0 8px;
+  background: var(--chat-panel-raised); color: var(--chat-text);
+  border: 1px solid var(--chat-line); border-radius: 8px;
 }
-.phoneSearch svg { width: 17px; height: 17px; }
-.phoneSearch:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
+.findBox:focus-within { outline: 2px solid var(--chat-palm); outline-offset: 1px; z-index: 3; }
+.findBox > svg { flex: none; }
+.findBox > input {
+  flex: 1; width: 0; min-width: 0; min-height: 34px; margin: 0; padding: 0;
+  border: 0; outline: none; background: transparent; color: var(--chat-text);
+  font: 400 calc(13px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui);
+}
+.findBox > input::placeholder { color: var(--chat-muted); opacity: 1; }
+.findResults {
+  position: absolute; top: calc(100% + 6px); left: -1px; right: -1px; z-index: 4;
+  overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+  background: var(--chat-panel); color: var(--chat-text); border: 1px solid var(--chat-line);
+  border-radius: 8px; padding: 4px; box-shadow: 0 6px 18px -6px var(--chat-shadow);
+  white-space: normal; overflow-wrap: anywhere; text-align: left;
+  font: 500 calc(14px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui);
+}
+.findResults [role="option"] {
+  display: flex; flex-direction: column; justify-content: center; cursor: pointer;
+  padding: 7px 8px; border-radius: 5px; min-height: 36px; box-sizing: border-box;
+}
+.findResults small { display: block; font-size: calc(12px * var(--chat-text-scale, 1)); color: var(--chat-muted); }
+.findResults [data-find="search"] { border-top: 1px solid var(--chat-line); }
+.findResults [role="option"]:hover { background: var(--chat-panel-raised); }
+.findResults [aria-selected="true"], .findResults [aria-selected="true"]:hover {
+  color: var(--chat-text); background: var(--chat-palm-soft); box-shadow: inset 3px 0 var(--chat-palm);
+}
+.findResults [aria-selected="true"] small { color: inherit; }
+.roomTabs > a[data-membership] { color: var(--chat-text); white-space: normal; overflow-wrap: anywhere; }
+.roomTabs > a[data-membership] svg, .connectShortScoutBtn svg { flex: none; }
+.roomTabs > a[data-membership]:focus-visible, .roomTabs [data-sidebar-fold]:focus-visible {
+  outline: 2px solid var(--chat-palm); outline-offset: -2px;
+}
+.roomTabs :is([data-dm-list] > h2, [data-chat-pins="sidebar"] h2) {
+  margin: 18px 0 2px; padding: 0 10px; color: var(--chat-text);
+  font-size: calc(13px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: .02em;
+}
+/* Pinned (its own module sets small grey capitals) reads like the other headings, in every look. */
+.roomTabs [data-chat-pins="sidebar"] h2 { margin: 6px 0 2px; text-transform: none; }
+@media (pointer: coarse) {
+  .findBox > input, .findResults [role="option"] { min-height: 44px; }
+  .findBox > input { font-size: calc(16px * var(--chat-text-scale, 1)); }
+}
+@media (max-width: 40rem) and (pointer: coarse) {
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .findBox {
+    margin: 10px 14px 0; padding-inline: 12px; border-radius: 12px;
+  }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs :is([data-dm-list] > h2, [data-chat-pins="sidebar"] h2) {
+    margin: 0; padding: 10px 18px 0; line-height: 1; letter-spacing: .05em; text-transform: uppercase;
+  }
+}
+
+/* Match the shape of each sidebar without changing its width or typeface. */
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"])
+  .roomTabs :is(.findBox, .findResults, .findResults [role="option"]) { border-radius: 2px; }
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs > .findBox { background: var(--chat-panel); }
 
 /* List rows: a square room mark with letters, the name, a draft line, the unread count. */
 @media (max-width: 40rem) and (pointer: coarse) {
   .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading {
-    margin: 0; padding: 16px 18px 6px; color: var(--chat-muted); font: 600 calc(12px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+    margin: 0; padding: 16px 18px 6px; color: var(--chat-text); font: 600 calc(13px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
     letter-spacing: .05em; text-transform: uppercase;
   }
   .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a {
@@ -1874,14 +1941,17 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a .activityBadge {
     min-width: calc(22px * var(--chat-text-scale, 1)); height: calc(22px * var(--chat-text-scale, 1)); padding: 0 6px; border-radius: calc(11px * var(--chat-text-scale, 1)); font: 700 calc(12px * var(--chat-text-scale, 1))/calc(22px * var(--chat-text-scale, 1)) var(--chat-font-ui);
   }
-  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > :not(a):not(.navHeading):not(.phoneListBar):not(.phoneSearch) {
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > :not(a):not(.navHeading):not(.phoneListBar):not(.findBox):not(.zoneLine):not(.foldAll) {
     margin-inline: 8px; min-width: 0; white-space: normal;
   }
   /* D-324: the Pinned section fills the row between its margins (its own width: 100% plus the margins
      pushed its +/- and the unpin buttons off the right edge), and a heading with a 44px fold button
      needs less padding around it. */
   .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > [data-chat-pins="sidebar"] { width: auto; }
-  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading:has([data-sidebar-fold]) { padding-block: 4px 0; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading:has([data-sidebar-fold]) { padding-block: 10px 0; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .zoneLine { margin: 10px 18px 8px; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .foldAll { margin-inline: 12px; }
+  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > :is(.zoneLine, .foldAll) + .navHeading:has([data-sidebar-fold]) { padding-top: 0; }
   .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a.goLiveRow { align-items: center; padding-block: 10px; }
   .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a.goLiveRow[data-golive-last="true"] { margin-bottom: 0; }
   .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a.goLiveRow > .roomMark { margin-top: 0; }
@@ -2227,6 +2297,12 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   color: var(--chat-muted); font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
 }
 
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .roomTabs :is([data-dm-list] > h2, [data-chat-pins="sidebar"] h2),
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .roomTabs > .navHeading {
+  color: var(--chat-text); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: .05em;
+}
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .roomTabs [data-chat-pins="sidebar"] h2 { text-transform: uppercase; }
+
 /* Selected things are a lighter filled block with bright text, not a tint of the accent. */
 :is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .roomTabs a[aria-current="page"],
 :is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .menuItem[aria-pressed="true"],
@@ -2311,59 +2387,22 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 /* #453: the Unread DMs button scrolls the DM list to the top of the phone list, below its sticky top bar. */
 .shell[data-phone="true"] [data-dm-list] { scroll-margin-top: 72px; }
 
-/* #580: Connect ShortScout callout under the locked SS Mastermind row for Rob Booker accounts without a real ShortScout link. */
-.roomTabs > .connectShortScoutBox {
-  margin: 4px 6px 8px;
-  padding: 10px;
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  border: 1px solid var(--chat-line);
-  border-radius: 10px;
-  background: var(--chat-palm-soft);
-  white-space: normal;
-}
+/* The account repair link remains available when More memberships is folded. */
+.roomTabs > .connectShortScoutBox { min-width: 0; padding-inline: 10px; }
 .roomTabs .connectShortScoutCopy {
-  margin: 0;
+  margin: 0 0 6px;
   font: 500 calc(12px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui);
   color: var(--chat-text);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .roomTabs .connectShortScoutBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--chat-palm-fill, var(--chat-palm));
-  color: var(--chat-on-fill, #102017);
-  font: 600 calc(13px * var(--chat-text-scale, 1))/1.25 var(--chat-font-ui);
-  text-align: center;
-  text-decoration: none;
-  white-space: normal;
-  box-sizing: border-box;
+  padding: 0; display: flex; align-items: center; gap: 6px; min-height: 44px;
+  color: var(--chat-text); font: 600 calc(13px * var(--chat-text-scale, 1))/1.25 var(--chat-font-ui);
+  text-decoration: none; white-space: normal; overflow-wrap: anywhere;
 }
-.roomTabs .connectShortScoutBtn:hover,
-.roomTabs .connectShortScoutBtn:focus-visible {
-  filter: brightness(1.06);
-  background: var(--chat-palm-fill, var(--chat-palm));
-  color: var(--chat-on-fill, #102017);
-}
-.roomTabs .connectShortScoutBtn:focus-visible {
-  outline: 2px solid var(--chat-palm);
-  outline-offset: 2px;
-}
-@media (max-width: 40rem) and (pointer: coarse) {
-  .shell:is([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .connectShortScoutBox {
-    margin: 6px 18px 10px;
-    padding: 12px 14px;
-  }
-}
+.roomTabs .connectShortScoutBtn:hover { text-decoration: underline; }
+.roomTabs .connectShortScoutBtn:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
 
 /* #663: one "you are here" mark for every row of the left column on a computer or tablet: the room,
    page or app on screen and the open DM get the same fill, bold name and accent bar in every theme
@@ -2478,12 +2517,10 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   :is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs { border-right-color: var(--chat-line); background: #ededf2; }
 }
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > a,
-:is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs [aria-haspopup="dialog"],
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 8px; }
 /* A hovered row lifts a shade lighter than the side bar (a darker one would dim coloured marks). */
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs > a:hover,
-:is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab:hover,
 :is(.page, .themeScope)[data-theme="clean"] .roomTabs [aria-haspopup="dialog"]:hover { background: var(--chat-panel-raised); }
 :is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
 :is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] :is(a, button)[aria-current="page"] {
@@ -2611,11 +2648,9 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   :is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"]) > .roomTabs { border-right-color: color-mix(in srgb, var(--chat-line) 59%, var(--chat-panel)); background: var(--chat-panel); }
 }
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > a,
-:is(.page, .themeScope)[data-theme="juniper"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs [aria-haspopup="dialog"],
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 999px; }
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs > a:hover,
-:is(.page, .themeScope)[data-theme="juniper"] .roomTabs > .searchTab:hover,
 :is(.page, .themeScope)[data-theme="juniper"] .roomTabs [aria-haspopup="dialog"]:hover { background: var(--chat-panel-raised); }
 :is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
 :is(.page, .themeScope)[data-theme="juniper"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs [data-dm-list] :is(a, button)[aria-current="page"] {
@@ -2733,12 +2768,13 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 @media (min-width: 1100px) {
   :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs { border-right-color: var(--chat-line); background: var(--chat-bg); }
 }
-:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs :is([data-dm-list] > h2, [data-chat-pins="sidebar"] h2),
+:is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > .navHeading { font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 @media not all and (max-width: 40rem) and (pointer: coarse) {
-  :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > .navHeading { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+  :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs :is([data-dm-list] > h2, [data-chat-pins="sidebar"] h2),
+  :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > .navHeading { font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 }
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs > a,
-:is(.page, .themeScope)[data-theme="linden"] .roomTabs > .searchTab,
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs [aria-haspopup="dialog"],
 :is(.page, .themeScope)[data-theme="linden"] .roomTabs [data-dm-list] :is(a, button) { border-radius: 6px; }
 :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"],
@@ -2819,3 +2855,6 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   }
   [data-theme="juniper"] .stageLive b i { background:var(--chat-palm-fill); width:8px; height:8px; animation:none; }
 }
+
+:is(.page, .themeScope)[data-theme="juniper"] .roomTabs > .findBox { border-radius: 999px; }
+:is(.page, .themeScope)[data-theme="linden"] .roomTabs > .findBox { border-radius: 6px; }

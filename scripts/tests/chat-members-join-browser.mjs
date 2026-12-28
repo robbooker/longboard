@@ -182,9 +182,10 @@ try {
     const heading = nav.querySelector('[data-sidebar-fold="rockwell"]');
     const openRockwell = [...nav.querySelectorAll('a[href*="room=rockwell"]:not([data-locked])')].filter(a => a.checkVisibility()).length;
     const lockedAccess = [...nav.querySelectorAll('a[href="/chat/access?product=rockwell"][data-locked="true"]')].filter(a => a.checkVisibility()).length;
-    return { headingLocked: heading?.getAttribute('data-locked') ?? null, openRockwell, lockedAccess };
+    return { heading: !!heading, more: !!nav.querySelector('[data-sidebar-fold="more"]'),
+      lockedLabels: [...nav.querySelectorAll('a[data-locked][href^="/chat/access?product="]')].map(a => a.textContent.trim()), openRockwell, lockedAccess };
   });
-  assert.deepEqual(rockwellState, { headingLocked: 'true', openRockwell: 0, lockedAccess: 1 }, 'Rockwell Team is strictly locked for a club buyer');
+  assert.deepEqual(rockwellState, { heading: false, more: true, lockedLabels: ['LB Boardroom', 'SS Mastermind', 'IC Short Sellers', 'Rockwell Team', 'The Options Guy'], openRockwell: 0, lockedAccess: 1 }, 'Rockwell Team is strictly locked for a club buyer');
   assert.equal(await page.evaluate(async () => (await fetch('/api/chat?room=rockwell')).status), 403, 'and the room itself is refused');
   await (await page.$('a[data-chat-gainers-table]')).click();
   await page.waitForSelector('[data-gainers-table]', { visible: true, timeout: 30000 });
