@@ -256,6 +256,8 @@ export async function POST(request: NextRequest) {
     return json({ error: "Replies are off in What's New?" }, 403);
   if (roomSlug === "short-selling-news" && payload.replyTo != null)
     return json({ error: "Replies are off in Short Selling News." }, 403);
+  if (roomSlug === "sol-alerts" && payload.replyTo != null)
+    return json({ error: "Replies are off in SOL Alerts." }, 403);
   if (roomSlug === "options-alerts" && payload.replyTo != null)
     return json({ error: "Replies are off in The Options Guy Alerts." }, 403);
   const admin = createClient(supabaseUrl, serviceRoleKey, {
@@ -292,6 +294,8 @@ export async function POST(request: NextRequest) {
                   ? PUBLIC_WEBINAR_CLOSED
                   : roomSlug === "short-selling-news"
                     ? "Short Selling News is a read-only channel."
+                    : roomSlug === "sol-alerts"
+                      ? "SOL Alerts is a read-only channel."
                     : roomSlug === "options-alerts"
                       ? "The Options Guy Alerts is a read-only channel."
                       : roomSlug === "whats-new"

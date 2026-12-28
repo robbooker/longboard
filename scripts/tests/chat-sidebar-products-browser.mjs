@@ -331,6 +331,7 @@ const EXPECTED_ADMIN_GROUPS = [
       ['gainers', 'Alerts', false],
       ['page:gainers-table', 'Gainers Table', false],
       ['page:news-feed', 'News Feed', false],
+      ['sol-alerts', 'SOL Alerts', false],
     ],
   },
   {
@@ -696,6 +697,7 @@ try {
             ['gainers', 'Alerts', false],
             ['page:gainers-table', 'Gainers Table', false],
             ['page:news-feed', 'News Feed', false],
+            ['sol-alerts', 'SOL Alerts', false],
           ],
         },
         {

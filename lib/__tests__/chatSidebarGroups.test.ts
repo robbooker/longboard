@@ -111,7 +111,7 @@ describe("#546 chat sidebar grouped by product", () => {
       {
         fold: "gainers",
         label: "Gainers",
-        rows: [["gainers", "Alerts", false]],
+        rows: [["gainers", "Alerts", false], ["sol-alerts", "SOL Alerts", false]],
       },
       {
         fold: "community",
@@ -211,7 +211,7 @@ describe("#546 chat sidebar grouped by product", () => {
       { fold: "club", label: "Booker Stock Club", lockedProduct: false, rows: ["club", "club-recordings"] },
       { fold: "rockwell", label: "Rockwell Team", lockedProduct: false, rows: ["rockwell", "rockwell-announcements"] },
       { fold: "options", label: "The Options Guy", lockedProduct: false, rows: ["options-alerts"] },
-      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers"] },
+      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers", "sol-alerts"] },
       { fold: "community", label: "Community", lockedProduct: false, rows: ["social", "developers"] },
       { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
@@ -230,7 +230,7 @@ describe("#546 chat sidebar grouped by product", () => {
       { fold: "club", label: "Booker Stock Club", lockedProduct: true, rows: ["club:locked:access"] },
       { fold: "rockwell", label: "Rockwell Team", lockedProduct: true, rows: ["rockwell:locked:access"] },
       { fold: "options", label: "The Options Guy", lockedProduct: true, rows: ["options-alerts:locked:access"] },
-      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers"] },
+      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers", "sol-alerts"] },
       { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
@@ -351,6 +351,7 @@ describe("#546 chat sidebar grouped by product", () => {
       { slug: "ic-announcements", label: "IC Short Sellers Announcements", hint: "IC Short Sellers" },
       { slug: "short-selling-news", label: "Short Selling News", hint: "IC Short Sellers" },
       { slug: "gainers", label: "Gainers", hint: "Gainers" },
+      { slug: "sol-alerts", label: "SOL Alerts", hint: "Gainers" },
       { slug: "public-webinar", label: "Public Webinar", hint: "Free Area" },
     ]);
   });

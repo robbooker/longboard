@@ -46,6 +46,7 @@ const labels = {
   "ic-webinar": "IC Short Sellers Webinar",
   "ic-announcements": "IC Short Sellers Announcements",
   "short-selling-news": "Short Selling News",
+  "sol-alerts": "SOL Alerts",
   "options-alerts": "The Options Guy Alerts",
   "ai-insights": "AI Insights",
   admins: "Admins",

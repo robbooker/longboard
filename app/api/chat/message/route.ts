@@ -36,7 +36,8 @@ export async function POST(req: NextRequest) {
   // #562: a member edits or deletes their own post in Booker Stock Club while a webinar is live there.
   // #568: in Public Webinar, a non-admin edits their own post only while a webinar is live there,
   // and may always delete their own post (browser sign-in, never an API token, agent or bot).
-  const canWrite = canWriteChatRoom(auth.access, room, auth);
+  const solDelete = room === "sol-alerts" && p.action === "delete" && isChatAdmin(auth) && !auth.apiToken && !auth.agent;
+  const canWrite = solDelete || canWriteChatRoom(auth.access, room, auth);
   const clubChat =
     !canWrite && room === "club" && !!admin && (await mayChatInLiveClub(admin, auth.access, auth));
   const publicWebinarDelete =
@@ -61,6 +62,8 @@ export async function POST(req: NextRequest) {
                 ? PUBLIC_WEBINAR_CLOSED
                 : room === "short-selling-news"
                   ? "Short Selling News is a read-only channel."
+                  : room === "sol-alerts"
+                    ? "SOL Alerts is a read-only channel."
                   : room === "options-alerts"
                     ? "The Options Guy Alerts is a read-only channel."
                     : room === "whats-new"
@@ -123,6 +126,11 @@ export async function POST(req: NextRequest) {
       { error: codes[error.message] ? error.message : "message_update_failed" },
       codes[error.message] ?? 503,
     );
+  }
+  if (p.action === "delete" && data?.solRemoved) {
+    for (const target of ["sol-alerts", "shortscout", "ic-chat"] as const)
+      if (data.rooms.includes(target)) publishRoomEventAfterResponse(target, { kind: "changed", topics: ["history"] });
+    return json({ deletedId: data.deletedId, message: null });
   }
   // Ship the changed row so other windows update instantly; reload only if no row came back.
   const changed = p.action === "delete" ? data?.message : data;

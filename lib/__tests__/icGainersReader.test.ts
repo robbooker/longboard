@@ -52,6 +52,7 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       "ic-announcements",
       "short-selling-news",
       "gainers",
+      "sol-alerts",
       "public-webinar",
     ]);
     // Default landing room remains ic-chat.
@@ -123,8 +124,8 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       label: "Gainers",
       fold: "gainers",
       lockedProduct: false,
-      slugs: ["gainers"],
-      rows: [{ slug: "gainers", label: "Gainers", short: "Alerts", locked: false }],
+      slugs: ["gainers", "sol-alerts"],
+      rows: [{ slug: "gainers", label: "Gainers", short: "Alerts", locked: false }, { slug: "sol-alerts", label: "SOL Alerts", short: "SOL Alerts", locked: false }],
     });
     expect(groups.find((g) => g.fold === "club")?.lockedProduct).toBe(true);
     expect(groups.find((g) => g.fold === "lb")?.lockedProduct).toBe(true);
@@ -137,7 +138,7 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       })),
     ).toEqual([
       { label: "IC Short Sellers", rooms: ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"] },
-      { label: "Gainers", rooms: ["gainers"] },
+      { label: "Gainers", rooms: ["gainers", "sol-alerts"] },
       { label: "Free Area", rooms: ["public-webinar"] },
     ]);
   });
@@ -163,6 +164,7 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       "ic-announcements",
       "short-selling-news",
       "gainers",
+      "sol-alerts",
       "public-webinar",
     ]);
   });

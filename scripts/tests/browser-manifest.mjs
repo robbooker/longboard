@@ -90,6 +90,13 @@ export const PRESETS = {
   livekitHostPanel: { LIVEKIT_URL: 'ws://127.0.0.1:54873', LIVEKIT_API_KEY: 'APIsyntheticNeverReal', LIVEKIT_API_SECRET: 'synthetic-livekit-secret-never-a-production-secret' },
   // #386: the Booker Stock Club cron runs at any hour in the test (ignored in a production build).
   stockClub: { STOCK_CLUB_ANY_HOUR: '1' },
+  solAlerts: {
+    CHAT_SOL_WEBHOOK_SECRET: 'whsec_' + Buffer.from('synthetic-sol-example-only').toString('base64'),
+    CHAT_SOL_INBOX_ADDRESS: 'inbox@example.test',
+    CHAT_SOL_SENDER: 'sender@example.test',
+    CHAT_SOL_REQUIRE_DMARC: '0',
+    RESEND_API_KEY: '',
+  },
   // #567: The Options Guy Alerts synthetic ingest settings.
   optionsAlerts: {
     CHAT_OPTIONS_INGEST_TOKEN: 'synthetic-options-ingest-token-never-a-production-secret',
@@ -490,6 +497,7 @@ export const TESTS = [
   { name: 'chat-runner-watch', area: 'runner', env: ['runnerWatch'], timeout: 420 },
   // #567: The Options Guy Alerts room (Telegram ingest, Rockwell access rule, read-only for members, admin composer).
   { name: 'chat-options-alerts', env: ['optionsAlerts'] },
+  { name: 'chat-sol-alerts', env: ['solAlerts'] },
   // #568: Public Webinar chat opens while a webinar is live there and closes when it ends (stand-in LiveKit).
   { name: 'chat-public-webinar-live-chat', env: ['livekit'], timeout: 300 },
   // #570: webinar attendees (live Watching list for admins on desktop & phone, Who watched after broadcast).
