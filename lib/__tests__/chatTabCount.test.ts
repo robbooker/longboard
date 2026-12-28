@@ -198,7 +198,7 @@ describe("#669 a hidden tab", () => {
     // The member read something elsewhere: never below zero.
     expect(tagsSinceList({ ...base, roomCounts: { main: 0 } }, { main: 1 })).toBe(0);
     // Announcement, recording and news rooms write entries for everyone: never counted.
-    expect(tagsSinceList({ ...base, roomCounts: { "lb-announcements": 5, "lb-recordings": 2, "short-selling-news": 3, "options-alerts": 1, "whats-new": 1 } }, {})).toBe(0);
+    expect(tagsSinceList({ ...base, roomCounts: { "lb-announcements": 5, "lb-recordings": 2, "short-selling-news": 3, "options-alerts": 1, "sol-alerts": 1, "whats-new": 1 } }, {})).toBe(0);
     // A webinar that opened since the list wrote a "live now" entry in its room: taken off.
     const id = "30000000-0000-4000-8000-000000000003";
     expect(tagsSinceList({ mentions: [listed], live: [{ id, room: "main" }], roomCounts: { main: 2 } }, { main: 1 })).toBe(0);

@@ -110,9 +110,10 @@ export const SIDEBAR_PRODUCT_GROUPS: readonly SidebarProductGroupDef[] = [
   {
     label: "Gainers",
     fold: "gainers",
-    slugs: ["gainers"],
+    slugs: ["gainers", "sol-alerts"],
     names: {
       gainers: "Alerts",
+      "sol-alerts": "SOL Alerts",
     },
   },
   {

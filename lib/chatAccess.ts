@@ -98,6 +98,10 @@ export function icRoomAccess(access: ChatEntitlements): boolean {
   return accessHasEntitlement(access, "ic") || !!access.shortscout;
 }
 
+export function solAlertsRoomAccess(access: ChatEntitlements): boolean {
+  return !access.botRooms && ((access.longboard && access.admin) || icRoomAccess(access));
+}
+
 /**
  * Who can open the IC Short Sellers Webinar room ("ic-webinar"): everyone who has the IC Short
  * Sellers rooms (active "ic" entitlement or ShortScout mastermind) PLUS every Longboard member
@@ -171,7 +175,7 @@ export function hasNonPublicMembership(access: ChatEntitlements): boolean {
 export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (access.botRooms) {
     const rooms = access.botRooms;
-    return CHAT_ROOMS.map((room) => room.slug).filter((room) => room !== "admins" && rooms.includes(room));
+    return CHAT_ROOMS.map((room) => room.slug).filter((room) => room !== "admins" && room !== "sol-alerts" && rooms.includes(room));
   }
   // #332: the admins room is reached only through this line; no other tier below ever lists it.
   // The private Mgmt chat room is the one room an admin does not get by being an admin (mgmtRoomAccess).
@@ -217,6 +221,7 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (!gainersBaseAccess(access) && gainersAccess(access)) rooms.push("gainers");
   // #567: The Options Guy Alerts reuses the Rockwell rule (all LB, SS, and Rockwell members).
   if (rockwellRoomAccess(access)) rooms.push("options-alerts");
+  if (solAlertsRoomAccess(access)) rooms.push("sol-alerts");
   // #549: Public Webinar: appended last so nobody's default first room changes.
   if (publicWebinarRoomAccess(access)) rooms.push("public-webinar");
   // The private Mgmt chat room: only the people it was given to. After everything else, so it is
@@ -280,7 +285,7 @@ export type ChatWriteSource = { apiToken?: boolean; agent?: unknown };
  * canChatInLivePublicWebinar plus public.chat_public_webinar_live).
  */
 export function canWriteChatRoom(access: ChatEntitlements, room: ChatRoom, source?: ChatWriteSource) {
-  if (room === "gainers" || !canAccessChatRoom(access, room)) return false;
+  if (room === "gainers" || room === "sol-alerts" || !canAccessChatRoom(access, room)) return false;
   if (room === "club") return access.admin && !access.botRooms && !!source && !source.apiToken && !source.agent;
   // #568: Public Webinar chat opens for non-admins only while a webinar is live; admins always post via browser.
   if (room === "public-webinar") return access.admin && !access.botRooms && !!source && !source.apiToken && !source.agent;

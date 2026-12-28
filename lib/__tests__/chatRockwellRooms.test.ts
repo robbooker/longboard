@@ -149,12 +149,12 @@ describe("who can open them: one rule for both rooms", () => {
   });
   it("the rooms come after the ones a member already had, so nobody's first room changes", () => {
     const rooms = allowedChatRooms(both);
-    expect(rooms.slice(-8)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts", "public-webinar"]);
+    expect(rooms.slice(-9)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts","sol-alerts", "public-webinar"]);
     expect(rooms[0]).toBe("main");
     expect(allowedChatRooms(granted)).toEqual(["rockwell", "rockwell-announcements", "options-alerts", "public-webinar"]);
   });
   it("a member without them never sees them, not even as a locked row; Admins, Mgmt chat, IC and Options Alerts are the only other such rooms", () => {
-    expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts", "admins", "mgmt"]);
+    expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts","sol-alerts", "admins", "mgmt"]);
   });
 });
 

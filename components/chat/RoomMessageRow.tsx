@@ -26,6 +26,8 @@ import { AgentByline, PersonalAiMuteMenuItem, agentPerson, useAgentMuted } from 
 import { canPinMessage, MessagePinButton, type MessagePinControls } from "./RoomMessagePins";
 import MessageReactions, { openRowReactionPicker } from "./MessageReactions";
 import { ChatPollCard } from "./ChatPoll";
+import { solCardData } from "@/lib/chatSolCard";
+import SolAlertCard from "./cards/SolAlertCard";
 import { StockClubCard } from "./StockClubCard";
 import GainersAlertNews from "./GainersAlertNews";
 import { CLUB_BOT } from "@/lib/stockClub";
@@ -273,6 +275,7 @@ function RoomMessageRowContent({
   // #414: the name and the picture open the larger view of this person. Tapping another member's
   // name used to open a private message; their view offers that as a button. #330: nobody can
   // message a bot privately, so a bot's view (like your own and a guest's) has no such button.
+  const solAlert = solCardData(room, message.bot_slug, message.body);
   const buddy = message.bot_slug === "buddy";
   const authorId = message.member_id;
   const otherMember = !!authorId && authorId !== memberId && !message.memberships?.includes("bot") && !agent;
@@ -501,6 +504,8 @@ function RoomMessageRowContent({
       )}
       {message.deleted_at ? (
         <p className={styles.deletedMessage}>Message deleted</p>
+      ) : solAlert ? (
+        <SolAlertCard alert={solAlert} body={message.body} />
       ) : room === "club" && message.bot_slug === CLUB_BOT ? (
         <PanelErrorBoundary
           name="Stock Club card"

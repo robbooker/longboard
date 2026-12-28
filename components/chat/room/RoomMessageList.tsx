@@ -148,6 +148,8 @@ function RoomMessageList({
               ? "Rob Booker Chat updates will appear here as they go live."
             : room === "short-selling-news"
               ? "Daily short selling news will appear here."
+            : room === "sol-alerts"
+              ? "SOL alerts will appear here."
             : room === "options-alerts"
               ? "The Options Guy alerts will appear here."
             : announcement

@@ -49,7 +49,7 @@ Authorization: Bearer lbc_<43 characters>
 Room slugs: `main` (LB), `social`, `shortscout` (SS), `lb-announcements`, `ss-announcements`,
 `gainers`, `lb-recordings`, `ss-recordings`, `club-recordings`, `developers`, `lb-review`, `runner-watch`,
 `webinars`, `public-webinar`, `rockwell`, `rockwell-announcements`, `ic-chat`, `ic-webinar`,
-`ic-announcements`, `short-selling-news`, `options-alerts`, `ai-insights`, `admins`.
+`ic-announcements`, `short-selling-news`, `options-alerts`, `sol-alerts`, `ai-insights`, `admins`.
 
 Which rooms you can see depends on your memberships (admins see every room):
 
@@ -60,7 +60,7 @@ Which rooms you can see depends on your memberships (admins see every room):
 | `webinars`, `club-recordings` | Rob Booker or any paid ShortScout member, and Booker Stock Club members |
 | `public-webinar` | Any signed-in member or webinar guest |
 | `rockwell`, `rockwell-announcements`, `options-alerts` | Boardroom, ShortScout mastermind, or `rockwell` entitlement |
-| `ic-chat`, `ic-webinar`, `ic-announcements`, `short-selling-news` | ShortScout mastermind or `ic` entitlement (Inner Circle) |
+| `ic-chat`, `ic-webinar`, `ic-announcements`, `short-selling-news`, `sol-alerts` | ShortScout mastermind or `ic` entitlement (Inner Circle) |
 | `admins` | Chat admins only (never bot accounts) |
 | `shortscout`, `ss-announcements`, `ss-recordings`, `ai-insights` | ShortScout mastermind members |
 
@@ -74,6 +74,7 @@ Who can write:
   long weekday digests, up to the 10,000-character room limit).
 - In `options-alerts` (The Options Guy Alerts), members can read and react only (replies are off); only
   the Telegram feed bot and chat admins signed in through the browser can post.
+- In `sol-alerts`, only the SOL feed posts. Members can read and react. Replies are off.
 - Replies are turned off in the recording rooms, `short-selling-news`, and `options-alerts`.
 - In `ai-insights` members can only reply (send with `replyTo`); a new post without `replyTo`
   answers 403 `replies_only`. The AI's posts there come from Rob Booker Chat itself.

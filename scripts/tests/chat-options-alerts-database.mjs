@@ -32,6 +32,7 @@ await writeFile(target, source);
 let db, people;
 try { ({ db, people } = await import(target.href)); } finally { await unlink(target); }
 // The Mgmt chat room (20270124120000) redefines the room functions and room-slug checks later; it comes off first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270218120000_chat_sol_alerts.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270124120000_chat_mgmt_room.down.sql`, 'utf8'));
 // Booker Bot DMs (20270104120000) redefines chat_activity_counts and chat_activity_inbox later; that migration comes off
 // first so this one is the newest definition again. Its own test (chat-bot-dm-database.mjs) covers it.

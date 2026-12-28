@@ -176,9 +176,9 @@ export function chatPushNotification(input: ChatPushPreviewInput): { title: stri
   if (input.kind === "gainers") return { title: "Gainers", body: gainersPushText(input.body) };
   if (input.kind === "club_pick") return { title: "Booker Stock Club", body: clubPickPushText(input.pick) };
   if (input.preview !== "sender" && input.preview !== "message") return { ...PRIVATE_NOTIFICATION };
-  if (input.kind === "room" && input.room === "options-alerts") {
+  if (input.kind === "room" && (input.room === "options-alerts" || input.room === "sol-alerts")) {
     return {
-      title: "The Options Guy Alerts",
+      title: input.room === "sol-alerts" ? "SOL Alerts" : "The Options Guy Alerts",
       body:
         input.preview === "sender"
           ? PRIVATE_NOTIFICATION.body

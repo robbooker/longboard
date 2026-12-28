@@ -220,3 +220,35 @@
     display: none;
   }
 }
+
+.solCard {
+  box-sizing: border-box;
+  width: min(100%, 300px);
+  padding: 10px 13px;
+  background: var(--chat-panel);
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  color: var(--chat-text);
+  font-size: calc(12px * var(--chat-text-scale, 1));
+  line-height: 1.35;
+}
+.solCard > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.solSentence { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.solCard > div:first-of-type { color: var(--chat-muted); margin-bottom: 6px; }
+.solTime { font-variant-numeric: tabular-nums; }
+.solCard strong { font-size: calc(21px * var(--chat-text-scale, 1)); overflow-wrap: anywhere; }
+.solTag {
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chat-success) 20%, var(--chat-panel));
+}
+.solTag[data-kind="OPEN"] {
+  background: color-mix(in srgb, var(--chat-error) 16%, var(--chat-panel));
+}

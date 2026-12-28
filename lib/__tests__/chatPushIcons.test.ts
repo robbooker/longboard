@@ -22,6 +22,7 @@ describe("chat push icons", () => {
       "club-recordings",
       "webinars",
       "options-alerts",
+      "sol-alerts",
       "CLUB",
       " club",
       "/chat-rb-icon-club-v1-192.png",
