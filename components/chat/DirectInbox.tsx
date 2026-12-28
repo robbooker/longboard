@@ -115,7 +115,9 @@ import { useAttachments } from "./hooks/useAttachments";
 import { FoldHeading, useSidebarFolds } from "./SidebarFold";
 import { CHAT_SHOW_DMS_EVENT, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
 import DirectConversationList from "./DirectConversationList";
-import DirectAiRow, { useDirectAi } from "./DirectAiRow";
+import { pageBotId } from "@/lib/bringAi/yourAiState";
+import DirectAiRow from "./DirectAiRow";
+import { useDirectBots } from "./yourAi/useDirectBots";
 import { SendWaitText } from "./room/SendWaitText";
 
 const EMPTY_DIRECT_MESSAGES: DirectMessage[] = [];
@@ -240,8 +242,8 @@ export default function DirectInbox({
   /** The signed-in account when it may use Your Bot: its AI is the first row of the list. */
   yourAiAccount?: string | null;
   /** The private chat with that bot is on screen. */
-  yourAiOpen?: boolean;
-  onOpenYourAi?: () => void;
+  yourAiOpen?: string | false;
+  onOpenYourAi?: (page: string) => void;
   /** D-324: the list's "Direct messages" heading folds the list (the chat's left column only). */
   foldable?: boolean;
   /** DEVICE-STORE: this member's device copy (account:member), or "" when not kept. */
@@ -291,7 +293,7 @@ export default function DirectInbox({
   const [open, setOpen] = useState(false);
   const [stateOwner, setStateOwner] = useState(member.id);
   const [conversationRows, setConversations] = useState<DirectConversation[]>([]);
-  const conversations = stateOwner === member.id ? conversationRows : [];
+  const conversations = useMemo(() => stateOwner === member.id ? conversationRows : [], [stateOwner, member.id, conversationRows]);
   const [activeId, setActiveId] = useState<string | null>(null);
   // #663: the list starts folded; it shows open while one of its conversations is on screen.
   const dmOnScreen = foldable && open && !!activeId;
@@ -448,8 +450,9 @@ export default function DirectInbox({
     },
   );
   const badge = unreadDmsTotal(conversations);
-  const aiRow = useDirectAi(yourAiAccount);
-  const aiUnread = yourAiOpen ? 0 : (aiRow?.unread ?? 0);
+  const bots = useDirectBots(yourAiAccount);
+  const activeBot = yourAiOpen && (pageBotId(yourAiOpen) ?? bots?.[0]?.id);
+  const aiUnread = bots?.reduce((sum, row) => sum + (yourAiOpen && row.id === activeBot ? 0 : row.unread), 0) ?? 0;
   // #453: the header's Unread DMs button shows this same total (the sidebar's inbox only). The answers of
   // the member's own bot count on the heading alone: that button opens members' conversations.
   useEffect(() => {

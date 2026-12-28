@@ -32,6 +32,15 @@ export type YourAiAdminAgent = {
 };
 
 export type YourAiStatus = {
+  botId?: string | null;
+  originalBot?: boolean;
+  picture?: string | null;
+  bots?: YourAiStatus[];
+  disconnected?: Array<Pick<YourAiStatus, "botId" | "name" | "picture"> & Partial<YourAiStatus>>;
+  lastHost?: string | null;
+  wasConnected?: boolean;
+  replacementId?: string | null;
+  adminHold?: boolean;
   name: string | null;
   owner: string | null;
   rooms: string[];
@@ -53,6 +62,7 @@ export type YourAiScreen =
   | "waiting"
   | "connected"
   | "settings"
+  | "replaced"
   | "ineligible"
   | "signed_out"
   | "unavailable";
@@ -692,3 +702,60 @@ export function applyAdminPauseFallback(
   );
 }
 
+
+export const botPictures = ["robot", "🌙", "🌵", "🌊", "🦉", "🚀"] as const;
+export function botPage(id?: string | null) {
+  return id ? `${YOUR_AI_PAGE}-${id}` : YOUR_AI_PAGE;
+}
+export function pageBotId(page?: string | null) {
+  return /^your-bot-([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.exec(page ?? "")?.[1]?.toLowerCase();
+}
+export function isBotPage(page?: string | null) {
+  return page === YOUR_AI_PAGE || page === "your-ai" || !!pageBotId(page);
+}
+export function botSettingsHref(id?: string | null, wake = false) {
+  const query = new URLSearchParams();
+  if (id) query.set("bot", id);
+  if (wake) query.set("wake", "1");
+  return "/chat/your-bot" + (query.size ? "?" + query : "");
+}
+export function botRows(status: YourAiStatus) {
+  // The server puts the oldest connection first. Unread changes never change identity.
+  return (status.bots ?? [status]).filter((bot) => bot.connected).map((bot) => ({
+    id: bot.botId ?? undefined,
+    name: bot.name?.trim() || "Your Bot",
+    picture: bot.picture,
+    unread: Math.max(0, Number(bot.unread) || 0),
+  }));
+}
+/** The bot that connected while a setup page was waiting: one that was not connected when the wait began. */
+export function arrivedBot(status: YourAiStatus, before: ReadonlySet<string>) {
+  return status.bots?.find((bot) => bot.connected && !!bot.botId && !before.has(bot.botId));
+}
+export function allowChoices(status: YourAiStatus, host = "") {
+  const connected = status.bots?.filter((bot) => bot.connected && bot.botId) ?? [];
+  const offline = status.disconnected?.filter((bot) => bot.botId) ?? [];
+  const bots = [...connected, ...offline];
+  // A name saved during first-time setup already has its own record.
+  if (!bots.length || (!connected.length && offline.length === 1 && offline[0].wasConnected === false)) return [];
+  const spare = status.replacementId === undefined ? offline.at(-1) : offline.find((b) => b.botId === status.replacementId);
+  const canAdd = !status.adminHold && !bots.some((b) => b.adminPaused) && (bots.length < 2 || !!spare);
+  const choices = bots.map((bot) => ({
+    value: bot.botId!,
+    label: bot.connected ? `${bot.name} again` : `${bot.name}, reconnect`,
+    disabled: !!(bot.paused || bot.adminPaused),
+    bot,
+  }));
+  // Picking a connected bot cuts off the app it uses now, so that one is never picked for the member.
+  const sameApp = (c: (typeof choices)[number]) => !!host && c.bot.lastHost === host.toLowerCase();
+  const back = choices.filter((c) => !c.disabled && !c.bot.connected);
+  const unsure = choices.some((c) => c.disabled || (c.bot.connected && sameApp(c)));
+  const selected = (back.find(sameApp) ?? back[0])?.value ?? (canAdd && bots.length < 2 && !unsure ? "new" : undefined);
+  const replaces = bots.length === 2 && !!spare;
+  const added = { value: "new", label: replaces ? `A new bot. It replaces ${spare.name} and its chat.` : "A new bot", disabled: false, bot: null };
+  const options = !canAdd ? choices : replaces ? [...choices, added] : [added, ...choices];
+  // The choice already made comes first; one that costs a chat is always last.
+  return options
+    .map((choice) => ({ ...choice, selected: choice.value === selected }))
+    .sort((a, b) => Number(b.selected) - Number(a.selected));
+}

@@ -9,6 +9,9 @@ import {
   chatWaitingMode,
   draftAfterSend,
   draftStorageKey,
+  pageBotId,
+  botSettingsHref,
+  isMuseConnectedApp,
   fetchChatPagesFrom,
   isOpenMessageExpired,
   mergeChatMessages,
@@ -36,7 +39,7 @@ import composer from "./ChatComposer.module.css";
 import { useChatSelfName, useChatTimeZone } from "./ChatUpdates";
 import ComposerSend from "./ComposerSend";
 import DirectAiFace from "./DirectAiFace";
-import { setDirectAiUnread, useDirectAi } from "./DirectAiRow";
+import { setDirectAiUnread, useDirectAi, useDirectBots } from "./yourAi/useDirectBots";
 import dm from "./DirectInbox.module.css";
 import { BUSY_MSG, SEND_TIMEOUT_MS, postYourAi } from "./yourAi/request";
 import YourAiDraftCard from "./yourAi/YourAiDraftCard";
@@ -47,6 +50,7 @@ const CHAT_FORBIDDEN = "Your bot is unavailable right now.";
 
 type Props = {
   accountId: string;
+  page?: string;
   /** The signed-in member, for the name and picture on their own messages. */
   member: { id: string; display_name: string };
   /** False while something covers it (a phone's list, another card): nothing is asked for or marked read. */
@@ -71,13 +75,22 @@ function writeStoredDraft(accountId: string, value: string) {
   }
 }
 
-export default function DirectAiChat({ accountId, member, visible = true }: Props) {
+export default function DirectAiChat(props: Props) {
+  const bots = useDirectBots(props.accountId);
+  const explicit = pageBotId(props.page);
+  if (!explicit && !bots) return <p className={styles.muted}>Loading conversation...</p>;
+  const botId = explicit ?? bots?.[0]?.id;
+  return <Conversation key={botId ?? "legacy"} {...props} botId={botId} />;
+}
+
+function Conversation({ accountId, member, visible = true, page, botId }: Props & { botId?: string }) {
+  const draftAccount = botId ? accountId + ":" + botId : accountId;
   const timeZone = useChatTimeZone();
   const selfName = useChatSelfName(member.id) ?? member.display_name;
-  const waitingAnswers = useDirectAi(accountId)?.unread ?? 0;
+  const waitingAnswers = useDirectAi(accountId, page)?.unread ?? 0;
   const [loaded, setLoaded] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [fatal, setFatal] = useState<{ kind: "signed_out" | "forbidden" | "unavailable" | "error"; message: string } | null>(null);
+  const [fatal, setFatal] = useState<{ kind: "replaced" | "signed_out" | "forbidden" | "unavailable" | "error"; message: string } | null>(null);
   const [status, setStatus] = useState<YourAiStatus | null>(null);
   const [messages, setMessages] = useState<YourAiChatMessage[]>([]);
   const [historyIncomplete, setHistoryIncomplete] = useState(false);
@@ -137,7 +150,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
 
   // An unsent message survives signing in again: kept per account in this tab only.
   useEffect(() => {
-    const saved = readStoredDraft(accountId);
+    const saved = readStoredDraft(draftAccount);
     draftHydratedRef.current = true;
     if (saved) {
       // Left while sending: the same text keeps its clientId, so it can never arrive twice.
@@ -147,12 +160,12 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
       restoredDraftRef.current = saved;
       setDraft(saved.text);
     }
-  }, [accountId]);
+  }, [draftAccount]);
 
   useEffect(() => {
     if (!draftHydratedRef.current) return;
-    writeStoredDraft(accountId, storedDraftValue(draft, pendingSendRef.current));
-  }, [accountId, draft]);
+    writeStoredDraft(draftAccount, storedDraftValue(draft, pendingSendRef.current));
+  }, [draftAccount, draft]);
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => {
@@ -170,11 +183,11 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
   }, []);
 
   const refreshStatusOnce = useCallback(() => {
-    void postYourAi<YourAiStatus>("/api/ai/settings", { status: true }).then((res) => {
+    void postYourAi<YourAiStatus>("/api/ai/settings", { botId, status: true }).then((res) => {
       if (!mountedRef.current) return;
       if (res.kind === "ok") setStatus(res.data);
     });
-  }, []);
+  }, [botId]);
 
   const markReadIfNeeded = useCallback(
     (list: YourAiChatMessage[], unread: number) => {
@@ -182,21 +195,21 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
       if (!visibleRef.current) return;
       const maxSeq = list.reduce((max, m) => (m.seq > max ? m.seq : max), 0);
       if (maxSeq <= 0) {
-        setDirectAiUnread(accountId, 0);
+        setDirectAiUnread(accountId, 0, botId);
         return;
       }
       if (unread > 0 || maxSeq > lastReadSeqRef.current) {
         lastReadSeqRef.current = maxSeq;
-        setDirectAiUnread(accountId, 0);
-        void postYourAi<{ unread: number }>("/api/ai/chat", { read: maxSeq }, undefined, CHAT_FORBIDDEN).then((r) => {
-          if (mountedRef.current && r.kind === "ok") setDirectAiUnread(accountId, r.data.unread);
+        setDirectAiUnread(accountId, 0, botId);
+        void postYourAi<{ unread: number }>("/api/ai/chat", { botId, read: maxSeq }, undefined, CHAT_FORBIDDEN).then((r) => {
+          if (mountedRef.current && r.kind === "ok") setDirectAiUnread(accountId, r.data.unread, botId);
         });
       } else {
         // The list's check can answer after the messages were read here.
-        setDirectAiUnread(accountId, 0);
+        setDirectAiUnread(accountId, 0, botId);
       }
     },
-    [accountId],
+    [accountId, botId],
   );
 
   const scheduleKnock = useCallback(
@@ -208,7 +221,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
         if (!mountedRef.current) return;
         void postYourAi<{ delivery: YourAiDelivery; knockIn?: number }>(
           "/api/ai/chat",
-          { retry: true },
+          { botId, retry: true },
           undefined,
           CHAT_FORBIDDEN,
         ).then((res) => {
@@ -222,7 +235,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
         });
       }, knockIn);
     },
-    [cancelKnock],
+    [cancelKnock, botId],
   );
 
   const applyList = useCallback(
@@ -285,11 +298,30 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
     setHistoryIncomplete(false);
     (async () => {
       const [statusRes, firstList] = await Promise.all([
-        postYourAi<YourAiStatus>("/api/ai/settings", { status: true }, controller.signal),
-        postYourAi<YourAiChatList>("/api/ai/chat", { list: { after: 0 } }, controller.signal, CHAT_FORBIDDEN),
+        postYourAi<YourAiStatus>("/api/ai/settings", { botId, status: true }, controller.signal),
+        postYourAi<YourAiChatList>("/api/ai/chat", { botId, list: { after: 0 } }, controller.signal, CHAT_FORBIDDEN),
       ]);
       if (controller.signal.aborted || !mountedRef.current) return;
-      if (statusRes.kind === "ok") setStatus(statusRes.data);
+      if (statusRes.kind === "error" && statusRes.status === 410) {
+        setFatal({ kind: "replaced", message: statusRes.message });
+        setLoaded(true);
+        return;
+      }
+      if (statusRes.kind === "ok") {
+        setStatus(statusRes.data);
+        // Only the original bot can inherit the pre-upgrade draft for this tab.
+        if (botId && statusRes.data.originalBot && !draftRef.current && !restoredDraftRef.current) {
+          const saved = readStoredDraft(accountId);
+          if (saved) {
+            if (saved.id && saved.after !== undefined)
+              pendingSendRef.current = { text: saved.text.trim(), id: saved.id, after: saved.after };
+            restoredDraftRef.current = saved;
+            setDraft(saved.text);
+            writeStoredDraft(draftAccount, storedDraftValue(saved.text, pendingSendRef.current));
+            if (readStoredDraft(draftAccount)?.text === saved.text) writeStoredDraft(accountId, "");
+          }
+        }
+      }
 
       if (firstList.kind === "unauthorized") {
         setFatal({ kind: "signed_out", message: firstList.message });
@@ -319,7 +351,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
         const lastSeq = page.messages[page.messages.length - 1].seq;
         let nextRes = await postYourAi<YourAiChatList>(
           "/api/ai/chat",
-          { list: { after: lastSeq } },
+          { botId, list: { after: lastSeq } },
           controller.signal,
           CHAT_FORBIDDEN,
         );
@@ -327,7 +359,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
           // Try once more if a later page fails.
           nextRes = await postYourAi<YourAiChatList>(
             "/api/ai/chat",
-            { list: { after: lastSeq } },
+            { botId, list: { after: lastSeq } },
             controller.signal,
             CHAT_FORBIDDEN,
           );
@@ -395,7 +427,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
           (pageAfter) =>
             postYourAi<YourAiChatList>(
               "/api/ai/chat",
-              { list: { after: pageAfter } },
+              { botId, list: { after: pageAfter } },
               reqController.signal,
               CHAT_FORBIDDEN,
             ),
@@ -434,7 +466,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
       }
       scheduleNextPoll(runPollOnce);
     },
-    [applyList, cancelKnock, refreshStatusOnce, scheduleNextPoll],
+    [botId, applyList, cancelKnock, refreshStatusOnce, scheduleNextPoll],
   );
 
   // Start or adjust polling cadence without aborting an in-flight multi-page load.
@@ -539,14 +571,14 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
     while (mountedRef.current) {
       let nextRes = await postYourAi<YourAiChatList>(
         "/api/ai/chat",
-        { list: { after: cursor } },
+        { botId, list: { after: cursor } },
         undefined,
         CHAT_FORBIDDEN,
       );
       if (nextRes.kind !== "ok" && mountedRef.current) {
         nextRes = await postYourAi<YourAiChatList>(
           "/api/ai/chat",
-          { list: { after: cursor } },
+          { botId, list: { after: cursor } },
           undefined,
           CHAT_FORBIDDEN,
         );
@@ -586,14 +618,14 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
     const after = previous && previous.id === pair.id ? previous.after : nextListCursor(listCursorRef.current, messagesRef.current);
     pendingSendRef.current = { ...pair, after };
     restoredDraftRef.current = null;
-    writeStoredDraft(accountId, storedDraftValue(draftRef.current, pendingSendRef.current));
+    writeStoredDraft(draftAccount, storedDraftValue(draftRef.current, pendingSendRef.current));
     setSending(true);
     setSendError("");
     const res = await postYourAi<{
       message?: YourAiChatMessage;
       delivery?: YourAiDelivery;
       knockIn?: number;
-    }>("/api/ai/chat", { send: { text: trimmed, clientId: pair.id } }, undefined, CHAT_FORBIDDEN, SEND_TIMEOUT_MS);
+    }>("/api/ai/chat", { botId, send: { text: trimmed, clientId: pair.id } }, undefined, CHAT_FORBIDDEN, SEND_TIMEOUT_MS);
     actionRef.current += 1;
     if (!mountedRef.current) return;
     setSending(false);
@@ -601,7 +633,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
       pendingSendRef.current = null;
       setDraft((cur) => {
         const next = draftAfterSend(cur, trimmed);
-        if (!next) writeStoredDraft(accountId, "");
+        if (!next) writeStoredDraft(draftAccount, "");
         return next;
       });
       if (res.data.message) {
@@ -617,7 +649,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
         const action = actionRef.current;
         void postYourAi<YourAiChatList>(
           "/api/ai/chat",
-          { list: { after: listCursorRef.current } },
+          { botId, list: { after: listCursorRef.current } },
           undefined,
           CHAT_FORBIDDEN,
         ).then((r) => {
@@ -656,7 +688,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
     setSendError("");
     const res = await postYourAi<{ delivery: YourAiDelivery; knockIn?: number }>(
       "/api/ai/chat",
-      { retry: true },
+      { botId, retry: true },
       undefined,
       CHAT_FORBIDDEN,
     );
@@ -672,7 +704,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
         cancelKnock();
         const refreshed = await postYourAi<YourAiChatList>(
           "/api/ai/chat",
-          { list: { after: listCursorRef.current } },
+          { botId, list: { after: listCursorRef.current } },
           undefined,
           CHAT_FORBIDDEN,
         );
@@ -705,7 +737,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
     });
     const res = await postYourAi<YourAiChatDraft>(
       "/api/ai/chat",
-      { draft: { id: messageId, action } },
+      { botId, draft: { id: messageId, action } },
       undefined,
       CHAT_FORBIDDEN,
       SEND_TIMEOUT_MS,
@@ -740,7 +772,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
     setSendError("");
     const res = await postYourAi<{ unread: number; wake: YourAiWake | null }>(
       "/api/ai/chat",
-      { clear: true },
+      { botId, clear: true },
       undefined,
       CHAT_FORBIDDEN,
     );
@@ -754,12 +786,12 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
       setMessages([]);
       setHistoryIncomplete(false);
       setDraft("");
-      writeStoredDraft(accountId, "");
+      writeStoredDraft(draftAccount, "");
       setWaiting(false);
       setTimedOut(false);
       setLastDelivery(null);
       setWake(res.data.wake);
-      setDirectAiUnread(accountId, res.data.unread);
+      setDirectAiUnread(accountId, res.data.unread, botId);
     } else if (res.kind === "unauthorized") {
       setConfirmClear(false);
       setFatal({ kind: "signed_out", message: res.message });
@@ -824,9 +856,32 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
       </button>
       {menuOpen && (
         <div className={styles.menuPanel} role="menu">
-          <a href="/chat/your-bot" className={styles.menuItem} role="menuitem">
+          <a href={botSettingsHref(botId)} className={styles.menuItem} role="menuitem">
             Your Bot settings
           </a>
+          {status?.botId && (
+            <>
+              {!status.lapsed && status.rooms.length > 0 && (
+                <>
+                  <a href={botSettingsHref(botId) + "#picture"} className={styles.menuItem} role="menuitem">Name and picture</a>
+                  <a href={botSettingsHref(botId) + "#replies"} className={styles.menuItem} role="menuitem">Replies</a>
+                  <a href={botSettingsHref(botId, true)} className={styles.menuItem} role="menuitem">
+                    {isMuseConnectedApp(status.connectedApp) ? "How Muse checks in" : "Wake-up"}
+                  </a>
+                </>
+              )}
+              <a href={botSettingsHref(botId) + "#connection"} className={styles.menuItem} role="menuitem">
+                {status.paused ? "Resume or disconnect" : "Pause or disconnect"}
+              </a>
+            </>
+          )}
+          {status?.bots && (status.bots.length < 2 ? (
+            <a href={`/chat/your-bot?add=${botId ?? ""}`} className={styles.menuItem} role="menuitem">
+              Add another bot
+            </a>
+          ) : (
+            <span className={styles.muted}>You have two bots. Disconnect one to add another.</span>
+          ))}
           <button
             type="button"
             className={`${styles.menuItem} ${styles.menuItemDanger}`}
@@ -889,6 +944,8 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
                 <a href="/chat/login" className={`${styles.btn} ${styles.btnPrimary}`}>
                   Sign in to chat
                 </a>
+              ) : fatal.kind === "replaced" ? (
+                <a href={botSettingsHref()} className={styles.btn}>Your Bot settings</a>
               ) : fatal.kind === "error" ? (
                 <div className={styles.btnRow}>
                   <button
@@ -898,12 +955,12 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
                   >
                     Try again
                   </button>
-                  <a href="/chat/your-bot" className={styles.btn}>
+                  <a href={botSettingsHref(botId)} className={styles.btn}>
                     Back to Your Bot
                   </a>
                 </div>
               ) : (
-                <a href="/chat/your-bot" className={styles.btn}>
+                <a href={botSettingsHref(botId)} className={styles.btn}>
                   Back to Your Bot
                 </a>
               )}
@@ -995,7 +1052,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
                 >
                   <div className={dm.messageIdentity}>
                     <span className={`${dm.senderName} ${styles.who}`}>
-                      {isAi ? <DirectAiFace px={24} /> : <AvatarBadge memberId={member.id} px={24} />}
+                      {isAi ? <DirectAiFace picture={status?.picture} px={24} /> : <AvatarBadge memberId={member.id} px={24} />}
                       <span>{isAi ? botName : selfName}</span>
                       {isAi && <span className={styles.aiMark}>AI</span>}
                     </span>
@@ -1068,8 +1125,8 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
           {loaded && !fatal && waitMode === "no_wake" && (
             <div className={styles.statusCard} data-chat-waiting>
               <p className={styles.text}>{noWakeLine}</p>
-              <a href="/chat/your-bot?wake=1" className={styles.quietLink}>
-                Let the app wake {botName}
+              <a href={botSettingsHref(botId, true)} className={styles.quietLink}>
+                {isMuseConnectedApp(status?.connectedApp) ? "How Muse checks in" : `Let the app wake ${botName}`}
               </a>
             </div>
           )}
@@ -1117,7 +1174,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
                 >
                   {retrying ? "Trying..." : "Try again"}
                 </button>
-                <a href="/chat/your-bot" className={styles.btn}>
+                <a href={botSettingsHref(botId)} className={styles.btn}>
                   Check Your Bot
                 </a>
               </div>

@@ -194,14 +194,16 @@ for(const role of ['anon','authenticated']){
 
 // 12. The rollback runs cleanly on top, and personal tokens still work.
 // Later migrations built on the agents tables are rolled back first, newest first, as at a real rollback.
-const aiSettings="public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb)";
+const aiSettings="public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb,text)";
 assert.ok(await r("to_regprocedure($1)::text",[aiSettings]));
 assert.equal(await r("has_function_privilege('authenticated',$1,'execute')",[aiSettings]),false);
 await db.exec(await readFile(`${root}/supabase/rollbacks/20270216120000_chat_big_news.down.sql`,'utf8'));
+await db.exec(await readFile(`${root}/supabase/rollbacks/20270217120000_chat_two_bots.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20270214120000_chat_ai_replies.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20270213120000_chat_ai_private.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20270212120000_chat_personal_ai.down.sql`,'utf8'));
 assert.equal(await r("to_regprocedure($1)::text",[aiSettings]),null);
+assert.equal(await r("to_regprocedure($1)::text",["public.chat_ai_settings(uuid,boolean,boolean,boolean,jsonb)"]),null);
 
 assert.ok((await db.query('select * from chat_merge_account_columns()')).rows.length>0);
 // Later, independent tables (including Goal Grid) stay in this fixture. Keep their classifier

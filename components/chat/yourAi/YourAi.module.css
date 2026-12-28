@@ -649,3 +649,13 @@
   font-weight: 700;
   line-height: 1;
 }
+
+.btnRow > .picture {
+  flex: 1 1 44px;
+  padding: 6px;
+}
+
+.picture[aria-pressed="true"] {
+  border-color: var(--chat-palm);
+  background: var(--chat-palm-soft);
+}

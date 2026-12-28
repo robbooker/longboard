@@ -3,7 +3,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { chatName, CHAT_NAME_HELP } from "@/lib/chatDisplayName";
 import { newerChatMember, validChatMember } from "@/lib/chatMemberName";
-import { UNREAD_STORAGE_PREFIX, unreadBadgeText } from "@/lib/bringAi/yourAiState";
+import { useDirectBots } from "./yourAi/useDirectBots";
+import DirectAiFace from "./DirectAiFace";
+import { botSettingsHref, UNREAD_STORAGE_PREFIX, unreadBadgeText } from "@/lib/bringAi/yourAiState";
 import { noteFeature } from "@/lib/chatUsage";
 import { useChatIdentity } from "./ChatUpdates";
 import styles from "./ChatProfileSettings.module.css";
@@ -71,6 +73,7 @@ export default function ChatProfileSettings({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
+  const bots = useDirectBots(open && showYourAi ? accountId : null);
   const dialog = useRef<HTMLDialogElement>(null),
     trigger = useRef<HTMLElement | null>(null),
     request = useRef<AbortController | null>(null),
@@ -330,7 +333,15 @@ export default function ChatProfileSettings({
         )}
         {showYourAi && (
           <>
-            <a href="/chat/your-bot" className={styles.yourAiRow} data-profile-your-ai>
+            {bots && bots.length > 1 ? bots.map((row) => (
+              <a key={row.id} href={botSettingsHref(row.id)} className={styles.yourAiRow} data-profile-your-ai>
+                <span className={styles.yourAiLeft}>
+                  <DirectAiFace picture={row.picture} />Your Bot · {row.name}
+                  {!!row.unread && <span className={styles.yourAiBadge}>{unreadBadgeText(row.unread)}</span>}
+                </span>
+                <span aria-hidden="true">&rarr;</span>
+              </a>
+            )) : <a href={botSettingsHref(bots?.[0]?.id)} className={styles.yourAiRow} data-profile-your-ai>
               <span className={styles.yourAiLeft}>
                 <span>Your Bot</span>
                 {yourAiBadge && (
@@ -340,7 +351,7 @@ export default function ChatProfileSettings({
                 )}
               </span>
               <span aria-hidden="true">&rarr;</span>
-            </a>
+            </a>}
             <hr className={styles.rule} />
           </>
         )}

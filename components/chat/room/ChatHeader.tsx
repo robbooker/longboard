@@ -34,7 +34,8 @@ import StageWatchLive from "../StageWatchLive";
 import SocialCommunityIcon from "../SocialCommunityIcon";
 import UnreadDmsButton from "../UnreadDmsButton";
 import { CHAT_SHOW_DMS_EVENT } from "@/lib/chatUnreadDms";
-import { YOUR_AI_PAGE } from "@/lib/bringAi/yourAiState";
+import { useDirectAi } from "../yourAi/useDirectBots";
+import { isBotPage, pageBotId, botSettingsHref } from "@/lib/bringAi/yourAiState";
 import styles from "../PublicChat.module.css";
 import type { ActionState, IdentityStatus } from "./types";
 
@@ -267,9 +268,10 @@ function ChatHeader({
   const unreadDms = member && <UnreadDmsButton shape={phone ? "phone" : "header"} onShow={showDms} />;
   // The private chat with the member's own bot is a conversation: its header reads like a DM's, and
   // its info button goes to that bot's settings.
-  const aiPage = !inlineDm && openPageId === YOUR_AI_PAGE;
+  const aiPage = !inlineDm && isBotPage(openPageId);
+  const bot = useDirectAi(aiPage ? accountId : null, openPageId);
   const infoLabel = aiPage ? "Your Bot settings" : inlineDm ? "Conversation info" : "Room info";
-  const openInfoOrSettings = aiPage ? () => window.location.assign("/chat/your-bot") : openInfo;
+  const openInfoOrSettings = aiPage ? () => window.location.assign(botSettingsHref(pageBotId(openPageId) ?? bot?.id)) : openInfo;
   const menuSurface = headerMenuSurface({ inlineDm, openPageId, room, roomLabel });
   const menu = (
     <ChatHeaderMenu>
@@ -676,7 +678,7 @@ function ChatHeader({
           {unreadDms}
           {/* Tapping the title opens the info sheet too; the info button is the labelled control. */}
           <div className={styles.phoneTitle} onClick={openInfoOrSettings}>
-            <h1 title={title}>{aiPage && <><DirectAiFace px={20} /> </>}{title}</h1>
+            <h1 title={title}>{aiPage && <><DirectAiFace picture={bot?.picture} px={20} /> </>}{title}</h1>
             {/* #509: this room's live video is on: the subtitle is the button that opens the viewing room. */}
             {onWatchLive && !inlineDm && !page && !searchOpen ? (
               <button
@@ -818,7 +820,7 @@ function ChatHeader({
           <>
             {backToChats}
             <div className={styles.communityTitle}>
-              <h1 title={pageTitle}>{aiPage && <><DirectAiFace px={26} /> </>}{pageTitle}</h1>
+              <h1 title={pageTitle}>{aiPage && <><DirectAiFace picture={bot?.picture} px={26} /> </>}{pageTitle}</h1>
               {aiPage && <span className={styles.onlineCount}>Private to you</span>}
             </div>
           </>

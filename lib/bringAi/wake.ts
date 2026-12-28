@@ -25,8 +25,8 @@ const body = JSON.stringify({
   instructions: "Call my_messages, do the requested work, then answer once with send_to_owner.",
 });
 type Failure = "refused" | "timeout" | "unreachable";
-async function knock(actor: string, attempt: string): Promise<Failure | null> {
-  const secret = await rpc("chat_ai_wake_claim", { actor, admins: admins(), attempt });
+async function knock(actor: string, attempt: string, bot?: string): Promise<Failure | null> {
+  const secret = await rpc("chat_ai_wake_claim", { actor, admins: admins(), ...(bot && { bot }), attempt });
   if (!secret || !wakeHost(secret.address)) return "refused";
   const control = new AbortController();
   const timer = setTimeout(() => control.abort(), 5000);
@@ -51,14 +51,15 @@ async function knock(actor: string, attempt: string): Promise<Failure | null> {
 export async function privateAction(
   session: { actor: string; session_eligible: boolean; session_longboard: boolean },
   action: unknown,
+  bot?: string,
 ) {
-  const invoke = (action: unknown) => rpc("chat_ai_private", { ...session, admins: admins(), action });
+  const invoke = (action: unknown) => rpc("chat_ai_private", { ...session, admins: admins(), ...(bot && { bot }), action });
   const result = await invoke(action);
   if (!result?.attempt) return result;
   // Storage committed before the external call. Never pass the reservation or
   // any provider exception to the browser, even when recording the result fails.
   const { attempt, ...saved } = result;
-  const failure = await knock(session.actor, attempt).catch(() => "unreachable");
+  const failure = await knock(session.actor, attempt, bot).catch(() => "unreachable");
   await invoke({ finish: attempt, failure }).catch(() => null);
   return { ...saved, delivery: failure ? "failed" : "accepted" };
 }

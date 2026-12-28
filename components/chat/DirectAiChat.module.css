@@ -32,6 +32,8 @@
   left: 0;
   z-index: 20;
   min-width: 210px;
+  max-height: 60dvh;
+  overflow-y: auto;
   max-width: calc(100vw - 28px);
   padding: 6px;
   border-radius: 12px;
@@ -58,6 +60,10 @@
   text-decoration: none;
   display: flex;
   align-items: center;
+}
+
+.menuPanel > .muted {
+  padding: 4px 12px;
 }
 
 .menuItem:hover {

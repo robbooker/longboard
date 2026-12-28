@@ -1,3 +1,4 @@
+import { isBotPage, YOUR_AI_PAGE } from "./bringAi/yourAiState";
 // #441: the address bar follows the page on screen. A page's name in /chat?page=<name> is its own id
 // for the pages built into the chat (FAQ, Gainers Table, News Feed, Reader, the add and waiting
 // forms) and its slug for a page made in the Pages admin. These turn one into the other.
@@ -10,7 +11,7 @@ export function chatPageName(
   pages: readonly NamedPage[] | null | undefined,
   builtIn: readonly string[],
 ): string | null {
-  if (builtIn.includes(id)) return id;
+  if (builtIn.includes(id) || (builtIn.includes(YOUR_AI_PAGE) && isBotPage(id))) return id;
   return pages?.find((page) => page.id === id)?.slug ?? null;
 }
 
@@ -20,6 +21,6 @@ export function chatPageId(
   pages: readonly NamedPage[] | null | undefined,
   builtIn: readonly string[],
 ): string | null {
-  if (builtIn.includes(name)) return name;
+  if (builtIn.includes(name) || (builtIn.includes(YOUR_AI_PAGE) && isBotPage(name))) return name;
   return pages?.find((page) => page.slug === name)?.id ?? null;
 }
