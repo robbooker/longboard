@@ -184,12 +184,27 @@ try {
   const article = 'article:has([data-sol-alert="EFGH"])';
   await feed.hover(article);
   await feed.click(article + ' summary[aria-label^="Actions for message by"]');
+  // The menu fills in after it opens, and the admin's own item only once the room has said who is an admin.
+  await feed.waitForFunction(
+    (selector) =>
+      [...document.querySelectorAll(selector + " details[open] button")].some(
+        (b) => b.checkVisibility() && b.textContent.trim() === "Delete as admin",
+      ),
+    { timeout },
+    article,
+  );
   await feed.$eval(article, (el) => {
     const buttons = [...el.querySelectorAll("details[open] button")];
     if (buttons.some((b) => b.textContent.trim() === "Edit")) throw Error("Unexpected SOL edit");
     buttons.find((b) => b.textContent.trim() === "Delete as admin").click();
   });
-  await feed.waitForSelector("dialog[open] footer", { visible: true, timeout });
+  await feed.waitForFunction(
+    () =>
+      [...document.querySelectorAll("dialog[open] footer button")].some(
+        (b) => b.checkVisibility() && b.textContent.trim() === "Delete message",
+      ),
+    { timeout },
+  );
   await feed.$eval("dialog[open] footer", (el) =>
     [...el.querySelectorAll("button")].find((b) => b.textContent.trim() === "Delete message").click(),
   );
