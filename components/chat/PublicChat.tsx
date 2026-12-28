@@ -2700,6 +2700,8 @@ function PublicChatContent({
       ? "Recordings · Admin posts only"
       : whatsNew
         ? "Rob Booker Chat updates · Admin posts only"
+        : room === "sol-alerts"
+        ? "Signals · Alerts only"
         : announcement
         ? "Announcements · Admin posts only"
         : room === "shortscout"
