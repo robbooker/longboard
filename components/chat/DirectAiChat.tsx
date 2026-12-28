@@ -11,12 +11,14 @@ import {
   draftStorageKey,
   pageBotId,
   botSettingsHref,
+  isMuseCheckLate,
   isMuseConnectedApp,
   fetchChatPagesFrom,
   isOpenMessageExpired,
   mergeChatMessages,
   nextListCursor,
   nextSendClientId,
+  MUSE_LATE_MS,
   noWakeWaitingLine,
   oldestWaitingDraftAfter,
   parseAiMessageText,
@@ -25,7 +27,6 @@ import {
   shouldScheduleKnock,
   storedDraftArrived,
   storedDraftValue,
-  type ChatWaitingMode,
   type StoredDraft,
   type YourAiChatDraft,
   type YourAiChatList,
@@ -132,7 +133,7 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
   const actionRef = useRef(0);
   const lastReadSeqRef = useRef(0);
   const lastAnnouncedSeqRef = useRef<number | null>(null);
-  const lastAnnouncedModeRef = useRef<ChatWaitingMode>("none");
+  const lastAnnouncedModeRef = useRef<string>("none");
   const botNameRef = useRef("Your Bot");
   const openRef = useRef(true);
   const knockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -804,7 +805,9 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
   }
 
   const botName = status?.name?.trim() || "Your Bot";
-  const noWakeLine = noWakeWaitingLine(botName, status?.connectedApp);
+  const askedAt = waiting ? messages.reduce((at, m) => (m.author === "owner" ? m.createdAt : at), "") : "";
+  const museLate = isMuseCheckLate(status?.connectedApp, askedAt, status?.lastSeen);
+  const noWakeLine = noWakeWaitingLine(botName, status?.connectedApp, museLate ? { lastSeen: status?.lastSeen ?? null } : null);
   const waitMode = chatWaitingMode({
     open,
     waiting,
@@ -815,11 +818,29 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
     lastDelivery,
   });
 
+  // From the moment Muse's check is due, ask every minute whether it came, so the line below says what is true.
+  const waitsForMuse = loaded && !fatal && waitMode === "no_wake" && isMuseConnectedApp(status?.connectedApp);
+  useEffect(() => {
+    const due = Date.parse(askedAt) + MUSE_LATE_MS;
+    if (!waitsForMuse || Number.isNaN(due)) return;
+    let timer = setTimeout(function check() {
+      if (document.visibilityState === "visible") refreshStatusOnce();
+      timer = setTimeout(check, 60_000);
+    }, Math.max(0, due - Date.now()));
+    return () => clearTimeout(timer);
+  }, [waitsForMuse, askedAt, refreshStatusOnce]);
+
+  // The longer line can push its link out of view.
+  useEffect(() => {
+    if (museLate) scrollToBottom();
+  }, [museLate, scrollToBottom]);
+
   // One polite announcement each when the waiting state changes, not on every check.
+  const waitState = museLate ? `${waitMode} late` : waitMode;
   useEffect(() => {
     if (!loaded || fatal) return;
-    if (waitMode === lastAnnouncedModeRef.current) return;
-    lastAnnouncedModeRef.current = waitMode;
+    if (waitState === lastAnnouncedModeRef.current) return;
+    lastAnnouncedModeRef.current = waitState;
     if (waitMode === "reading") {
       setAnnouncement(`${botName} is reading.`);
     } else if (waitMode === "no_wake") {
@@ -829,7 +850,7 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
     } else if (waitMode === "timeout") {
       setAnnouncement(`${botName} did not answer after ten minutes.`);
     }
-  }, [loaded, fatal, waitMode, botName, noWakeLine]);
+  }, [loaded, fatal, waitMode, waitState, botName, noWakeLine]);
   const closedNote =
     closedOverride ||
     (status?.lapsed

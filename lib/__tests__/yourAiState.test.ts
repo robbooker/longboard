@@ -161,6 +161,23 @@ describe("Review C point 10 & Second review point 5: formatConnectedApp and clea
     expect(stateMod.isMuseConnectedApp(null)).toBe(false);
     expect(stateMod.noWakeWaitingLine("Robin", "Muse (agent.meta.ai)")).toBe("Muse checks every 15 minutes or so.");
     expect(stateMod.noWakeWaitingLine("Robin", "Muse")).toBe("Muse checks every 15 minutes or so.");
+    // Twenty minutes of waiting without a check: say so. Only for Muse, which has a schedule.
+    const asked = "2026-12-28T15:20:00Z";
+    const at = (minutes: number) => Date.parse(asked) + minutes * 60_000;
+    expect(stateMod.isMuseCheckLate("Muse", asked, null, at(19))).toBe(false);
+    expect(stateMod.isMuseCheckLate("Muse", asked, null, at(20))).toBe(true);
+    expect(stateMod.isMuseCheckLate("Muse", asked, "2026-12-28T15:19:00Z", at(20))).toBe(true);
+    expect(stateMod.isMuseCheckLate("Muse", asked, new Date(at(190)).toISOString(), at(200))).toBe(false);
+    // It checked once after the member wrote, then stopped
+    expect(stateMod.isMuseCheckLate("Muse", asked, new Date(at(11)).toISOString(), at(200))).toBe(true);
+    expect(stateMod.isMuseCheckLate("Muse", "", null, at(200))).toBe(false);
+    expect(stateMod.isMuseCheckLate("Grok Bot", asked, null, at(200))).toBe(false);
+    expect(stateMod.noWakeWaitingLine("Robin", "Muse", { lastSeen: null })).toBe(
+      "Muse has not checked the Booker App yet. Send Muse the message that starts its checks.",
+    );
+    expect(stateMod.noWakeWaitingLine("Robin", "Muse", { lastSeen: new Date(Date.now() - 3 * 3_600_000).toISOString() })).toBe(
+      "Muse last checked the Booker App 3 hours ago. Send Muse the message that starts its checks.",
+    );
     expect(stateMod.noWakeWaitingLine("Robin", "Muse (evil.test)")).toBe(
       "Robin will see this the next time it checks the Booker App.",
     );
@@ -463,6 +480,8 @@ describe("Review D: chat cursor, clientId pairing, waiting mode, poll delay, and
     expect(fn!({ waiting: false, timedOut: false, hasWake: true, lastDelivery: null })).toBe("none");
     expect(fn!({ waiting: true, timedOut: true, hasWake: true, lastDelivery: "accepted" })).toBe("timeout");
     expect(fn!({ waiting: true, timedOut: false, hasWake: false, lastDelivery: "waiting" })).toBe("no_wake");
+    // Nothing to wake, so nothing to try again: no ten-minute notice, however long the wait.
+    expect(fn!({ waiting: true, timedOut: true, hasWake: false, lastDelivery: "waiting" })).toBe("no_wake");
     expect(fn!({ waiting: true, timedOut: false, hasWake: true, lastDelivery: "failed" })).toBe("wake_failed");
     expect(fn!({ waiting: true, timedOut: false, hasWake: true, lastDelivery: "accepted" })).toBe("reading");
   });
