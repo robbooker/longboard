@@ -1570,6 +1570,9 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
    accent mark in the gutter instead of a tinted card. */
 .page .message[data-own="true"] { position: relative; background: transparent; border-radius: 0; padding: 0 0 15px; }
 .page .message[data-own="true"]::before { content: ""; position: absolute; left: -8px; top: 4px; bottom: 15px; width: 2px; border-radius: 2px; background: var(--ui-accent); opacity: .7; }
+/* In a pane of a multi view every message has the same room around it, your own too. */
+.page[data-pane="true"] .message[data-own="true"] { padding: 10px; }
+.page[data-pane="true"] .message[data-own="true"]::before { left: 1px; top: 10px; bottom: 10px; }
 .page .youTag { margin-left: -2px; padding: 1px 6px; border-radius: var(--ui-radius-pill); background: var(--ui-accent-soft); color: var(--ui-accent); font: var(--ui-weight-strong) calc(var(--ui-text-label) * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); vertical-align: 1px; }
 /* A flat page behind the chat; Blade Runner keeps its grid as part of its look. */
 .page:not([data-theme="blade-runner"]) { --chat-grid: transparent; }
