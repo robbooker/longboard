@@ -10,6 +10,7 @@ import {
   isSoldProductFold,
   quickSwitcherRooms,
   sidebarGroupsFor,
+  sidebarSectionsFor,
 } from "@/lib/chatSidebarGroups";
 
 const none: ChatEntitlements = { longboard: false, shortscout: false, admin: false };
@@ -353,5 +354,33 @@ describe("#546 chat sidebar grouped by product", () => {
       { slug: "sol-alerts", label: "SOL Alerts", hint: "Gainers" },
       { slug: "public-webinar", label: "Public Webinar", hint: "Free Area" },
     ]);
+  });
+});
+
+describe("More memberships", () => {
+  it("keeps Club first and lists the other five products once in product order", () => {
+    const { visibleGroups, more } = sidebarSectionsFor(sidebarGroupsFor(allowedChatRooms(clubOnly)));
+    expect(visibleGroups.map((g) => g.fold)).toEqual(["club", "gainers", "free"]);
+    expect(more.map(({ fold, row }) => [fold, row.label, row.locked, row.lockedTarget])).toEqual([
+      ["lb", "LB Boardroom", true, "access"],
+      ["ss", "SS Mastermind", true, "access"],
+      ["ic", "IC Short Sellers", true, "access"],
+      ["rockwell", "Rockwell Team", true, "access"],
+      ["options", "The Options Guy", true, "access"],
+    ]);
+  });
+
+  it("has no More rows when all products are open", () => {
+    expect(sidebarSectionsFor(sidebarGroupsFor(allowedChatRooms(ssOnly))).more).toEqual([]);
+  });
+
+  it("keeps the first ShortScout recovery target and leaves partially owned LB in place", () => {
+    const groups = sidebarGroupsFor(allowedChatRooms(ssLapsed), { hasShortScoutSignIn: true });
+    const { visibleGroups, more } = sidebarSectionsFor(groups);
+    expect(visibleGroups[0].fold).toBe("lb");
+    expect(more.map(({ fold }) => fold)).toEqual(["ss", "ic", "rockwell", "options"]);
+    expect(more[0].row).toMatchObject({
+      label: "SS Mastermind", slug: "shortscout", locked: true, lockedTarget: "shortscout-recovery",
+    });
   });
 });

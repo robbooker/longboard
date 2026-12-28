@@ -136,9 +136,9 @@ try{
    const heading=nav.querySelector('[data-sidebar-fold="ss"]');
    const ssRows=[...nav.querySelectorAll('a[href="/chat/access?product=ss"]')].filter(e=>e.checkVisibility()).map(a=>[a.dataset.locked,a.getAttribute('href')]);
    const aiRows=[...nav.querySelectorAll('a')].filter(e=>e.checkVisibility()&&(/AI Insights/.test(e.textContent)||/room=ai-insights/.test(e.getAttribute('href')??'')));
-   return {headingLocked:heading?.getAttribute('data-locked')??null,ssRows,aiRowCount:aiRows.length};
+   return {heading:!!heading,more:!!nav.querySelector('[data-sidebar-fold="more"]'),ssRows,aiRowCount:aiRows.length};
   });
-  assert.deepEqual(ss,{headingLocked:'true',ssRows:[['true','/chat/access?product=ss']],aiRowCount:0},'SS Mastermind locked with one locked row to /chat/access?product=ss, AI Insights not listed');
+  assert.deepEqual(ss,{heading:false,more:true,ssRows:[['true','/chat/access?product=ss']],aiRowCount:0},'SS Mastermind locked with one locked row to /chat/access?product=ss, AI Insights not listed');
   const status=await page.evaluate(async()=>(await fetch('/api/chat?room=ai-insights',{cache:'no-store'})).status);
   assert.equal(status,403,'and the server refuses its messages');
   await context.close();

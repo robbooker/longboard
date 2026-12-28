@@ -1,6 +1,8 @@
 "use client";
 import {
+  foldAllSidebarGroups,
   foldedSidebarGroups,
+  openAllSidebarGroups,
   parseSidebarFoldChoices,
   setSidebarFoldChoice,
   sidebarFoldChoiceKey,
@@ -94,7 +96,18 @@ export function useSidebarFolds(memberId: string | null | undefined, current?: S
       write(key, setSidebarFoldChoice(parseSidebarFoldChoices(read(key), read(legacyKey)), group, value)),
     [key, legacyKey],
   );
-  return { folded, setFolded };
+  const setAllFolded = useCallback(
+    (groups: readonly SidebarFoldGroup[], collapse: boolean) => {
+      const choices = parseSidebarFoldChoices(read(key), read(legacyKey));
+      if (collapse) {
+        const stay = kept.get(key);
+        for (const group of groups) stay?.delete(group);
+      }
+      write(key, collapse ? foldAllSidebarGroups(choices, groups) : openAllSidebarGroups(choices, groups));
+    },
+    [key, legacyKey],
+  );
+  return { folded, setFolded, setAllFolded };
 }
 
 /** #663: this person's own order of the sidebar's sections on this device (empty: the standard order). */
@@ -117,7 +130,7 @@ export function useSidebarOrder(memberId: string | null | undefined) {
 }
 
 /**
- * A sidebar group heading that folds its group: a button with aria-expanded and a +/− mark.
+ * A sidebar group heading that folds its group: a button with aria-expanded and a leading arrow.
  * Folded, it also shows the group's unread total and an @ mark for an unread mention inside.
  * The mark is drawn (no text), so the heading's text stays just its name.
  */
@@ -160,6 +173,23 @@ export function FoldHeading({
       aria-controls={controls}
       onClick={() => onToggle(!folded)}
     >
+      <svg
+        className={styles.mark}
+        width="12"
+        height="12"
+        viewBox="0 0 12 12"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          d={folded ? "M4 2l4 4-4 4" : "M2 4l4 4 4-4"}
+          fill="none"
+          stroke="currentColor"
+          strokeLinejoin="round"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
       <span className={styles.name}>{label}</span>
       {locked && (
         <>
@@ -182,21 +212,6 @@ export function FoldHeading({
           <span className={styles.srOnly}> unread</span>
         </span>
       )}
-      <svg
-        className={styles.mark}
-        width="12"
-        height="12"
-        viewBox="0 0 12 12"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path
-          d={folded ? "M2 6h8M6 2v8" : "M2 6h8"}
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-      </svg>
     </button>
   );
 }

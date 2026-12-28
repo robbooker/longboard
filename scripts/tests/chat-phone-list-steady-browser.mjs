@@ -11,7 +11,7 @@
 //  - every row of the list is measured on every frame, from the first frame it is drawn until 1.5 s
 //    after the page's script has taken over, and none is ever seen in a second place;
 //  - the browser's own layout-shift record names no row of the list;
-//  - the first drawing already has the phone's top bar ("Chat") and its Search row, before any script;
+//  - the first drawing already has the phone's top bar ("Chat") and its Find box, before any script;
 //  - the row a finger would aim at the moment the list is drawn is still under it when the page answers
 //    taps, and the tap opens that room;
 //  - a link to a room opens the room, never the list first;
@@ -57,7 +57,7 @@ function record(navSelector) {
       if (!seen.first && arrived(nav)) {
         // What the first drawing of the whole list holds: the page's script has not run yet.
         const buttons = [...nav.querySelectorAll('button')].filter(shown).map((b) => b.textContent.trim());
-        seen.first = { scripted: Object.keys(nav).some((k) => k.startsWith('__react')), title: [...nav.querySelectorAll('h1')].filter(shown).map((h) => h.textContent).join() || null, search: buttons.filter((t) => /^Search/.test(t)), back: buttons.some((t) => /Back to chat/.test(t)), left: box.left, width: box.width, look: window.__steadyLook() };
+        seen.first = { scripted: Object.keys(nav).some((k) => k.startsWith('__react')), title: [...nav.querySelectorAll('h1')].filter(shown).map((h) => h.textContent).join() || null, search: [...nav.querySelectorAll('input[role="combobox"]')].filter(shown).map(e => e.placeholder).concat(buttons.filter((t) => /^Search/.test(t))), back: buttons.some((t) => /Back to chat/.test(t)), left: box.left, width: box.width, look: window.__steadyLook() };
       }
       seen.frames++;
       // The DM list is filled in from the member's own conversations once they are read, at the foot
@@ -132,7 +132,7 @@ try {
   assert.equal(p.first.scripted, false, 'the first drawing measured is the one the server sent: no script had touched the list');
   assert.ok(p.scripted - p.firstAt > 300, `and the script took over well after it (${Math.round(p.firstAt)} ms, then ${Math.round(p.scripted)} ms)`);
   assert.ok(p.order.length >= 8, `the list has its rows: ${p.order.join(' | ')}`);
-  assert.deepEqual({ ...top(p), left: p.first.left, width: p.first.width }, { title: 'Chat', search: ['Search chat'], back: false, left: 0, width: 390 }, 'the first drawing is the phone list: its "Chat" bar and Search row, full width, no drawer button');
+  assert.deepEqual({ ...top(p), left: p.first.left, width: p.first.width }, { title: 'Chat', search: ['Find a room or ask a question'], back: false, left: 0, width: 390 }, 'the first drawing is the phone list: its "Chat" bar and Find box, full width, no drawer button');
   assert.deepEqual(moved(p), [], 'no row of the phone list moves after it is first drawn');
   assert.deepEqual(rowShifts, [], 'the browser recorded no layout shift in the rows of the list');
   assert.deepEqual(p.first.look, p.settled, 'the first drawing has the look the list settles on');
@@ -178,7 +178,7 @@ try {
   const d = desktop.seen;
   console.log(`computer: ${d.frames} frames; ${d.order.length} rows, largest move ${worst(d)} px; layout shift in the list ${sum(d.shifts.filter((s) => s.inList))}`);
   assert.equal(d.first.scripted, false, 'computer: the first drawing measured is the one the server sent');
-  assert.deepEqual(top(d), { title: null, search: ['Search'], back: false }, 'a computer draws the sidebar: no phone bar, its own Search row');
+  assert.deepEqual(top(d), { title: null, search: ['Find a room or ask a question'], back: false }, 'a computer draws the sidebar: no phone bar, its own Find box');
   assert.deepEqual(moved(d), [], 'no row of the sidebar moves on a computer');
   assert.deepEqual(d.shifts.filter((s) => s.inList && !s.input), [], 'the browser recorded no layout shift in the sidebar');
   assert.deepEqual(d.first.look, d.settled, 'a computer\'s first drawing has the look it settles on');

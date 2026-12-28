@@ -23,6 +23,7 @@ export const SIDEBAR_FOLD_GROUPS = [
   "admin",
   "apps",
   "pages",
+  "more",
   "dms",
 ] as const;
 export type SidebarFoldGroup = (typeof SIDEBAR_FOLD_GROUPS)[number];
@@ -122,7 +123,7 @@ export function sidebarFoldChoiceKey(memberId: string | null | undefined) {
 /**
  * The saved choices. `raw` is the #663 value; `legacyRaw` the older list of folded groups (D-324).
  * When only the older value exists, it is that person's whole choice from before: the groups in it
- * stay folded and every other group stays open, exactly as they left their list.
+ * stay folded and every other original group stays open. More memberships did not exist then.
  */
 export function parseSidebarFoldChoices(raw: string | null | undefined, legacyRaw?: string | null): SidebarFoldChoices {
   if (raw) {
@@ -141,21 +142,36 @@ export function parseSidebarFoldChoices(raw: string | null | undefined, legacyRa
   }
   if (legacyRaw) {
     const closed = parseSidebarFolds(legacyRaw);
-    return { open: SIDEBAR_FOLD_GROUPS.filter((group) => !closed.includes(group)), closed };
+    return { open: SIDEBAR_FOLD_GROUPS.filter((group) => group !== "more" && !closed.includes(group)), closed };
   }
   return { open: [], closed: [] };
 }
 
 /** The stored value after the person opens or folds `group`; the other choices are kept. */
 export function setSidebarFoldChoice(choices: SidebarFoldChoices, group: SidebarFoldGroup, folded: boolean) {
+  return setSidebarFoldChoices(choices, [group], folded);
+}
+
+/** Apply one choice to the listed headings without changing absent groups' preferences. */
+function setSidebarFoldChoices(choices: SidebarFoldChoices, groups: readonly SidebarFoldGroup[], folded: boolean) {
   const closed = new Set(choices.closed),
     open = new Set(choices.open);
-  (folded ? closed : open).add(group);
-  (folded ? open : closed).delete(group);
+  for (const group of groups) {
+    (folded ? closed : open).add(group);
+    (folded ? open : closed).delete(group);
+  }
   return JSON.stringify({
     open: SIDEBAR_FOLD_GROUPS.filter((name) => open.has(name)),
     closed: SIDEBAR_FOLD_GROUPS.filter((name) => closed.has(name)),
   });
+}
+
+export function foldAllSidebarGroups(choices: SidebarFoldChoices, groups: readonly SidebarFoldGroup[]) {
+  return setSidebarFoldChoices(choices, groups, true);
+}
+
+export function openAllSidebarGroups(choices: SidebarFoldChoices, groups: readonly SidebarFoldGroup[]) {
+  return setSidebarFoldChoices(choices, groups, false);
 }
 
 /**

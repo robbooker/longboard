@@ -17,7 +17,7 @@ export type SidebarProductFold = Extract<
 
 /**
  * #546 round 3: the six sold products. When a signed-in viewer cannot open any row under one of
- * these groups, the group still renders as a locked product (locked heading + its first/main row
+ * these groups, the group still renders as a locked product (its first/main row
  * locked, linking to /chat/access?product=<fold>), except the round-2 ShortScout recovery case.
  */
 export const SIDEBAR_SOLD_PRODUCT_FOLDS = [
@@ -150,7 +150,7 @@ export type SidebarProductRow = {
 export type ResolvedSidebarGroup = {
   label: string;
   fold: SidebarProductFold;
-  /** True when the viewer cannot open any row in this sold product (heading shows a lock icon). */
+  /** True when the viewer cannot open any row in this sold product (listed in More memberships). */
   lockedProduct: boolean;
   /** Room slugs belonging to this group for this viewer (used for folded unread totals). */
   slugs: ChatRoom[];
@@ -242,7 +242,7 @@ export function sidebarGroupsFor(
       continue;
     }
 
-    // Round-3 rule: unowned sold product shows locked heading + single locked main row -> /chat/access.
+    // Round-3 rule: unowned sold product supplies a single locked main row -> /chat/access.
     if (sold) {
       const mainSlug = group.slugs[0];
       groups.push({
@@ -263,6 +263,16 @@ export function sidebarGroupsFor(
     }
   }
   return groups;
+}
+
+/** Keep access resolution separate from presentation. Only the first recovery link is needed here. */
+export function sidebarSectionsFor(groups: readonly ResolvedSidebarGroup[]) {
+  const visibleGroups = groups.filter((group) => !group.lockedProduct);
+  const more = groups.filter((group) => group.lockedProduct).map(({ fold, label, rows }) => ({
+    fold,
+    row: { ...rows[0], label, short: undefined },
+  }));
+  return { visibleGroups, more };
 }
 
 export type QuickSwitcherRoomItem = {

@@ -8,12 +8,14 @@ import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { DEV_BOARD_LINK, showFeaturesLink } from "@/lib/chatDevBoard";
 import { CHAT_USAGE_LINK, showChatUsageLink } from "@/lib/chatUsageLink";
 import Link from "next/link";
+import FindBox, { type FindActions } from "./FindBox";
+import type { FindItem } from "@/lib/chatFind";
 import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { foldedRoomTotals, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
-import { SIDEBAR_SECTIONS, orderSidebarSections, type SidebarSection } from "@/lib/chatSidebarOrder";
-import { SIDEBAR_TOP_ROOM, sidebarGroupsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
+import { foldedRoomTotals, isSidebarFoldGroup, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
+import { SIDEBAR_SECTIONS, orderSidebarSections, sidebarZoneStarts, type SidebarSection } from "@/lib/chatSidebarOrder";
+import { SIDEBAR_TOP_ROOM, sidebarGroupsFor, sidebarSectionsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
@@ -93,7 +95,7 @@ function NavRoomLabel({ slug, label, short }: { slug: string; label: string; sho
 
 type DmTarget = { id: string; name: string };
 
-export type RoomNavProps = {
+export type RoomNavProps = FindActions & {
   juniper?: boolean;
   liveHere?: boolean;
   phoneWatch?: () => void;
@@ -134,7 +136,8 @@ export type RoomNavProps = {
   navigationBusy: boolean;
   saveSnapshot: () => void;
   onNavigate: (room: ChatRoom) => void;
-  onToggleSearch: () => void;
+  findDms: readonly DmTarget[];
+  focusFindDestination: RefObject<boolean>;
   setSearchOpen: (open: boolean) => void;
   setMobileNavOpen: (open: boolean) => void;
   setRoomSelection: (update: (value: number) => number) => void;
@@ -182,16 +185,10 @@ export type RoomNavProps = {
   onOpenPage: (id: string) => void;
 };
 
-/** The square mark's letters for a page: the first letters of its first two words. */
-function pageInitials(name: string) {
-  const words = name.split(/\s+/).filter(Boolean);
-  return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase() || "P";
-}
-
-/** The square room mark's letters on a phone: "LB", "SS", or the first letter. */
+/** First two visible words, skipping standalone punctuation such as the + in Chat + Webinars. */
 function roomInitials(label: string) {
-  const word = label.split(" ")[0];
-  return word.length <= 3 ? word : word[0];
+  return label.split(/\s+/).filter((word) => word && word !== "+" && word !== "&")
+    .slice(0, 2).map((word) => word[0]).join("").toUpperCase();
 }
 
 /** The room sidebar: pins, room groups, search, new DM and the DM list host. Members and
@@ -227,7 +224,10 @@ function RoomNav({
   navigationBusy,
   saveSnapshot,
   onNavigate,
-  onToggleSearch,
+  onFindSearch,
+  onAsk,
+  findDms,
+  focusFindDestination,
   setSearchOpen,
   setMobileNavOpen,
   setRoomSelection,
@@ -264,8 +264,8 @@ function RoomNav({
   const activityData = useSharedChatActivity().data;
   const roomLevels = activityData.roomLevels;
   const mentionCounts = activityData.roomCounts;
-  const visibleGroups = useMemo(
-    () => sidebarGroupsFor(allowedRooms, { isAdmin, hasShortScoutSignIn }),
+  const { visibleGroups, more } = useMemo(
+    () => sidebarSectionsFor(sidebarGroupsFor(allowedRooms, { isAdmin, hasShortScoutSignIn })),
     [allowedRooms, isAdmin, hasShortScoutSignIn],
   );
   const groupTotals = useMemo(
@@ -315,7 +315,7 @@ function RoomNav({
       ? null
       : roomGroup;
   // D-324: folded groups (this person, this device) and what a folded heading adds up.
-  const { folded, setFolded } = useSidebarFolds(member?.id, currentGroup);
+  const { folded, setFolded, setAllFolded } = useSidebarFolds(member?.id, currentGroup);
   // #663: this person's own order of the sections, and whether the Arrange panel is open.
   const order = useSidebarOrder(member?.id);
   const arranging = useSidebarArranging();
@@ -348,8 +348,8 @@ function RoomNav({
       <span
         className={styles.roomMark}
         aria-hidden="true"
-        data-initials={pageInitials(page.name)}
-        style={{ background: chatAvatarColor(`page:${page.slug}`) }}
+        data-initials={roomInitials(page.name)}
+        style={{ background: chatAvatarColor(page === calendarPage ? "group:top" : "group:pages") }}
       />
       <span className={styles.roomRowText}>{page.name}</span>
     </a>
@@ -395,40 +395,6 @@ function RoomNav({
       node.removeEventListener("scroll", remember);
     };
   }, [navRef, phone, mobileNavOpen]);
-  // The phone's Search row (under its top bar) and the sidebar's (a section of the list).
-  const searchRow = (forPhone: boolean) => (
-    <button
-      type="button"
-      className={forPhone ? styles.phoneSearch : styles.searchTab}
-      aria-pressed={searchOpen}
-      onClick={
-        forPhone
-          ? () => {
-              // On a phone the list's Search row always opens search, as a screen of its own.
-              setRoomSelection((value) => value + 1);
-              setDmTarget(null);
-              setSearchOpen(true);
-              setMobileNavOpen(false);
-            }
-          : onToggleSearch
-      }
-    >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        aria-hidden="true"
-      >
-        <circle cx="11" cy="11" r="6.5" />
-        <path d="m16 16 4.5 4.5" />
-      </svg>
-      {forPhone ? "Search chat" : "Search"}
-    </button>
-  );
   // #663: the list as sections, so each person can put them in their own order. Standard order:
   // lib/chatSidebarOrder.ts. A section is only here when this person may see it, as before.
   const sections: Partial<Record<SidebarSection, { label: string; node: ReactNode; unlisted?: boolean }>> =
@@ -480,26 +446,26 @@ function RoomNav({
         />
       ),
     };
-  const selectRoom = (event: MouseEvent<HTMLAnchorElement>, slug: ChatRoom) => {
+  const selectRoom = (event: MouseEvent<HTMLAnchorElement> | null, slug: ChatRoom) => {
     setRoomSelection((value) => value + 1);
     setDmTarget(null);
     if (slug === room) {
-      event.preventDefault();
+      event?.preventDefault();
       setSearchOpen(false);
       setMobileNavOpen(false);
       return;
     }
     if (navigationBusy) {
-      event.preventDefault();
+      event?.preventDefault();
       return;
     }
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+    event?.preventDefault();
     saveSnapshot();
     onNavigate(slug);
     setMobileNavOpen(false);
   };
-  const renderRoomRow = (option: SidebarProductRow, productFold?: string) => {
+  const renderRoomRow = (option: SidebarProductRow, productFold = "top", membership = false) => {
     const isLocked = option.locked || (roomDenied && option.slug === room);
     const lockedHref =
       option.lockedTarget === "access" && productFold
@@ -514,12 +480,12 @@ function RoomNav({
     return (
       <Fragment key={option.slug}>
         {isLocked ? (
-          <Link key={option.slug} href={lockedHref} title={lockedTitle} data-locked="true">
+          <Link key={option.slug} href={lockedHref} title={lockedTitle} data-membership={membership || undefined} aria-label={membership ? `${option.label}, locked` : undefined} data-locked="true">
             <span
               className={styles.roomMark}
               aria-hidden="true"
-              data-initials={roomInitials(option.label)}
-              style={{ background: chatAvatarColor(option.slug) }}
+              data-initials={roomInitials(option.short ?? option.label)}
+              style={{ background: chatAvatarColor(membership ? "group:more" : `group:${productFold}`) }}
             />
             {/* The same text wrapper as an open room, so a locked row lines up with the rest. */}
             <span className={styles.roomRowText}>
@@ -543,8 +509,8 @@ function RoomNav({
             <span
               className={styles.roomMark}
               aria-hidden="true"
-              data-initials={roomInitials(option.label)}
-              style={{ background: chatAvatarColor(option.slug) }}
+              data-initials={roomInitials(option.short ?? option.label)}
+              style={{ background: chatAvatarColor(membership ? "group:more" : `group:${productFold}`) }}
             />
             <span className={styles.roomRowText}>
               <NavRoomLabel slug={option.slug} label={option.label} short={option.short} />
@@ -601,7 +567,7 @@ function RoomNav({
               className={styles.roomMark}
               aria-hidden="true"
               data-initials="GT"
-              style={{ background: chatAvatarColor("page:gainers-table") }}
+              style={{ background: chatAvatarColor("group:gainers") }}
             />
             <span className={styles.roomRowText}>Gainers Table</span>
           </a>
@@ -624,7 +590,7 @@ function RoomNav({
               className={styles.roomMark}
               aria-hidden="true"
               data-initials="NF"
-              style={{ background: chatAvatarColor("page:news-feed") }}
+              style={{ background: chatAvatarColor("group:gainers") }}
             />
             <span className={styles.roomRowText}>News Feed</span>
           </a>
@@ -644,8 +610,8 @@ function RoomNav({
               <span
                 className={styles.roomMark}
                 aria-hidden="true"
-                data-initials="S"
-                style={{ background: chatAvatarColor("page:studio") }}
+                data-initials="TS"
+                style={{ background: chatAvatarColor("group:top") }}
               />
               <span className={styles.roomRowText}>The Studio</span>
             </a>
@@ -667,8 +633,8 @@ function RoomNav({
               <span
                 className={styles.roomMark}
                 aria-hidden="true"
-                data-initials="?"
-                style={{ background: chatAvatarColor("page:faq") }}
+                data-initials="F"
+                style={{ background: chatAvatarColor("group:top") }}
               />
               <span className={styles.roomRowText}>FAQ</span>
             </a>
@@ -687,7 +653,6 @@ function RoomNav({
               group={group.fold}
               label={group.label}
               folded={groupFolded}
-              locked={group.lockedProduct}
               onToggle={(value) => setFolded(group.fold, value)}
               current={currentGroup === group.fold}
               unread={groupTotals[group.fold]?.unread}
@@ -696,21 +661,6 @@ function RoomNav({
           </div>
           {/* Keep the live room reachable even when its section is folded. */}
           {group.rows.map((row) => (!groupFolded || row.slug === live) && renderRoomRow(row, group.fold))}
-          {/* #663: outside the fold. It is how a member fixes a ShortScout link, so it shows under the folded heading too. */}
-          {group.fold === "ss" && group.lockedProduct && canLinkShortScout && (
-            <div className={styles.connectShortScoutBox} data-sidebar-connect-shortscout="true">
-              <p className={styles.connectShortScoutCopy}>
-                Already a ShortScout Mastermind member? Connect your ShortScout account and these rooms open.
-              </p>
-              <a
-                className={styles.connectShortScoutBtn}
-                href={`/api/chat/login/start?link=1&room=shortscout${popout ? "&popout=1" : ""}`}
-                data-connect-shortscout-link="true"
-              >
-                <ChatIcon name="link" size={14} /> Connect ShortScout
-              </a>
-            </div>
-          )}
           {!groupFolded && group.fold === "club" && showResearch && (
             <a
               href={`/chat?page=${RESEARCH_PAGE}`}
@@ -728,7 +678,7 @@ function RoomNav({
                 className={styles.roomMark}
                 aria-hidden="true"
                 data-initials="R"
-                style={{ background: chatAvatarColor("page:research") }}
+                style={{ background: chatAvatarColor("group:club") }}
               />
               <span className={styles.roomRowText}>Research</span>
             </a>
@@ -739,7 +689,7 @@ function RoomNav({
                 className={styles.roomMark}
                 aria-hidden="true"
                 data-initials="F"
-                style={{ background: chatAvatarColor("features") }}
+                style={{ background: chatAvatarColor("group:community") }}
               />
               <span className={styles.roomRowText}>Features</span> <ChatIcon name="lock" size={14} />
             </a>
@@ -754,8 +704,8 @@ function RoomNav({
               <span
                 className={styles.roomMark}
                 aria-hidden="true"
-                data-initials="U"
-                style={{ background: chatAvatarColor("chat-usage") }}
+                data-initials="CU"
+                style={{ background: chatAvatarColor("group:admin") }}
               />
               <span className={styles.roomRowText}>Chat usage</span> <ChatIcon name="lock" size={14} />
             </a>
@@ -786,8 +736,8 @@ function RoomNav({
                 <span
                   className={styles.roomMark}
                   aria-hidden="true"
-                  data-initials={app.initials}
-                  style={{ background: chatAvatarColor(`page:${app.id}`) }}
+                  data-initials={roomInitials(app.label)}
+                  style={{ background: chatAvatarColor("group:apps") }}
                 />
                 <span className={styles.roomRowText}>{app.label}</span>
               </Link>
@@ -811,8 +761,8 @@ function RoomNav({
                 <span
                   className={styles.roomMark}
                   aria-hidden="true"
-                  data-initials={app.initials}
-                  style={{ background: chatAvatarColor(`page:${app.id}`) }}
+                  data-initials={roomInitials(app.label)}
+                  style={{ background: chatAvatarColor("group:apps") }}
                 />
                 <span className={styles.roomRowText}>{app.label}</span>
               </a>
@@ -823,8 +773,8 @@ function RoomNav({
               <span
                 className={styles.roomMark}
                 aria-hidden="true"
-                data-initials={GOAL_GRID_ROW.initials}
-                style={{ background: chatAvatarColor(`page:${GOAL_GRID_ROW.id}`) }}
+                data-initials={roomInitials(GOAL_GRID_ROW.label)}
+                style={{ background: chatAvatarColor("group:apps") }}
               />
               <span className={styles.roomRowText}>{GOAL_GRID_ROW.label}</span>
             </Link>
@@ -835,8 +785,8 @@ function RoomNav({
               <span
                 className={styles.roomMark}
                 aria-hidden="true"
-                data-initials={INNER_CIRCLE_UPGRADE_ROW.initials}
-                style={{ background: chatAvatarColor(`page:${INNER_CIRCLE_UPGRADE_ROW.id}`) }}
+                data-initials={roomInitials(INNER_CIRCLE_UPGRADE_ROW.label)}
+                style={{ background: chatAvatarColor("group:apps") }}
               />
               <span className={styles.roomRowText}>{INNER_CIRCLE_UPGRADE_ROW.label}</span>
             </a>
@@ -885,8 +835,8 @@ function RoomNav({
                 <span
                   className={styles.roomMark}
                   aria-hidden="true"
-                  data-initials={pageInitials(page.name)}
-                  style={{ background: chatAvatarColor(`page:${page.id}`) }}
+                  data-initials={roomInitials(page.name)}
+                  style={{ background: chatAvatarColor("group:pages") }}
                 />
                 <span className={styles.roomRowText}>
                   {page.name}
@@ -924,8 +874,8 @@ function RoomNav({
               <span
                 className={styles.roomMark}
                 aria-hidden="true"
-                data-initials="…"
-                style={{ background: chatAvatarColor("page:waiting") }}
+                data-initials="WF"
+                style={{ background: chatAvatarColor("group:pages") }}
               />
               <span className={styles.roomRowText}>Waiting for approval</span>
               <span className={styles.pagesWaitingCount} data-pages-waiting-count={waitingPageCount}>
@@ -948,8 +898,8 @@ function RoomNav({
               <span
                 className={styles.roomMark}
                 aria-hidden="true"
-                data-initials="+"
-                style={{ background: chatAvatarColor("page:new") }}
+                data-initials={canManagePages ? "AA" : "SA"}
+                style={{ background: chatAvatarColor("group:pages") }}
               />
               <span className={styles.roomRowText}>{canManagePages ? "Add a page" : "Suggest a page"}</span>
             </a>
@@ -957,7 +907,42 @@ function RoomNav({
         </>
       ),
     };
-  if (!phone) sections.search = { label: "Search", node: searchRow(false) };
+  if (more.length) {
+    const moreFolded = folded.has("more");
+    sections.more = {
+      label: "More memberships",
+      node: (
+        <>
+          <div className={styles.navHeading} data-sidebar-group="more">
+            <FoldHeading
+              group="more"
+              label="More memberships"
+              folded={moreFolded}
+              onToggle={(value) => setFolded("more", value)}
+            />
+          </div>
+          {canLinkShortScout && more.some(({ fold }) => fold === "ss") && (
+            <div className={styles.connectShortScoutBox} data-sidebar-connect-shortscout="true">
+              <a
+                className={styles.connectShortScoutBtn}
+                href={`/api/chat/login/start?link=1&room=shortscout${popout ? "&popout=1" : ""}`}
+                data-connect-shortscout-link="true"
+              >
+                <ChatIcon name="link" size={14} /> Connect ShortScout
+              </a>
+              {!moreFolded && (
+                <p className={styles.connectShortScoutCopy}>
+                  Already a ShortScout Mastermind member? Connect your ShortScout account and these rooms open.
+                </p>
+              )}
+            </div>
+          )}
+          {!moreFolded && more.map(({ fold, row }) => renderRoomRow(row, fold, true))}
+        </>
+      ),
+    };
+  }
+
   // The DM list's place is always in the list (the DM code draws into it); it can be moved once signed in.
   sections.dms = {
     label: "Direct messages",
@@ -977,11 +962,82 @@ function RoomNav({
       </>
     ),
   };
+  // Build from the same access-filtered data, including rows inside closed folds.
+  const findItems: FindItem[] = [];
+  const addRoom = (row: SidebarProductRow, hint: string) => findItems.push({
+    label: row.short ?? (row.slug === "social" ? "Social (LB + SS)" : row.label),
+    fullLabel: row.label,
+    hint,
+    locked: row.locked || (roomDenied && row.slug === room),
+    select: (keyboard) => {
+      focusFindDestination.current = keyboard && (!navigationBusy || row.slug === room);
+      selectRoom(null, row.slug);
+    },
+  });
+  const addPage = (label: string, id: string, hint = "Pages") => findItems.push({
+    label, hint,
+    select: (keyboard) => {
+      if (navigationBusy) return;
+      focusFindDestination.current = keyboard;
+      if (openPageId !== id) saveSnapshot();
+      setSearchOpen(false);
+      onOpenPage(id);
+    },
+  });
+  const addLink = (label: string, href: string, hint: string, newTab = false, internal = false) =>
+    findItems.push({ label, hint, select: () => {
+      if (newTab) window.open(href, "_blank", "noopener");
+      else {
+        const link = internal && navRef.current?.querySelector<HTMLAnchorElement>(
+          `:scope > a[href="${CSS.escape(href)}"]`,
+        );
+        if (link) link.click();
+        else window.location.assign(href);
+      }
+    } });
+  if (allowedRooms.includes(SIDEBAR_TOP_ROOM))
+    addRoom({ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false }, "Updates");
+  if (studio) addLink("The Studio", "/chat/studio?room=" + studio, "Top links");
+  if (calendarPage) addPage(calendarPage.name, calendarPage.id);
+  if (showFaq) addPage("FAQ", FAQ_CHAT_PAGE);
+  for (const group of visibleGroups) {
+    for (const row of group.rows) addRoom(row, group.label);
+    if (group.fold === "gainers" && (showGainersPages ?? showFaq)) {
+      addPage("Gainers Table", GAINERS_TABLE_PAGE, group.label);
+      addPage("News Feed", NEWS_FEED_PAGE, group.label);
+    }
+    if (group.fold === "club" && showResearch) addPage("Research", RESEARCH_PAGE, group.label);
+  }
+  for (const app of appRows) {
+    if (!app.app) addLink(app.label, app.href + "?from=" + room, "Apps", false, true);
+    else if (app.newTab) addLink(app.label, app.href, "Apps", true);
+    else addPage(app.label, app.id, "Apps");
+  }
+  if (showGoalGrid) addLink(GOAL_GRID_ROW.label, GOAL_GRID_ROW.href, "Apps", false, true);
+  if (showInnerCircleUpgrade) addLink(INNER_CIRCLE_UPGRADE_ROW.label, INNER_CIRCLE_UPGRADE_ROW.href, "Apps");
+  if (pages) {
+    for (const page of [...listedPages, ...pageSuggestions]) addPage(page.name, page.id);
+    if (showDevelopersLink) addLink(DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF, "Pages");
+    if (waitingPageCount > 0) addPage("Waiting for approval", WAITING_CHAT_PAGES);
+    addPage(canManagePages ? "Add a page" : "Suggest a page", NEW_CHAT_PAGE);
+  }
+  if (member && canUseDms) for (const dm of findDms) {
+    findItems.push({ label: dm.name, hint: "Direct message", select: () => {
+      setSearchOpen(false);
+      setMobileNavOpen(false);
+      window.dispatchEvent(new CustomEvent("chat-open-dm", { detail: dm.id }));
+    } });
+  }
   const present = SIDEBAR_SECTIONS.filter((id) => sections[id]);
   const shown = orderSidebarSections(order.saved, present);
   // The Arrange panel lists what is on screen; a section that is empty for now keeps its saved place.
   const movable = shown.filter((id) => !sections[id]?.unlisted);
   const canArrange = movable.length > 1;
+  // A DM host can exist without an inbox. Empty hosts do not start zones or take fold choices.
+  const visible = movable.filter((id) => id !== "dms" || canUseDms);
+  const zoneStarts = sidebarZoneStarts(visible);
+  const foldable = visible.filter(isSidebarFoldGroup);
+  const collapse = foldable.some((id) => !folded.has(id));
   const conversation = !searchOpen && !inlineDm && !openPageId && !roomDenied;
   const stageRooms = juniper ? shown.flatMap((id): SidebarProductRow[] =>
     id === "top" ? [{ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false }]
@@ -1029,12 +1085,22 @@ function RoomNav({
             {/* The bell and the ••• menu render here from the header (one instance each), once this is a phone. */}
             <div ref={phone ? setListBarHost : undefined} className={styles.phoneListActions} />
           </div>
-          {searchRow(true)}
         </>
       )}
       {!phone && (
         <button type="button" className={styles.mobileNavBack} onClick={() => setMobileNavOpen(false)}>
           Back to chat →
+        </button>
+      )}
+      <FindBox items={findItems} onFindSearch={onFindSearch} onAsk={onAsk} />
+      {foldable.length > 0 && (
+        <button
+          type="button"
+          className={styles.foldAll}
+          data-sidebar-fold-all={collapse ? "collapse" : "expand"}
+          onClick={() => setAllFolded(foldable, collapse)}
+        >
+          {collapse ? "Collapse all" : "Expand all"}
         </button>
       )}
       {arranging && canArrange && (
@@ -1050,7 +1116,10 @@ function RoomNav({
         />
       )}
       {shown.map((id) => (
-        <Fragment key={id}>{sections[id]?.node}</Fragment>
+        <Fragment key={id}>
+          {zoneStarts.includes(id) && <hr className={styles.zoneLine} data-zone-start={id} aria-hidden="true" />}
+          {sections[id]?.node}
+        </Fragment>
       ))}
       {canArrange && <ArrangeButton open={arranging} onToggle={() => setSidebarArranging(!arranging)} />}
     </nav>

@@ -210,14 +210,11 @@ try {
     await sleep(300);
 
     const nav = await sidebar(page);
+    assert.equal(groupOf(nav, 'options'), null);
     assert.deepEqual(
-      groupOf(nav, 'options'),
-      {
-        heading: 'The Options Guy',
-        locked: 'true',
-        rows: [['/chat/access?product=options', 'Alerts', 'true']],
-      },
-      'non-qualifying member sees The Options Guy strictly as a locked product linking to /chat/access?product=options',
+      groupOf(nav, 'more').rows.filter(([href]) => href === '/chat/access?product=options'),
+      [['/chat/access?product=options', 'The Options Guy', 'true']],
+      'one locked Options access link in More memberships',
     );
     assert.equal(
       nav.some((item) => item.room === 'options-alerts'),
