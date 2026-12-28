@@ -5,7 +5,7 @@ vi.mock("@/lib/supabase/middleware", () => ({
   updateSession: vi.fn(async () => ({ user: null, hasProfile: false, supabaseResponse: null })),
 }));
 
-import { isTvHost, tvHostRoute, tvHref, tvSeriesHref, TV_API_PATHS, TV_ROBOTS_TXT } from "@/lib/tv/host";
+import { isTvHost, tvHostRoute, tvHref, tvDeepDivesHref, tvSeriesHref, TV_API_PATHS, TV_ROBOTS_TXT } from "@/lib/tv/host";
 import { middleware, config } from "@/middleware";
 import { updateSession } from "@/lib/supabase/middleware";
 
@@ -28,6 +28,26 @@ describe("Rob Booker TV host routing", () => {
     expect(tvHostRoute("/e/not-a-show")).toEqual({ kind: "rewrite", pathname: "/tv/e/not-a-show" });
     expect(tvHostRoute("/e/..%2Fchat")).toEqual({ kind: "not_found" });
     expect(tvHostRoute("/e/Jacob_Little")).toEqual({ kind: "not_found" });
+  });
+
+  it("routes Deep Dives and preserves queries on both domains", () => {
+    for (const slug of [undefined, "power-solutions-vs-broadwind"]) {
+      const short = slug ? `/deep-dives/${slug}` : "/deep-dives";
+      const long = `/tv${short}`;
+      expect(tvDeepDivesHref(true, slug)).toBe(short);
+      expect(tvDeepDivesHref(false, slug)).toBe(long);
+      expect(tvHostRoute(short + "/")).toEqual({ kind: "rewrite", pathname: long });
+      expect(tvHostRoute(long, "?a=1")).toEqual({ kind: "redirect", location: short + "?a=1" });
+      for (const path of [short, long]) {
+        expect(tvHostRoute(path, "?a=1", "members")).toEqual({ kind: "redirect", location: `https://chat.robbooker.com${long}?a=1` });
+      }
+    }
+    for (const bad of ["Bad_slug", "..%2Fchat", "a/b", "a".repeat(81)]) {
+      for (const prefix of ["/deep-dives/", "/tv/deep-dives/"]) {
+        expect(tvHostRoute(prefix + bad)).toEqual({ kind: "not_found" });
+        expect(tvHostRoute(prefix + bad, "", "members")).toEqual({ kind: "not_found" });
+      }
+    }
   });
 
   it("lets through only Next's files, the icon, the TV's API and CSP reports", () => {

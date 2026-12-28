@@ -62,6 +62,9 @@ if (shots) await mkdir(shots, { recursive: true });
 const realStream = process.env.TV_TEST_REAL_STREAM === '1';
 const step = (name) => console.log(`STEP ${name}`);
 const SLUGS = ['isaac-le-maire', 'jacob-little', 'jesse-livermore', 'enron', 'herbalife'];
+const DIVE_PATH = '/deep-dives/power-solutions-vs-broadwind';
+const DIVE_TITLE = 'Who keeps the lights on?';
+const DIVE_MANIFEST = '28c3b15ecf54a8a419f8f6c3792f5fd0/manifest/video.m3u8';
 const SERIES_TITLE = 'A Brief History of Financial Tomfoolery';
 
 const control = async (path, body = {}) => {
@@ -119,6 +122,13 @@ const hostGet = (path) =>
   assert.match(series.body, /<title>A Brief History of Financial Tomfoolery: Season 1, Short Selling \| Rob Booker TV<\/title>/, 'tv host: series title tag');
   assert.match(series.body, /<link rel="canonical" href="https:\/\/tv\.robbooker\.com\/series"/, 'tv host: series canonical address');
   assert.match(series.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/f2c15746a89053935b7f384e3ea50e99\/thumbnails\/thumbnail\.jpg\?time=281s&amp;width=1280"/, 'tv host: series share picture is the series picture (Episode 2, 281 s)');
+  for (const path of ['/deep-dives', DIVE_PATH]) {
+    const dive = await hostGet(path);
+    assert.equal(dive.status, 200, path);
+    assert(dive.body.includes(`<link rel="canonical" href="https://tv.robbooker.com${path}"`), path);
+    assert.equal((await hostGet('/tv' + path)).location, path);
+  }
+  assert.equal((await hostGet('/deep-dives/no-such-video')).status, 404);
   const longSeries = await hostGet('/tv/series');
   assert.equal(longSeries.location, '/series', 'tv host: the long series address moves to the short one');
   const chat = await hostGet('/chat?room=main');
@@ -156,6 +166,8 @@ const browser = await puppeteer.launch({
 });
 const errors = [];
 const requested = [];
+/** True while the Deep Dive's video cannot be reached. */
+let diveDown = false;
 const subscribePosts = [];
 let subscribeReply = { status: 200, body: { ok: true } };
 const STAND_IN = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#2b302b"/><circle cx="320" cy="180" r="60" fill="#c9a961" opacity=".4"/></svg>`;
@@ -179,6 +191,20 @@ const open = async (width, height) => {
     if (realStream || !url.includes('cloudflarestream.com')) return req.continue();
       // Stream sends CORS headers on stills too (the hero video's poster is fetched in CORS mode).
       if (url.includes('/thumbnails/')) return req.respond({ status: 200, contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: STAND_IN });
+    // Let hls.js create the English text track from a real master playlist. Hold the media itself.
+    if (url.includes(DIVE_MANIFEST) && diveDown) return req.respond({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
+    if (url.includes(DIVE_MANIFEST)) {
+      return req.respond({
+        status: 200,
+        contentType: 'application/vnd.apple.mpegurl',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: `#EXTM3U
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=YES,URI="en.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,SUBTITLES="subs"
+media.m3u8
+`,
+      });
+    }
     // Video: held open, never answered (the page must not depend on Cloudflare here).
   });
   return page;
@@ -770,6 +796,85 @@ if (shots) {
   await phone.screenshot({ path: `${shots}/tv-series-390-full.png`, fullPage: true });
 }
 
+step('Deep Dives at 360px');
+{
+  const dp = await open(360, 800);
+  const follow = async (selector) => {
+    await Promise.all([dp.waitForNavigation({ waitUntil: 'domcontentloaded' }), dp.click(selector)]);
+  };
+  const checkLayout = async (name) => {
+    await dp.evaluate(() => document.fonts.ready);
+    await noSideways(dp, name);
+    assert.deepEqual(await dp.$$eval('header a, main a, main button', (items) => items
+      .filter((el) => el.getClientRects().length && el.getBoundingClientRect().height < 44)
+      .map((el) => el.textContent)), [], name + ': touch targets');
+    assert.equal(await dp.$eval('header nav a[aria-current="page"]', (a) => a.textContent), 'Deep Dives');
+  };
+  await dp.goto(base + '/tv', { waitUntil: 'domcontentloaded' });
+  await hydrated(dp);
+  await noSideways(dp, '360 home');
+  assert.equal(await dp.$eval('section[aria-label="Deep Dives"] + section', (s) => s.getAttribute('aria-label')), 'About the series');
+  assert.equal(await dp.$eval(`section[aria-label="Deep Dives"] a[href="/tv${DIVE_PATH}"] h3`, (h) => h.textContent), DIVE_TITLE);
+  const nav = '[data-tv-nav-series] + a[data-tv-nav-deep-dives]';
+  assert.deepEqual(await dp.$eval(nav, (a) => [a.textContent, a.getAttribute('href'), a.offsetHeight >= 44]), ['Deep Dives', '/tv/deep-dives', true]);
+  await follow(nav);
+  await checkLayout('360 Deep Dives');
+  assert.equal(await dp.$eval('h1', (h) => h.textContent), 'Deep Dives');
+  assert((await dp.$eval('main', (m) => m.innerText)).includes('One stock question, followed all the way down.'));
+  await follow(`ol a[href="/tv${DIVE_PATH}"]`);
+  await checkLayout('360 video');
+  assert.equal(await dp.$eval('h1', (h) => h.textContent), DIVE_TITLE);
+  const playButton = `button[aria-label="Play ${DIVE_TITLE}"]`;
+  const ready = () => dp.waitForFunction((q) => Object.keys(document.querySelector(q) ?? {}).some((k) => k.startsWith('__reactProps$')), {}, playButton);
+  assert.equal(await dp.$eval('article video', (v) => v.controls), false);
+  await ready();
+  const captions = () => dp.waitForFunction(() => Array.from(document.querySelector('video')?.textTracks ?? [])
+    .some((track) => track.language === 'en' && ['subtitles', 'captions'].includes(track.kind)));
+  const words = await dp.$eval('article', (el) => el.innerText);
+  for (const line of ['December 28, 2026', '3:26', 'Power Solutions International (PSIX)', 'Broadwind (BWEN)', 'For Booker Stock Club members',
+    'For education only, not investment advice. Prices are from the December 24, 2026 close. Rob Booker did not own shares of either company on December 28, 2026.'])
+    assert(words.includes(line), line);
+  assert.equal(await dp.$eval('article a[href="https://chat.robbooker.com/chat?page=research-broadwind-vs-power-solutions"]', (a) => a.textContent), 'Read the full report');
+  if (!realStream) {
+    // Nothing of the video itself loads before Play; Play asks for it.
+    const media = () => requested.filter((u) => u.includes(DIVE_MANIFEST.replace('video.m3u8', 'media.m3u8'))).length;
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(media(), 0, 'Deep Dive: no video before Play');
+    assert.equal(requested.filter((u) => u.includes(DIVE_MANIFEST)).length, 0, 'Deep Dive: not even its list of qualities before Play');
+    await dp.click(playButton);
+    for (let i = 0; i < 50 && !media(); i++) await new Promise((r) => setTimeout(r, 100));
+    assert(media() > 0, 'Deep Dive: Play loads the video');
+    await captions();
+    assert.equal(await dp.$eval('article video', (v) => v.controls), true);
+    // A video that never opens says so, and Try again opens it.
+    diveDown = true;
+    await dp.reload({ waitUntil: 'domcontentloaded' });
+    await ready();
+    await dp.click(playButton);
+    await dp.waitForSelector('article [role="alert"] button');
+    diveDown = false;
+    assert.equal(await dp.$eval('article button', (b) => b.textContent), 'Try again');
+    await dp.click('article button');
+    await captions();
+    assert.equal(await dp.$('article [role="alert"]'), null);
+  }
+  await shot(dp, 'tv-deep-dive-360');
+  await follow('article a[href="/tv/deep-dives"]');
+  assert.equal(new URL(dp.url()).pathname, '/tv/deep-dives');
+  await shot(dp, 'tv-deep-dives-360');
+  await dp.setViewport({ width: 1280, height: 860 });
+  await dp.goto(base + '/tv/deep-dives', { waitUntil: 'domcontentloaded' });
+  await noSideways(dp, '1280 Deep Dives');
+  await shot(dp, 'tv-deep-dives-1280');
+  await dp.goto(base + '/tv' + DIVE_PATH, { waitUntil: 'domcontentloaded' });
+  await noSideways(dp, '1280 Deep Dive');
+  await shot(dp, 'tv-deep-dive-1280');
+  await dp.goto(base + '/tv', { waitUntil: 'domcontentloaded' });
+  await dp.$eval('section[aria-label="Deep Dives"]', (el) => el.scrollIntoView({ block: 'center' }));
+  await shot(dp, 'tv-home-deep-dives-1280');
+  await dp.close();
+}
+
 // ---- Subscribe (the sign-up API mocked) ----
 step('subscribe');
 const BAND_LINE = 'Get an email when a new episode comes out.';
@@ -781,7 +886,7 @@ const trySubscribe = async (page, width) => {
   await page.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
   await hydrated(page);
   await page.waitForFunction(() => Object.keys(document.querySelector('[data-tv-subscribe-form]') ?? {}).some((k) => k.startsWith('__reactProps$')));
-  // The header's Subscribe button is there on every width (the nav is hidden on phones).
+  // The header's Subscribe button is there on every width.
   const link = await page.$eval('header [data-tv-subscribe-link]', (a) => {
     const r = a.getBoundingClientRect();
     return { href: a.getAttribute('href'), text: a.textContent, visible: r.width > 0 && r.right <= window.innerWidth };
@@ -905,8 +1010,16 @@ await waitPressed(tv, '[data-tv-like]', 'true');
 await new Promise((r) => setTimeout(r, 2000));
 const loaded = requested.filter((u) => /pedro|onesignal/i.test(u));
 assert.deepEqual(loaded, [], 'tv host: neither Pedro nor OneSignal is loaded');
+await tv.goto(tvBase + '/', { waitUntil: 'domcontentloaded' });
+await tv.waitForSelector('header nav a[href="/deep-dives"]');
+assert(await tv.$(`section[aria-label="Deep Dives"] a[href="${DIVE_PATH}"]`));
+await Promise.all([tv.waitForNavigation({ waitUntil: 'domcontentloaded' }), tv.click('header nav a[href="/deep-dives"]')]);
+await tv.waitForSelector(`ol a[href="${DIVE_PATH}"]`);
+await Promise.all([tv.waitForNavigation({ waitUntil: 'domcontentloaded' }), tv.click(`ol a[href="${DIVE_PATH}"]`)]);
+assert.equal(new URL(tv.url()).pathname, DIVE_PATH);
+await tv.waitForSelector('article a[href="/deep-dives"]');
 await tv.close();
 
 await browser.close();
 assert.deepEqual(errors, [], 'no page errors');
-console.log('PASS chat tv home: up next card (countdown, cancel, auto-advance, play now, last episode, reduced motion, phone), series hero (new viewer, returning viewer, sound button, reduced motion), rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
+console.log('PASS chat tv home: Deep Dives (360px, captions, report, routes), up next card (countdown, cancel, auto-advance, play now, last episode, reduced motion, phone), series hero (new viewer, returning viewer, sound button, reduced motion), rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');

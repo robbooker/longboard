@@ -1,11 +1,11 @@
 import styles from "@/app/tv/tv.module.css";
-import { tvHref, tvSeriesHref } from "@/lib/tv/host";
+import { tvDeepDivesHref, tvHref, tvSeriesHref } from "@/lib/tv/host";
 
 /**
  * The TV's header: the RBTV logo (home), the main nav with the page the visitor is on marked, and
- * Subscribe (a jump to the page's email sign-up band; shown on phones too, where the nav is hidden).
+ * Subscribe (a jump to the page's email sign-up band; shown on phones too, where the nav is shorter).
  */
-export function TvHeader({ onTvHost, current }: { onTvHost: boolean; current: "home" | "series" }) {
+export function TvHeader({ onTvHost, current }: { onTvHost: boolean; current: "home" | "series" | "deep-dives" }) {
   return (
     <header className={`${styles.header} ${styles.pad}`}>
       <a className={styles.logo} href={tvHref(onTvHost)} aria-label="RBTV, Rob Booker TV home" data-tv-logo>
@@ -17,6 +17,9 @@ export function TvHeader({ onTvHost, current }: { onTvHost: boolean; current: "h
         </a>
         <a href={tvSeriesHref(onTvHost)} aria-current={current === "series" ? "page" : undefined} data-tv-nav-series>
           Series
+        </a>
+        <a href={tvDeepDivesHref(onTvHost)} aria-current={current === "deep-dives" ? "page" : undefined} data-tv-nav-deep-dives>
+          Deep Dives
         </a>
       </nav>
       <a className={styles.subscribe} href="#tv-subscribe" data-tv-subscribe-link>
