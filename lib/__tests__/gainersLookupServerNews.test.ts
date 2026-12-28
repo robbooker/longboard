@@ -92,6 +92,10 @@ describe("one article as the row the table saves", () => {
       "FRGT Investors Have Opportunity to Lead Freight Inc. Securities Lawsuit",
       "Lost Money on Freight Inc. Stock? Contact Us",
       "Scott+Scott Attorneys at Law LLP Opens Investigation Into Freight Inc. (FRGT)",
+      "Levi &amp; Korsinsky Reminds Freight Inc. Holders of the Deadline",
+      "ROSEN, A LEADING LAW FIRM, Encourages Freight Inc. Holders to Secure Counsel Before Important Deadline",
+      "The Law Offices of Howard G. Smith Announces Investigation of Freight Inc. on Behalf of Investors",
+      "Freight Holders: You’ve Suffered Losses and May Have Rights",
     ]) expect(titled(title), title).toBeNull();
     for (const title of [
       "Freight Files Lawsuit Against Competitor Seeking Recovery of 837 Bitcoin",
@@ -100,6 +104,9 @@ describe("one article as the row the table saves", () => {
       "SEC investigation of Freight discontinued without enforcement action",
       "Freight to Present at the Rosenblatt Technology Conference",
       "Freight Appoints Jane Rosen as Chief Financial Officer",
+      "Freight Names Dr. Michael Rosen, MD, PhD, as Chief Medical Officer",
+      "Freight Engages The Law Offices of John Smith to Investigate Illegal Naked Short Selling",
+      "Freight Retains Kaplan Fox to Investigate Potential Market Manipulation",
       "Freight Reports Third Quarter Results With Narrower Losses",
       "Freight Provides Shareholder Update Regarding Broker-Assisted Trading",
       "Freight Receives FDA Clearance of Investigational New Drug Application",

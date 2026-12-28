@@ -62,3 +62,5 @@ begin
 end $$;
 revoke all on function public.chat_gainers_news_drop_server_copies(text) from public,anon,authenticated;
 grant execute on function public.chat_gainers_news_drop_server_copies(text) to service_role;
+
+drop function if exists public.chat_gainers_news_reworded(text,jsonb);

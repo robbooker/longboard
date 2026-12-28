@@ -114,8 +114,27 @@ eq((await server('SMA',[srv('62a',later,'Sigma Holdings Limited Prices Offering'
 eq(await drop('SMA'),0,'and it stays');
 eq((await server('SMA',[{key:'srvn:63a0000000000000',published_at:t6,source:'Benzinga',title:'Why Sigma Is Up',url:'https://stories.example.test/63a'}])).rows[0].n,1,'a story at the same minute is not a release');
 eq(await drop('SMA'),0,'and the clean-up leaves it');
-// Two server releases at the same minute are both kept: only the desktop's word replaces one.
-eq((await server('SMC',[srv('64a',t6,'Sigma Reports Results'),srv('64b',t6,'Sigma Declares Dividend')])).rows[0].n,2,'two server releases at one minute stay two');
+// Two different releases in one minute (common at 8:00 AM) are never taken for one.
+const results='Sigma Reports Third Quarter Results',offering='Sigma Announces $20 Million Registered Direct Offering';
+const deskRow=(id,title,url='')=>({key:url?`dt:${id}`:`dt:pr_${id.padEnd(24,'0')}`,published_at:t6,source:'',title,url});
+eq((await server('SMC',[srv('64a',t6,results),srv('64b',t6,offering)])).rows[0].n,2,'two server releases at one minute stay two');
+// The desktop has one of the two: the other is still added, whichever comes first.
+await desktop('SME',[deskRow('66a',results)]);
+eq((await server('SME',[srv('66a',t6,results),srv('66b',t6,offering)])).rows[0].n,1,'the release only the server found is added');
+eq((await rows('SME')).map(r=>r[1]).sort(),[offering,results],'both releases, each once');
+eq((await server('SME',[srv('66a',t6,results),srv('66b',t6,offering)])).rows[0].n,0,'and the next read changes nothing');
+await server('SMF',[srv('67a',t6,results),srv('67b',t6,offering)]);
+await desktop('SMF',[deskRow('67c',results,'https://dilution.news/67c')]);
+eq(await drop('SMF'),1,"only the server's copy of that release goes");
+eq((await rows('SMF')).map(r=>r[1]).sort(),[offering,results],'server first: both releases, each once');
+// One shared headline and one reworded: too unclear once the shared one is only the server's, so nothing is lost.
+await server('SMG',[srv('68a',t6,results),srv('68b',t6,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')]);
+await desktop('SMG',[deskRow('68c',results),deskRow('68d','Announces Board and Management Changes')]);
+await drop('SMG');
+eq((await rows('SMG')).some(r=>r[1]===results),true,'the release both had is still there');
+// The desktop has two, the server one of neither headline: which one it is can't be told, so it stays.
+await desktop('SMH',[deskRow('69a',results),deskRow('69b','Announces Board and Management Changes')]);
+eq((await server('SMH',[srv('69c',t6,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')])).rows[0].n,1,'unclear: kept');
 // Its own rollback brings the headline-only rule back; applying it again cleans up what is there.
 await db.exec(minuteDown);
 await desktop('SMD',reworded);
@@ -179,9 +198,12 @@ await assert.rejects(db.query(`insert into chat_gainers_lookup_work(day,kind,tic
 await db.exec(`set role authenticated`);
 await assert.rejects(server('AAA',[]),/permission denied/);checks++;
 await assert.rejects(drop('AAA'),/permission denied/);checks++;
+await assert.rejects(db.query(`select * from public.chat_gainers_news_reworded('AAA')`),/permission denied/);checks++;
 await db.exec(`reset role`);
 
-// Rollback, then the migration again (twice: it is safe to run twice).
+// Rollback (the newer migration first), then the migration again (twice: it is safe to run twice).
+await db.exec(minuteDown+'\n-- again');
+eq((await one(`select to_regprocedure('public.chat_gainers_news_reworded(text,jsonb)') a`)).a,null,'the helper goes with its rollback');
 await db.exec(down);
 eq((await one(`select to_regproc('public.save_chat_gainers_news_server(text,jsonb)') a,to_regproc('public.chat_gainers_news_drop_server_copies(text)') b`)),{a:null,b:null},'rolled back');
 await assert.rejects(db.query(`insert into chat_gainers_lookup_work(day,kind,ticker) values($1,'news','ZZZ')`,[DAY]),/check/);checks++;

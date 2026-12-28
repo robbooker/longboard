@@ -3,15 +3,40 @@
 -- headlines ("Announces Board and Management Changes" and the wire's full headline), so comparing
 -- headlines (chat_gainers_same_news_release) saw two releases and members saw the same news twice.
 --
---  * save_chat_gainers_news_server: a server press release ('srv:') is also not added when the desktop
---    already saved a release for the ticker within 60 seconds of it, whatever the headline says.
---  * chat_gainers_news_drop_server_copies: the server's press release also goes when the desktop brings
---    one within 60 seconds of it.
+--  * chat_gainers_news_reworded(ticker, items): the server's press releases ('srv:', saved or about to be)
+--    that are a desktop release under another headline: published within 60 seconds of it, when neither
+--    has its headline on the other side AND each is the only such release for the other. A company often
+--    puts out two releases in one minute, so anything less clear stays: twice is better than lost.
+--  * save_chat_gainers_news_server also leaves those out, and chat_gainers_news_drop_server_copies
+--    (after a desktop read) also drops them.
 --
 -- The desktop's rows are never touched, and news stories ('srvn:') are compared by headline as before.
 -- Everything else in the two functions is as 20270208120000_chat_gainers_news_server.sql defined it.
 -- The last statement applies the new rule once to the server rows already there.
 -- Safe to run twice. Rollback: supabase/rollbacks/20270220120000_chat_gainers_news_same_minute.down.sql
+
+create or replace function public.chat_gainers_news_reworded(p_ticker text,p_items jsonb default '[]'::jsonb)
+returns table(item_key text) language sql stable security invoker set search_path='' as $$
+ with srv as (
+  select i->>'key' k,i->>'title' title,(i->>'published_at')::timestamptz published_at
+  from jsonb_array_elements(coalesce(p_items,'[]'::jsonb)) i where i->>'key' like 'srv:%'
+  union all
+  select n.item_key,n.title,n.published_at from public.chat_gainers_news n
+  where n.ticker=p_ticker and n.item_key like 'srv:%'
+   and not exists (select 1 from jsonb_array_elements(coalesce(p_items,'[]'::jsonb)) i where i->>'key'=n.item_key)
+ ), desk as (
+  select n.item_key k,n.title,n.published_at from public.chat_gainers_news n
+  where n.ticker=p_ticker and n.item_key not like 'srv:%' and n.item_key not like 'srvn:%'
+ ), pairs as (
+  select s.k,count(*) over (partition by s.k) desktop_rows,count(*) over (partition by d.k) server_rows
+  from (select * from srv where not exists (select 1 from desk where public.chat_gainers_same_news_release(desk.title,desk.published_at,srv.title,srv.published_at))) s
+  join (select * from desk where not exists (select 1 from srv where public.chat_gainers_same_news_release(desk.title,desk.published_at,srv.title,srv.published_at))) d
+   on abs(extract(epoch from d.published_at-s.published_at))<=60
+ )
+ select pairs.k from pairs where desktop_rows=1 and server_rows=1;
+$$;
+revoke all on function public.chat_gainers_news_reworded(text,jsonb) from public,anon,authenticated;
+grant execute on function public.chat_gainers_news_reworded(text,jsonb) to service_role;
 
 create or replace function public.save_chat_gainers_news_server(p_ticker text,p_items jsonb)
 returns integer language plpgsql security invoker set search_path='' as $$
@@ -41,13 +66,10 @@ begin
  where not exists (
   select 1 from public.chat_gainers_news e
   where e.ticker=p_ticker and e.item_key<>i->>'key'
-   and (
-    public.chat_gainers_same_news_release(e.title,e.published_at,i->>'title',(i->>'published_at')::timestamptz)
-    -- The change: a release the desktop saved at the same minute, whatever its headline says.
-    or (i->>'key' like 'srv:%' and e.item_key not like 'srv:%' and e.item_key not like 'srvn:%'
-     and abs(extract(epoch from e.published_at-(i->>'published_at')::timestamptz))<=60)
-   )
+   and public.chat_gainers_same_news_release(e.title,e.published_at,i->>'title',(i->>'published_at')::timestamptz)
  )
+ -- The change: nor when it is a release the desktop saved under a differently worded headline.
+ and i->>'key' not in (select r.item_key from public.chat_gainers_news_reworded(p_ticker,p_items) r)
  on conflict(ticker,item_key) do update set
   published_at=excluded.published_at,
   source=case when excluded.source<>'' then excluded.source else n.source end,
@@ -69,14 +91,14 @@ declare dropped integer;
 begin
  delete from public.chat_gainers_news s
  where s.ticker=p_ticker and (s.item_key like 'srv:%' or s.item_key like 'srvn:%')
-  and exists (
-   select 1 from public.chat_gainers_news d
-   where d.ticker=p_ticker and d.item_key not like 'srv:%' and d.item_key not like 'srvn:%'
-    and (
-     (d.url<>'' and public.chat_gainers_same_news_release(d.title,d.published_at,s.title,s.published_at))
-     -- The change: the same minute, whatever the headline says, with or without a link.
-     or (s.item_key like 'srv:%' and abs(extract(epoch from d.published_at-s.published_at))<=60)
-    )
+  and (
+   exists (
+    select 1 from public.chat_gainers_news d
+    where d.ticker=p_ticker and d.item_key not like 'srv:%' and d.item_key not like 'srvn:%' and d.url<>''
+     and public.chat_gainers_same_news_release(d.title,d.published_at,s.title,s.published_at)
+   )
+   -- The change: or it is the desktop's release under a differently worded headline.
+   or s.item_key in (select r.item_key from public.chat_gainers_news_reworded(p_ticker) r)
   );
  get diagnostics dropped=row_count;
  return dropped;
