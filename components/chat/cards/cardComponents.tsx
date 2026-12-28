@@ -114,7 +114,7 @@ function GainersTableCardBody({ visible }: Pick<CardBodyProps, "visible">) {
   useEffect(() => { if (visible) noteFeature("gainers-table"); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.gainers}`} data-theme={theme} data-palette={palette} data-card-gainers>
-      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Gainers Table card"><ChatGainersTable /></PanelErrorBoundary>
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Gainers Table card"><ChatGainersTable juniper={theme === "juniper"} /></PanelErrorBoundary>
     </div>
   );
 }

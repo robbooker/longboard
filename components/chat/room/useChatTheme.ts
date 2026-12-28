@@ -11,6 +11,7 @@ import {
   type ChatLook,
   type ChatTheme,
 } from "@/lib/chatTheme";
+import { ensureChatJuniperFont } from "@/lib/chatJuniperFont";
 import { ensureChatLindenFont } from "@/lib/chatLindenFont";
 import { ensureChatPaperFont } from "@/lib/chatPaperFont";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -158,6 +159,11 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
     // Linden's font, the same way: declared only while Linden is on screen (lib/chatLindenFont.ts).
     if (linden) ensureChatLindenFont();
   }, [linden]);
+  const juniper = parts?.theme === "juniper";
+  useEffect(() => {
+    // Juniper's font, the same way (lib/chatJuniperFont.ts).
+    if (juniper) ensureChatJuniperFont();
+  }, [juniper]);
   return {
     theme: parts?.theme ?? "dark",
     palette: parts?.palette ?? undefined,

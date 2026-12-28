@@ -352,6 +352,7 @@ export const TESTS = [
   { name: 'chat-studio-card', area: 'studio', fixture: 'none' },
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   { name: 'chat-multiview-theme', fixture: 'none' },
+  { name: 'chat-juniper-layout', area: 'juniper', fixture: 'none' },
   // #660: the Unread DMs button and the Direct messages card in Quad, Six and on a phone.
   { name: 'chat-multiview-dms', area: 'dms', fixture: 'none' },
   // #420: themes and colour combinations in Profile settings (its own fixture: chat-look-fixture.mjs).
@@ -547,6 +548,7 @@ export const TESTS = [
   // (computer and phone) and the journal with its charts, nothing admin-only; a member without the club has no link,
   // no page and no chart; a signed-out visitor is sent to sign in. Uses the Monday reminders fixture for its /test/sql.
   { name: 'chat-club-journal', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300 },
+  { name: 'chat-club-reports', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300 },
   // Rob Booker TV (/tv, tv.robbooker.com): rows, real view counts, details box without autoplay, Play, like/dislike,
   // series box, deep links, tv host routing, 1280 and 390 wide. Cloudflare Stream is stubbed inside the test.
   { name: 'chat-tv-home', area: 'tv', timeout: 360 },

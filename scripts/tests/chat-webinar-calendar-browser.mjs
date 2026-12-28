@@ -978,6 +978,11 @@ try {
   assert.ok(malloryInChatText.includes('Weekly Market Briefing'), 'Mallory sees club real webinar name in chat');
   assert.ok(!malloryInChatText.includes('Boardroom Morning Call'), 'LB series hidden from Mallory in chat');
   assert.ok(!malloryInChatText.includes('Mastermind Live Trading'), 'SS series hidden from Mallory in chat');
+  // Near a month's end the seeded week is on the next month's page (as for Bob above).
+  if (week.mon.slice(0, 7) !== week.today.slice(0, 7)) {
+    await malloryPage.click('[data-calendar-next="true"]');
+    await malloryPage.waitForSelector(`[data-calendar-layout="grid"] [data-calendar-date="${week.mon}"] [data-calendar-chip="true"]`, { timeout: 15000 });
+  }
   const malloryChipRooms = await malloryPage.$$eval(
     '[data-calendar-layout="grid"] [data-calendar-chip="true"]',
     (els) => [...new Set(els.map((el) => el.getAttribute('data-room-slug')))],

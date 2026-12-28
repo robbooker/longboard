@@ -92,7 +92,7 @@ import { noteChatDmSignalExpected } from "@/lib/chatRealtimeDm";
 import { useChatUpdates, useChatSelfName, useChatTimeZone } from "./ChatUpdates";
 import DirectAttachments from "./DirectAttachments";
 import styles from "./DirectInbox.module.css";
-import { AvatarBadge } from "./ChatAvatar";
+import { AvatarBadge, AvatarTile } from "./ChatAvatar";
 import { BotBadge } from "./MembershipBadges";
 import { PictureName } from "./MemberPictureView";
 import SendingMark from "./SendingMark";
@@ -212,6 +212,7 @@ function waitingRow(ownerId: string, item: OutboxItem): PendingChatMessage {
 }
 
 export default function DirectInbox({
+  juniper,
   notificationActive = true,
   skipLatestRef,
   onAtLatestChange,
@@ -240,6 +241,7 @@ export default function DirectInbox({
   onOpenYourAi,
 }: {
   /** The signed-in account when it may use Your Bot: its AI is the first row of the list. */
+  juniper?: boolean;
   yourAiAccount?: string | null;
   /** The private chat with that bot is on screen. */
   yourAiOpen?: string | false;
@@ -2387,6 +2389,7 @@ export default function DirectInbox({
           original = own ? clarity.originals[message.id] : undefined,
           name = own ? selfName : rowConversation?.otherName,
           inputs = [
+            juniper,
             message,
             own,
             name,
@@ -2429,12 +2432,21 @@ export default function DirectInbox({
                       bot: !own && Boolean(rowConversation?.otherBot),
                     }}
                   >
-                    <AvatarBadge
+                    {juniper ? (
+                      <AvatarTile
+                        className={styles.face}
+                        memberId={own ? member.id : rowConversation?.otherId}
+                        path={own ? member.avatar_path : rowConversation?.otherAvatar}
+                        name={name ?? "Member"}
+                        colorKey={(own ? member.id : rowConversation?.otherId) ?? name ?? "Member"}
+                        bot={!own && Boolean(rowConversation?.otherBot)}
+                      />
+                    ) : <AvatarBadge
                       memberId={own ? member.id : rowConversation?.otherId}
                       path={own ? undefined : rowConversation?.otherAvatar}
                       px={24}
                       style={{ alignSelf: "center" }}
-                    />
+                    />}
                     <span>{name}</span>
                   </PictureName>
                   {!own && !continued && rowConversation?.otherBot && <BotBadge memberships={["bot"]} />}
@@ -2529,6 +2541,8 @@ export default function DirectInbox({
     unreadStart,
     member.id,
     selfName,
+    juniper,
+    member.avatar_path,
     rowConversation,
     open,
     conversationVisible,
@@ -2557,6 +2571,7 @@ export default function DirectInbox({
         >
           {null}
           <div className={styles.messageIdentity}>
+            {juniper && <AvatarTile className={styles.face} memberId={member.id} path={member.avatar_path} name={selfName} colorKey={member.id} />}
             <span className={styles.senderName}>{selfName}</span>
             <time dateTime={row.createdAt}>
               {row.status === "sending" ? (

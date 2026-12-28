@@ -28,7 +28,7 @@
 .page[data-theme="juniper"] .toolbar>button,.page[data-theme="juniper"] :is(.expand,.popout,.sixLink){border-radius:999px;background:var(--chat-panel)}
 .page[data-theme="juniper"] .toolbar>button:hover,.page[data-theme="juniper"] :is(.expand,.popout,.sixLink):hover{background:color-mix(in srgb,var(--chat-text) 6%,var(--chat-panel))}
 .page[data-theme="juniper"] .pane{border-color:color-mix(in srgb,var(--chat-line) 80%,var(--chat-panel));border-radius:20px}
-.page[data-theme="juniper"] .pane:focus-within{border-color:var(--chat-palm-fill);box-shadow:0 0 0 2px var(--chat-palm-fill),0 10px 28px rgba(216,48,31,.18)}
+.page[data-theme="juniper"] .pane:focus-within{border-color:var(--chat-palm-fill);box-shadow:0 0 0 2px var(--chat-palm-fill),0 10px 28px rgba(220,22,80,.18)}
 .page[data-theme="juniper"] .paneHeader{border-bottom-color:color-mix(in srgb,var(--chat-line) 59%,var(--chat-panel));background:var(--chat-panel)}
 .page[data-theme="juniper"] .selectLabel select{border-radius:999px;padding-inline:14px;background:var(--chat-panel)}
 .page[data-theme="juniper"] .selectLabel select:hover{background:var(--chat-panel-raised)}
@@ -45,3 +45,24 @@
 .page[data-theme="linden"] .selectLabel select{border-radius:6px;background:transparent}
 .page[data-theme="linden"] .pane:focus-within .selectLabel select{color:var(--chat-palm)}
 @media(max-width:760px){.page[data-theme="linden"] .tabs{padding:2px;border-radius:7px;background:color-mix(in srgb,var(--chat-text) 9%,var(--chat-panel))}.page[data-theme="linden"] .tabs button{border-color:transparent;border-radius:5px;background:transparent}.page[data-theme="linden"] .tabs button[aria-pressed=true]{border-color:transparent;background:var(--chat-panel);color:var(--chat-palm);box-shadow:0 0 0 1px rgba(52,62,92,.08),0 1px 2px rgba(0,0,0,.12);font-weight:600}}
+
+@media(min-width:1100px){
+.page[data-theme="juniper"]{padding:0 12px 12px;gap:12px}
+.page[data-theme="juniper"] .toolbar{margin-inline:-12px;height:72px;z-index:10}
+.page[data-theme="juniper"] .paneHeader{min-height:54px;padding:4px 10px;gap:6px;flex-wrap:wrap}
+.page[data-theme="juniper"] .paneHeader>:is(button,a),.page[data-theme="juniper"] .selectLabel select{min-height:44px;min-width:44px}
+.page[data-theme="juniper"] .selectLabel{min-width:88px}
+.page[data-theme="juniper"] .paneHeader [data-stage-watch-live]{border-radius:999px;padding-inline:9px}
+}
+@media (min-width:1100px) {
+  .page[data-theme="juniper"] .paneHeader > :is(button,a) { order:2; }
+  .page[data-theme="juniper"] .paneHeader > button:not(:hover,:focus-visible) {
+    border-color:transparent;
+    box-shadow:none;
+    background:transparent;
+  }
+  .page[data-theme="juniper"] .paneHeader > button:is(:hover,:focus-visible) {
+    border-color:var(--chat-line);
+    background:var(--chat-panel-raised);
+  }
+}

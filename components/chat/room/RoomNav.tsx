@@ -1,4 +1,6 @@
 "use client";
+import { studioLink } from "../juniper/layout";
+import { Brand, Navigation } from "../juniper/lazy";
 import { chatAvatarColor } from "@/lib/chatAvatar";
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
@@ -8,7 +10,7 @@ import { CHAT_USAGE_LINK, showChatUsageLink } from "@/lib/chatUsageLink";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
-import { Fragment, memo, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { foldedRoomTotals, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
 import { SIDEBAR_SECTIONS, orderSidebarSections, type SidebarSection } from "@/lib/chatSidebarOrder";
 import { SIDEBAR_TOP_ROOM, sidebarGroupsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
@@ -88,6 +90,10 @@ function NavRoomLabel({ slug, label, short }: { slug: string; label: string; sho
 type DmTarget = { id: string; name: string };
 
 export type RoomNavProps = {
+  juniper?: boolean;
+  liveHere?: boolean;
+  phoneWatch?: () => void;
+  watchHost?: HTMLElement | null;
   navRef: RefObject<HTMLElement | null>;
   room: ChatRoom;
   roomCaption: string;
@@ -183,6 +189,7 @@ function roomInitials(label: string) {
 /** The room sidebar: pins, room groups, search, new DM and the DM list host. Members and
  * settings live in the info sheets (SIDEBAR-REST). */
 function RoomNav({
+  juniper, liveHere, watchHost, phoneWatch,
   navRef,
   room,
   roomCaption,
@@ -301,6 +308,7 @@ function RoomNav({
   const order = useSidebarOrder(member?.id);
   const arranging = useSidebarArranging();
   // Go live and Pinned draw nothing when there is nothing in them; each says whether it is on screen.
+  const [known, setKnown] = useState<Partial<Record<ChatRoom, boolean>>>({});
   const [goLiveShown, setGoLiveShown] = useState(false);
   const [pinsShown, setPinsShown] = useState(false);
   const listedPages = calendarPage
@@ -420,6 +428,7 @@ function RoomNav({
           studioMemberRooms={studioMemberRooms}
           allowedRooms={allowedRooms}
           schedule={goLiveSchedule}
+          onChecked={juniper ? setKnown : undefined}
           onShown={setGoLiveShown}
         />
       ),
@@ -453,6 +462,25 @@ function RoomNav({
         />
       ),
     };
+  const selectRoom = (event: MouseEvent<HTMLAnchorElement>, slug: ChatRoom) => {
+    setRoomSelection((value) => value + 1);
+    setDmTarget(null);
+    if (slug === room) {
+      event.preventDefault();
+      setSearchOpen(false);
+      setMobileNavOpen(false);
+      return;
+    }
+    if (navigationBusy) {
+      event.preventDefault();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    saveSnapshot();
+    onNavigate(slug);
+    setMobileNavOpen(false);
+  };
   const renderRoomRow = (option: SidebarProductRow, productFold?: string) => {
     const isLocked = option.locked || (roomDenied && option.slug === room);
     const lockedHref =
@@ -486,25 +514,7 @@ function RoomNav({
             key={option.slug}
             href={roomHref(option.slug)}
             scroll={false}
-            onClick={(event) => {
-              setRoomSelection((value) => value + 1);
-              setDmTarget(null);
-              if (option.slug === room) {
-                event.preventDefault();
-                setSearchOpen(false);
-                setMobileNavOpen(false);
-                return;
-              }
-              if (navigationBusy) {
-                event.preventDefault();
-                return;
-              }
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              saveSnapshot();
-              onNavigate(option.slug);
-              setMobileNavOpen(false);
-            }}
+            onClick={(event) => selectRoom(event, option.slug)}
             aria-current={
               !searchOpen && !inlineDm && !openPageId && room === option.slug ? "page" : undefined
             }
@@ -916,15 +926,34 @@ function RoomNav({
   // The Arrange panel lists what is on screen; a section that is empty for now keeps its saved place.
   const movable = shown.filter((id) => !sections[id]?.unlisted);
   const canArrange = movable.length > 1;
+  const shortcuts = juniper ? shown.flatMap((id): SidebarProductRow[] =>
+    id === "top" ? [{ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false }]
+      : visibleGroups.find(group => group.fold === id)?.rows ?? []
+  ).filter(row => !row.locked && allowedRooms.includes(row.slug) && !(roomDenied && row.slug === room)) : [];
   return (
+    <>
+    {juniper && (phone || !mobileReplies) && (
+      <Navigation rows={shortcuts} room={room} counts={roomCounts} active={!searchOpen && !inlineDm && !openPageId && !roomDenied}
+        dms={!!member && canUseDms} studio={studioLink(studioHost, studioMemberRooms, allowedRooms)}
+        gainers={!!showGainersPages} stage={!!stageVideo} here={!!liveHere} known={known}
+        watchHere={phoneWatch}
+        showRail={!replyOpen}
+        phone={phone}
+        host={watchHost ?? null}
+        open={mobileNavOpen}
+        show={setMobileNavOpen}
+        select={selectRoom}
+        table={() => { if (!navigationBusy) { saveSnapshot(); setSearchOpen(false); onOpenPage(GAINERS_TABLE_PAGE); } }}
+      />
+    )}
     <nav
       ref={navRef}
       id="chat-room-navigation"
       className={styles.roomTabs}
       aria-label="Chat rooms"
-      inert={sheetOpen || (mobileReplies && (!mobileNavOpen || (replyOpen && !inlineDm)))}
+      inert={sheetOpen || (juniper && !mobileReplies && !mobileNavOpen) || (mobileReplies && (!mobileNavOpen || (replyOpen && !inlineDm)))}
       onKeyDown={(event) => {
-        if (!mobileReplies || !mobileNavOpen) return;
+        if ((!mobileReplies && !juniper) || !mobileNavOpen) return;
         // The phone list is the home screen: Escape has nothing to close.
         if (event.key === "Escape" && !phone) {
           event.preventDefault();
@@ -952,7 +981,7 @@ function RoomNav({
       {(phone || phoneStart) && (
         <>
           <div className={styles.phoneListBar}>
-            <h1>Chat</h1>
+            <h1>{juniper ? <Brand /> : "Chat"}</h1>
             {/* The bell and the ••• menu render here from the header (one instance each), once this is a phone. */}
             <div ref={phone ? setListBarHost : undefined} className={styles.phoneListActions} />
           </div>
@@ -981,6 +1010,7 @@ function RoomNav({
       ))}
       {canArrange && <ArrangeButton open={arranging} onToggle={() => setSidebarArranging(!arranging)} />}
     </nav>
+    </>
   );
 }
 

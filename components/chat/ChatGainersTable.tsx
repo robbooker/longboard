@@ -385,7 +385,7 @@ function cell(key: GainersColumnKey, row: GainersTableRow, minutes: number, now:
   }
 }
 
-export default function ChatGainersTable() {
+export default function ChatGainersTable({ juniper }: { juniper?: boolean }) {
   const [data, setData] = useState<GainersTableData | null>(null);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -588,7 +588,7 @@ export default function ChatGainersTable() {
                           const { className, attrs, content } = cell(key, row, minutes, now);
                           return (
                             <td key={key} className={classes(number && styles.number, className)} {...attrs}>
-                              {content}
+                              {juniper && key === "change" && className === styles.up ? <span className={styles.gain}>{content}</span> : content}
                             </td>
                           );
                         })}

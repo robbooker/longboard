@@ -73,14 +73,14 @@ function read(path){const u=new URL(path,'http://localhost');const room=u.search
 }
 // The server's check, as the real route does it for this member (unit-tested in chatCardLayoutRoute.test.ts).
 const allowed=c=>c===null||(c.type==='room'&&rooms.includes(c.source))||(c.type==='dm'&&conversations.some(d=>d.id===c.source))||(c.type==='gainers-table'&&c.source===''&&gainersTable);
-let fontRequests=0;
+const fontRequests=[];
 const server=createServer(async(req,res)=>{
  const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
  if(req.url.startsWith('/chat/quad')||req.url.startsWith('/chat/six')){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}</style><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script src="/bundle.js"></script>');}
  if(['/bundle.js','/bundle.css'].includes(req.url)){res.setHeader('Content-Type',req.url.endsWith('css')?'text/css':'text/javascript');return res.end(await readFile(join(dir,req.url.slice(1))));}
  if(req.url==='/chat-sw.js'){res.setHeader('Content-Type','text/javascript');return res.end('');}
  // Linden's font, served as the app serves it (public/fonts), and counted: no other theme asks for it.
- if(req.url==='/fonts/inter/Inter-var-latin.woff2'){fontRequests++;res.setHeader('Content-Type','font/woff2');return res.end(await readFile(join(root,'public',req.url)));}
+ if(['/fonts/inter/Inter-var-latin.woff2','/fonts/figtree/Figtree-var-latin.woff2'].includes(req.url)){fontRequests.push(req.url);res.setHeader('Content-Type','font/woff2');return res.end(await readFile(join(root,'public',req.url)));}
  if(req.url.startsWith('/api/chat/card-layout')){
   if(layoutStatus!==200)return send({error:'layout_unavailable'},layoutStatus);
   if(req.method==='GET')return send({layout:saved?saved.map(c=>allowed(c)?c:null):null,saved:!!saved});
@@ -105,12 +105,14 @@ const TERMINAL={header:'rgb(26, 29, 36)',font:/JetBrains/};
 const lum=`const lum=c=>{const [r,g,b]=c.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{if(!c.startsWith('color(srgb'))v/=255;return v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};`;
 const look=p=>p.evaluate(new Function(`${lum}
  const bg=e=>getComputedStyle(e).backgroundColor;
+ // What is really behind the words: a message without a fill of its own (Juniper) shows the surface under it.
+ const behind=e=>{while(e.parentElement&&/^rgba\\(.*, 0\\)$/.test(bg(e)))e=e.parentElement;return bg(e);};
  const root=document.querySelector('[data-theme]');
  return {
   theme:root?.dataset.theme,
   headers:[...document.querySelectorAll('section[data-card] > header, section[aria-label^="Pane "] > header')].filter(e=>e.checkVisibility()).map(e=>({bg:bg(e),font:getComputedStyle(e.querySelector('h2,select')).fontFamily,lum:lum(bg(e))})),
   page:lum(bg(root)),
-  dm:[...document.querySelectorAll('[data-theme] article')].filter(e=>e.checkVisibility()&&/Hello from|shorted some|more clear/.test(e.textContent)).map(e=>({bg:lum(bg(e)),text:lum(getComputedStyle(e).color)})),
+  dm:[...document.querySelectorAll('[data-theme] article')].filter(e=>e.checkVisibility()&&/Hello from|shorted some|more clear/.test(e.textContent)).map(e=>({bg:lum(behind(e)),text:lum(getComputedStyle(e).color)})),
   themes:[...document.querySelectorAll('[data-theme]')].filter(e=>!e.closest('[data-look]')).map(e=>e.dataset.theme),
  };`));
 // #420: the themes live in Profile settings (its Look section), opened from the view's toolbar.
@@ -224,8 +226,8 @@ try{
   // Juniper and Linden: two more light looks. Each reaches every pane and card, keeps its own shapes,
   // and marks the pane or card being typed in with a 2px ring in its accent, on that one alone.
   for(const L of [
-   {id:'juniper',label:'Juniper',tint:'rgb(216, 48, 31)',ring:/^rgb\(216, 48, 31\) 0px 0px 0px 2px, rgba\(216, 48, 31, 0\.18\) 0px 10px 28px 0px$/,radius:'20px',font:/^system-ui/,ownFont:false},
-   {id:'linden',label:'Linden',tint:'rgb(75, 95, 230)',ring:/^rgb\(75, 95, 230\) 0px 0px 0px 2px, rgba\(75, 95, 230, 0\.2\) 0px 0px 0px 6px, /,radius:'8px',font:/^"Linden Inter", /,ownFont:true},
+   {id:'juniper',label:'Juniper',tint:'rgb(220, 22, 80)',ring:/^rgb\(220, 22, 80\) 0px 0px 0px 2px, rgba\(220, 22, 80, 0\.18\) 0px 10px 28px 0px$/,radius:'20px',font:/^"Juniper Figtree", /,file:'/fonts/figtree/Figtree-var-latin.woff2',rules:['data-chat-juniper-font']},
+   {id:'linden',label:'Linden',tint:'rgb(75, 95, 230)',ring:/^rgb\(75, 95, 230\) 0px 0px 0px 2px, rgba\(75, 95, 230, 0\.2\) 0px 0px 0px 6px, /,radius:'8px',font:/^"Linden Inter", /,file:'/fonts/inter/Inter-var-latin.woff2',rules:['data-chat-juniper-font','data-chat-linden-font']},
   ]){
    await p.setViewport({width:1440,height:900});
    await p.goto(base+'/chat/quad');await p.waitForSelector('select');await dmShown(p);await pause(300);
@@ -234,11 +236,13 @@ try{
    assert.equal(await p.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),L.id);
    assert.ok((await ctx.cookies(base+'/chat')).some(c=>c.name==='longboard-chat-theme'&&c.value===L.id),`the first-paint cookie carries ${L.label}`);
    await p.keyboard.press('Escape');await pause(400);
-   // Linden's font rule is added, and its file asked for, once Linden is on screen. Juniper (picked on
-   // a page opened in Clean) adds no rule, and nothing before Linden has asked for the file.
+   // Each look brings its own font: the rule is added, and the file asked for, once that look is on screen.
+   // Juniper is picked first on a page opened in Clean, so nothing has asked for Linden's file by then;
+   // Linden is picked on a page that opened in Juniper, so that page has both rules.
    await p.evaluate(()=>document.fonts.ready);await pause(300);
-   assert.equal(await p.evaluate(()=>document.querySelectorAll('style[data-chat-linden-font]').length),L.ownFont?1:0,`${L.label}: the font rule`);
-   assert.equal(fontRequests>0,L.ownFont,`${L.label}: ${fontRequests} requests for Linden's font file`);
+   assert.deepEqual(await p.evaluate(()=>['data-chat-juniper-font','data-chat-linden-font'].flatMap(a=>[...document.querySelectorAll(`style[${a}]`)].map(()=>a))),L.rules,`${L.label}: the font rules`);
+   assert.ok(fontRequests.includes(L.file),`${L.label}: its font file ${fontRequests}`);
+   if(L.id==='juniper')assert.ok(!fontRequests.includes('/fonts/inter/Inter-var-latin.woff2'),'nothing before Linden asks for its font');
    const lightLook=async where=>{
     const l=await look(p);
     assert.ok(l.themes.every(t=>t===L.id),`${where}: every surface in ${L.label} (${l.themes})`);

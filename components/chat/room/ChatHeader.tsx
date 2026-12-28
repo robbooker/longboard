@@ -1,4 +1,6 @@
 "use client";
+import { Bar, Face, Members } from "../juniper/lazy";
+import type { PublicChatMessage } from "@/lib/publicChat";
 import { clearChatOutbox } from "@/lib/chatOutbox";
 import { clearChatDeviceStore } from "@/lib/chatDeviceStore";
 import type { ChatActivity } from "@/lib/chatActivity";
@@ -46,6 +48,7 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
 export const COMPACT_LAYOUT = "(max-width: 1099px)";
 
 export type ChatHeaderProps = {
+  juniper?: { host: HTMLElement | null; caption: string; online: Set<string>; messages: PublicChatMessage[]; search: (q: string) => void };
   inlineDm: boolean;
   navTrigger: RefObject<HTMLButtonElement | null>;
   room: ChatRoom;
@@ -128,6 +131,7 @@ export type ChatHeaderProps = {
 
 /** The room (or inline DM) header: brand, presence, Latest, Search, the bell and the ••• menu. */
 function ChatHeader({
+  juniper,
   inlineDm,
   navTrigger,
   room,
@@ -274,7 +278,7 @@ function ChatHeader({
   const openInfoOrSettings = aiPage ? () => window.location.assign(botSettingsHref(pageBotId(openPageId) ?? bot?.id)) : openInfo;
   const menuSurface = headerMenuSurface({ inlineDm, openPageId, room, roomLabel });
   const menu = (
-    <ChatHeaderMenu>
+    <ChatHeaderMenu trigger={juniper?.host ? <Face member={member} /> : undefined}>
       {(close) => (
         <>
           {phone ? (
@@ -567,7 +571,7 @@ function ChatHeader({
               // The list has to be on screen: a phone goes back to it, the compact layout opens it.
               if (phone) {
                 if (!mobileNavOpen) phoneBack();
-              } else if (window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
+              } else if (juniper?.host || window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
               setSidebarArranging(true);
             }}
           >
@@ -655,8 +659,8 @@ function ChatHeader({
   );
   if (phone) {
     const page = !inlineDm && pageTitle !== null;
-    const title = inlineDm ? (dmView ?? "Direct message") : page ? pageTitle : searchOpen ? "Search" : roomTitle;
-    const subtitle = inlineDm ? "Direct message" : aiPage ? "Private to you" : page ? "Page" : searchOpen ? `From ${roomTitle}` : presence;
+    const title = inlineDm ? (dmView ?? "Direct message") : page ? pageTitle : searchOpen ? "Search" : juniper && room === "main" ? "LB Room" : roomTitle;
+    const subtitle = inlineDm ? "Direct message" : aiPage ? "Private to you" : page ? "Page" : searchOpen ? `From ${roomTitle}` : juniper && !roomPaused ? juniper.caption : presence;
     return (
       <>
         <header
@@ -680,7 +684,7 @@ function ChatHeader({
           <div className={styles.phoneTitle} onClick={openInfoOrSettings}>
             <h1 title={title}>{aiPage && <><DirectAiFace picture={bot?.picture} px={20} /> </>}{title}</h1>
             {/* #509: this room's live video is on: the subtitle is the button that opens the viewing room. */}
-            {onWatchLive && !inlineDm && !page && !searchOpen ? (
+            {!juniper && onWatchLive && !inlineDm && !page && !searchOpen ? (
               <button
                 type="button"
                 className={styles.stageLivePhone}
@@ -813,6 +817,19 @@ function ChatHeader({
       <span aria-hidden="true">←</span>
     </button>
   );
+  const help = onToggleHelp && (
+          <button
+            type="button"
+            className={`${styles.headerSearch} ${styles.headerInfo} ${styles.headerHelp}`}
+            aria-label="Ask Booker Bot"
+            title="Ask Booker Bot"
+            aria-haspopup="dialog"
+            aria-expanded={helpOpen}
+            onClick={(event) => onToggleHelp(event.currentTarget)}
+          >
+            ?
+          </button>
+        );
   return (
     <header className={styles.header} data-dm={inlineDm || aiPage}>
       <div className={styles.compactBrand}>
@@ -854,7 +871,7 @@ function ChatHeader({
               >
                 <SocialCommunityIcon />
               </span>
-            ) : (
+            ) : room === "whats-new" ? null : ( // What's New is for every member, so it wears no product's mark.
               <span
                 className={styles.lbMark}
                 aria-label={
@@ -950,7 +967,7 @@ function ChatHeader({
               className={`${styles.communityTitle} ${styles.roomHeaderTitle} ${styles.headerInfoTitle}`}
               onClick={openInfo}
             >
-              <h1 title={roomTitle}>{roomTitle}</h1>
+              <h1 title={roomTitle}>{juniper?.host && room === "main" ? "LB Room" : roomTitle}</h1>
               {
                 <span
                   className={styles.onlineCount}
@@ -960,7 +977,7 @@ function ChatHeader({
                   aria-live="polite"
                 >
                   <i aria-hidden="true" />
-                  {presence}
+                  {juniper?.host && !roomPaused ? juniper.caption : presence}
                 </span>
               }
             </div>
@@ -981,9 +998,9 @@ function ChatHeader({
             <span>Watch live</span>
           </button>
         ) : (
-          watchLive && !inlineDm && pageTitle === null && <StageWatchLive room={watchLive} />
+          watchLive && !inlineDm && pageTitle === null && <StageWatchLive room={watchLive} juniper={!!juniper?.host} />
         )}
-        {unreadDms}
+        {!juniper?.host && unreadDms}
         {gainers && !inlineDm && !popout && (
           <button
             type="button"
@@ -1023,7 +1040,7 @@ function ChatHeader({
           atLatest={latestShown}
           onClick={jumpToLatest}
         />
-        <button
+        {!juniper?.host && <button
           type="button"
           className={styles.headerSearch}
           aria-label="Search chat"
@@ -1048,7 +1065,7 @@ function ChatHeader({
             <path d="m16 16 4.5 4.5" />
           </svg>
           <span>Search chat</span>
-        </button>
+        </button>}
         {member && (
           <button
             ref={infoTrigger}
@@ -1060,24 +1077,14 @@ function ChatHeader({
             aria-expanded={aiPage ? undefined : infoOpen}
             onClick={openInfoOrSettings}
           >
-            <ChatIcon name="info" size={18} />
+            {juniper?.host && !inlineDm && !pageTitle && !searchOpen
+              ? <Members online={juniper.online} messages={juniper.messages} />
+              : <ChatIcon name="info" size={18} />}
           </button>
         )}
-        {onToggleHelp && (
-          <button
-            type="button"
-            className={`${styles.headerSearch} ${styles.headerInfo} ${styles.headerHelp}`}
-            aria-label="Ask Booker Bot"
-            title="Ask Booker Bot"
-            aria-haspopup="dialog"
-            aria-expanded={helpOpen}
-            onClick={(event) => onToggleHelp(event.currentTarget)}
-          >
-            ?
-          </button>
-        )}
-        {bell}
-        {menu}
+        {juniper?.host ? createPortal(
+          <Bar view="Single" search={juniper.search}>{bell}{help}{menu}</Bar>, juniper.host
+        ) : <>{help}{bell}{menu}</>}
       </div>
     </header>
   );
