@@ -25,7 +25,7 @@ const sql = async (text, args = []) => {
 };
 
 // A chat sign-in for a made-up person whose only access is the entitlements listed.
-const seedMemberSession = async (acctId, email, name, entitlements) => {
+const seedMemberSession = async (acctId, email, name, entitlements, named = true) => {
   await sql(`insert into chat_accounts(id) values($1) on conflict (id) do nothing`, [acctId]);
   const [{ id: personId }] = await sql(
     `insert into member_people(email, name, chat_account_id) values($1, $2, $3) returning id`,
@@ -36,7 +36,7 @@ const seedMemberSession = async (acctId, email, name, entitlements) => {
       `insert into member_entitlements(person_id, entitlement_key, granted_by) values($1, $2, 'admin')`,
       [personId, key],
     );
-  await sql(`select longboard_chat_link_member($1, $2, null)`, [acctId, name]);
+  if (named) await sql(`select longboard_chat_link_member($1, $2, null)`, [acctId, name]);
   const token = randomBytes(32).toString("base64url");
   await sql(
     `insert into chat_sessions(token_hash, account_id, expires_at) values($1, $2, now() + interval '1 day')`,
@@ -55,6 +55,13 @@ const icToken = await seedMemberSession(
   "ic-only@example.test",
   "IC Member",
   ["ic"],
+);
+const newToken = await seedMemberSession(
+  "00000000-0000-4000-8000-000000076403",
+  "new-buyer@example.test",
+  "New Buyer",
+  ["gainers", "club-room", "reader"],
+  false,
 );
 const browser = await puppeteer.launch({
   headless: true,
@@ -148,8 +155,17 @@ try {
     await page.waitForSelector("[data-research=list]");
     assert.equal(new URL(page.url()).searchParams.get("page"), "research");
     if (shots) await picture(page, width + "-list");
-    await click(page, "[data-research-report=" + slug + "]");
+    if (width === 1280) {
+      await page.setViewport({ width: 1700, height: 960 });
+      const edges = await page.$$eval("[data-research] h1, [data-research] li", (els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+      assert.equal(new Set(edges).size, 1, "the heading and the reports line up on a wide screen: " + edges);
+      await page.setViewport({ width: 1280, height: 960 });
+    }
+    // With the keyboard, the report takes over the keys from the link that opened it.
+    await page.focus("[data-research-report=" + slug + "]");
+    await page.keyboard.press("Enter");
     await page.waitForSelector("#calculator");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-research")), slug);
     assert.equal(page.url(), base + inApp);
     if (width === 1280) {
       assert.equal(await page.$eval("[data-chat-research]", (a) => a.getAttribute("aria-current")), "page");
@@ -225,6 +241,17 @@ try {
     await page.waitForSelector("#calculator");
     assert.equal(new URL(page.url()).searchParams.get("page"), "research-" + slug);
     assert.equal(await page.$eval(reportPage + " h1", (el) => el.textContent), "Tiny vs. Bending Spoons");
+    await context.close();
+  }
+  // A new club member with no chat name yet: the report they came for opens once they have chosen one.
+  {
+    const { context, page } = await open({ width: 1280, height: 960 }, newToken);
+    await page.goto(base + inApp, { waitUntil: "networkidle2" });
+    const name = await page.waitForSelector('[class*="nameInput"]', { visible: true });
+    assert.equal(await page.$("[data-research]"), null);
+    await name.type("New Buyer");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(reportPage + " #calculator");
     await context.close();
   }
   // A member without the club, and a visitor who is not signed in: sent on, with none of the report.

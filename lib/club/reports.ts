@@ -4,7 +4,8 @@
 // No database, no network: safe on both sides.
 export type ClubReport = { slug: string; title: string; line: string; date: string; released: boolean };
 
-/** released: false keeps a report to admins, for a look before it goes to club members. */
+/** released: false keeps a report to admins, for a look before it goes to club members. Its title and line
+ * here are still in the site's scripts for anyone who looks; its text and numbers never are. */
 export const CLUB_REPORTS: ClubReport[] = [
   {
     slug: "tiny-vs-bending-spoons",

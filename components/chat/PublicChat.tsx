@@ -591,7 +591,9 @@ function PublicChatContent({
   // An app's page shows only for a member the server gave the app to, however the page was asked
   // for (a link, Back/Forward, anything else). The Reader alone also opens for other chat members:
   // its library then says it is not part of their membership.
-  const appPageRefused = !!chatPage && isChatAppId(chatPage.id) && !(!!accountId && !!member && !!apps?.includes(chatPage.id)) && !(chatPage.id === READER_PAGE && showFaq);
+  // Research leaves the screen with the club room.
+  const researchRefused = isResearchPage(chatPage?.id) && !(!!member && allowedRooms.includes("club"));
+  const appPageRefused = researchRefused || !!chatPage && isChatAppId(chatPage.id) && !(!!accountId && !!member && !!apps?.includes(chatPage.id)) && !(chatPage.id === READER_PAGE && showFaq);
   const pageShown = !pane && !inlineDm && !!chatPage && chatPage.at === roomSelection && !appPageRefused;
   const shownPage = pageShown ? (chatPages?.find((page) => page.id === chatPage!.id) ?? null) : null;
   // #329: the member's own suggestion, which opens as its status (never as the page itself).
@@ -4241,8 +4243,8 @@ export default function PublicChat(props: PublicChatProps) {
       showChatPage(wanted);
       return;
     }
-    // Research: opens once this member's rooms are known, and only with the club room among them.
-    if (isResearchPage(wanted) && currentRooms) {
+    // Research: opens once this member's name and rooms are known, and only with the club room among them.
+    if (isResearchPage(wanted) && member && currentRooms) {
       pageLink.current = null;
       if (researchAllowed) showChatPage(wanted);
       return;

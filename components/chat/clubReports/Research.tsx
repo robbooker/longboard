@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { RESEARCH_PAGE, reportOnPage, researchPageId, visibleReports } from "@/lib/club/reports";
 import type { ReportData } from "./Interactive";
 import { parseReport } from "./parseReport";
 import s from "./Report.module.css";
 
+type LinkProps = { href: string; onClick: (event: MouseEvent) => void };
 type Props = {
   /** The page on screen: the list, or one report (lib/club/reports.ts). */
   page: string;
@@ -13,10 +14,17 @@ type Props = {
   openPage: (id: string) => void;
 };
 
+/** The page scrolls with the keys at once, also after the link that opened it is gone from the screen. */
+function useKeys(page: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    if (document.activeElement === document.body) page.current?.focus({ preventScroll: true });
+  }, [page]);
+}
+
 /** Research, under Booker Stock Club in the sidebar: the list of reports, and each report. */
 export default function Research({ page, admin, openPage }: Props) {
   const report = reportOnPage(page);
-  const link = (id: string) => ({
+  const link = (id: string): LinkProps => ({
     href: "/chat?page=" + id,
     onClick: (event: MouseEvent) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -32,8 +40,14 @@ export default function Research({ page, admin, openPage }: Props) {
         </a>
       </Report>
     );
+  return <List admin={admin} link={link} />;
+}
+
+function List({ admin, link }: { admin: boolean; link: (id: string) => LinkProps }) {
+  const box = useRef<HTMLDivElement>(null);
+  useKeys(box);
   return (
-    <div className={s.page} data-research="list">
+    <div className={s.page} ref={box} tabIndex={-1} data-research="list">
       <header>
         <h1>Research</h1>
         <div className={s.subtitle}>Long reads for Booker Stock Club members.</div>
@@ -62,11 +76,12 @@ const MESSAGES: Record<number, string> = {
   404: "This report is not available.",
 };
 
-function Report({ slug, children }: { slug: string; children: React.ReactNode }) {
+function Report({ slug, children }: { slug: string; children: ReactNode }) {
   const [report, setReport] = useState<{ markdown: string; charts: ReportData } | null>(null);
   const [failed, setFailed] = useState("");
   const [attempt, setAttempt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  useKeys(box);
   // Where the reader was when they tapped a source number.
   const [from, setFrom] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -99,7 +114,7 @@ function Report({ slug, children }: { slug: string; children: React.ReactNode })
     show(target, 20);
   };
   return (
-    <div className={s.page} ref={box} onClick={jump} data-research={slug}>
+    <div className={s.page} ref={box} tabIndex={-1} onClick={jump} data-research={slug}>
       {children}
       {report ? (
         parseReport(report.markdown, report.charts)
