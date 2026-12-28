@@ -1,5 +1,5 @@
 // Rob Booker TV on its own domain. The site lives at /tv in this app; on tv.robbooker.com the
-// middleware turns the short addresses ("/", "/series", "/e/<slug>", "/confirm", "/unsubscribe") into those paths, and nothing else of the
+// middleware turns the short addresses ("/", "/series", "/deep-dives", "/deep-dives/<slug>", "/e/<slug>", "/confirm", "/unsubscribe") into those paths, and nothing else of the
 // app (the chat, sign-in, admin pages or other APIs) is reachable on that host.
 
 export const TV_HOST = "tv.robbooker.com";
@@ -53,6 +53,14 @@ export function tvHostRoute(pathname: string, search = "", audience: TvAudience 
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   // Next's own files, the site icon, the TV's API and the watch-only CSP reports.
   if (path.startsWith("/_next/") || path === "/favicon.ico" || path === "/icon.svg") return { kind: "pass" };
+  const dive = /^(\/tv)?\/deep-dives(?:\/(.*))?$/.exec(path);
+  if (dive) {
+    if (dive[2] !== undefined && !SLUG_RE.test(dive[2])) return { kind: "not_found" };
+    const pathname = tvDeepDivesHref(false, dive[2]);
+    if (audience === "members") return { kind: "redirect", location: `${TV_CHAT_ORIGIN}${pathname}${search}` };
+    if (dive[1]) return { kind: "redirect", location: tvDeepDivesHref(true, dive[2]) + search };
+    return { kind: "rewrite", pathname };
+  }
   if (audience === "members") {
     if (path === "/robots.txt") return { kind: "robots" };
     const short = path === "/" ? TV_BASE_PATH : path === "/series" || path === "/confirm" || path === "/unsubscribe" || /^\/e\/[^/]+$/.test(path) ? `${TV_BASE_PATH}${path}` : path;
@@ -93,4 +101,8 @@ export function tvHref(onTvHost: boolean, slug?: string | null): string {
 /** The address of the Series page as the visitor's browser shows it (short on the TV's own domain). */
 export function tvSeriesHref(onTvHost: boolean): string {
   return onTvHost ? "/series" : `${TV_BASE_PATH}/series`;
+}
+
+export function tvDeepDivesHref(onTvHost: boolean, slug?: string): string {
+  return `${onTvHost ? "" : TV_BASE_PATH}/deep-dives${slug ? `/${slug}` : ""}`;
 }

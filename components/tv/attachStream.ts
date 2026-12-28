@@ -8,6 +8,8 @@ export type StreamHandle = { destroy(): void };
 export type AttachOptions = {
   /** The hero preview: start at the smallest size and keep a short buffer. */
   preview?: boolean;
+  /** The page has its own Try again button: a video that never opened is reported at once. */
+  reportUnopened?: boolean;
   /** The video cannot be played (no HLS support, or a fatal error that a retry did not fix). */
   onFatal?: () => void;
 };
@@ -80,6 +82,11 @@ export async function attachStream(video: HTMLVideoElement, url: string, options
   let mediaRetries = 0;
   hls.on(Hls.Events.ERROR, (_event, data) => {
     if (!data.fatal) return;
+    // startLoad() below resumes an opened video; it cannot fetch a list of qualities that never came.
+    if (options.reportUnopened && !hls.levels?.length) {
+      options.onFatal?.();
+      return;
+    }
     if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries++ < 2) {
       hls.startLoad();
       return;

@@ -6,10 +6,10 @@ export default function TvNotFound() {
       <main className={styles.gate}>
         <div>
           <p className={styles.kicker}>Rob Booker TV</p>
-          <h1 className={styles.h1}>That episode isn’t here.</h1>
+          <h1 className={styles.h1}>That page isn’t here.</h1>
           <p>It may have moved, or the address has a typo.</p>
           <a className={styles.b1} href="/tv">
-            All episodes
+            Go to Rob Booker TV
           </a>
         </div>
       </main>

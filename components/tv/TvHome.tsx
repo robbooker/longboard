@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import styles from "@/app/tv/tv.module.css";
+import { DEEP_DIVES } from "@/content/tv/deepDives";
 import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE, type TvEpisode } from "@/content/tv/financialTomfoolery";
 import { attachStream, preloadStreamPlayer, type StreamHandle } from "@/components/tv/attachStream";
 import { TvFooter, TvHeader } from "@/components/tv/TvChrome";
@@ -19,7 +20,7 @@ import {
 } from "@/lib/tv/engagement";
 import { TV_EPISODE_SLUGS, tvChapterIndexAt, tvClock, tvEpisodeBySlug, tvNewestEpisode } from "@/lib/tv/episodes";
 import { tvHeroAction, tvHeroActionLabel, tvSeriesTrailerStill, TV_SERIES_TRAILER } from "@/lib/tv/hero";
-import { isTvHost, tvHref, tvSeriesHref } from "@/lib/tv/host";
+import { isTvHost, tvDeepDivesHref, tvHref, tvSeriesHref } from "@/lib/tv/host";
 import {
   clearTvFinished,
   readTvFinished,
@@ -795,6 +796,19 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
             ))}
           </Row>
         ))}
+
+        <Row title="Deep Dives" label="Deep Dives">
+          {DEEP_DIVES.map((dive) => (
+            <a key={dive.slug} className={styles.card} href={tvDeepDivesHref(onTvHost, dive.slug)}>
+              <div className={styles.thumb}>
+                <img src={tvThumbnailUrl(dive.streamUid, dive.posterTime, 480)} width={480} height={270} alt="" loading="lazy" />
+                <span className={styles.badge}>{dive.runtime}</span>
+              </div>
+              <h3>{dive.title}</h3>
+              <p>{dive.tickers.join(" · ")}</p>
+            </a>
+          ))}
+        </Row>
 
         <section className={`${styles.series} ${styles.pad}`} id="series" aria-label="About the series">
           <img
