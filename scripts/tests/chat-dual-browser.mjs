@@ -11,6 +11,11 @@ import puppeteer from 'puppeteer';
 const root=new URL('../../',import.meta.url).pathname,dir=await mkdtemp(join(tmpdir(),'dual-test-'));
 const member={id:'11111111-1111-4111-8111-111111111111',display_name:'Alice',accepts_requests:true};
 const conversations=['Bob','Carol'].map((name,i)=>({id:`22222222-2222-4222-8222-22222222222${i}`,otherId:`33333333-3333-4333-8333-33333333333${i}`,otherName:name,status:'accepted',incoming:false,blockedByMe:false,unavailable:false,unread:0,lastBody:'Hi',updatedAt:new Date().toISOString()}));
+const minutesAgo=n=>new Date(Date.now()-n*60000).toISOString();
+const table={day:'2026-11-08',rows:[
+ {sym:'ABCD',lastAlertAt:minutesAgo(3),alerts:2,country:'United States',countryChecked:true,cashUsd:12500000,cashMonthsLeft:8,cashFlowPositive:false,cashChecked:true,instOwnPct:4.2,instOwnChecked:true,notFound:false,quote:{price:3.42,changePct:48.7,volume:18250000}},
+ {sym:'WXYZ',lastAlertAt:minutesAgo(11),alerts:1,country:'China',countryChecked:true,cashUsd:null,cashMonthsLeft:null,cashFlowPositive:true,cashChecked:true,instOwnPct:0.8,instOwnChecked:true,notFound:false,quote:{price:1.07,changePct:22.1,volume:6400000}},
+]};
 const roomState={isOpen:true,notice:null,pausedAt:null,updatedAt:new Date().toISOString()};
 const rooms=['main','shortscout','gainers'];
 let availableRooms=rooms,availableDms=conversations;
@@ -33,6 +38,7 @@ function read(path){paths.push(path);const u=new URL(path,'http://localhost');co
  if(u.pathname==='/api/chat')return roomState;
  if(u.pathname==='/api/chat/app-version')return {version:'test'};
  if(u.pathname==='/api/chat/pins')return {pins:[]};
+ if(u.pathname==='/api/chat/gainers/table')return table;
  return {};
 }
 const server=createServer(async(req,res)=>{
@@ -86,6 +92,22 @@ try{
  await p.setViewport({width:690,height:830,isMobile:true,hasTouch:true,deviceScaleFactor:2});await settle();assert.equal(await visiblePanes(),2);
  // 5. The layout is remembered.
  await p.evaluate(()=>window.dispatchEvent(new Event('chat-before-refresh',{cancelable:true})));await p.reload();await p.waitForSelector(dmInput);assert.equal(await p.$eval(`${pane(1)} select`,e=>e.value),`dm:${conversations[0].id}`);
+ // 5b. The Gainers Table on a pane, beside a chat: it reads itself, has no "newest message" button, expands, and is there after a reload.
+ await p.setViewport({width:1440,height:900});await settle();
+ assert.equal(await p.$eval(`${pane(0)} option[value="gainers-table"]`,e=>e.textContent),'Gainers Table');
+ await p.select(`${pane(0)} select`,'gainers-table');
+ const tableIn=`${pane(0)} [data-card-gainers] [data-gainers-row]`,tableRows=()=>p.$$eval(tableIn,r=>r.map(e=>e.dataset.gainersRow));
+ await p.waitForSelector(tableIn);assert.deepEqual(await tableRows(),['ABCD','WXYZ']);
+ assert.equal(await p.$eval(pane(0),e=>e.getAttribute('aria-label')),'Pane 1: Gainers Table');
+ assert.equal(await p.$(`${pane(0)} button[aria-label="Skip to Most Recent Message"]`),null);assert.ok(await p.$(`${pane(1)} button[aria-label="Skip to Most Recent Message"]`));
+ assert.ok(await p.$(dmInput),'the chat beside it stays');await noSideScroll();await shot('5-gainers-table');
+ await p.click(`${pane(0)} button[aria-label="Expand pane 1"]`);assert.equal(await visiblePanes(),1);assert.deepEqual(await tableRows(),['ABCD','WXYZ']);await p.click(`${pane(0)} button[aria-label="Restore two panes"]`);
+ await p.reload();await p.waitForSelector(tableIn);assert.equal(await p.$eval(`${pane(0)} select`,e=>e.value),'gainers-table');
+ await p.setViewport({width:690,height:830,isMobile:true,hasTouch:true,deviceScaleFactor:2});await settle();await p.waitForSelector(tableIn);assert.equal(await visiblePanes(),2);await noSideScroll();await shot('6-gainers-table-fold');
+ // Without the Gainers room it is neither offered nor kept on screen.
+ availableRooms=['main','shortscout'];await p.evaluate(()=>window.dispatchEvent(new Event('chat-inbox-refresh')));await p.waitForFunction(s=>document.querySelector(s)?.value==='',{},`${pane(0)} select`);
+ assert.equal(await p.$('option[value="gainers-table"]'),null);assert.equal(await p.$('[data-card-gainers]'),null);
+ availableRooms=rooms;await p.evaluate(()=>window.dispatchEvent(new Event('chat-inbox-refresh')));await p.waitForSelector(`${pane(0)} option[value="gainers-table"]`);await p.select(`${pane(0)} select`,'room:main');await p.waitForSelector(dmInput);
  // 6. Single chat turns Dual view off; the menu offers it only where two chats fit.
  await p.$eval(dmInput,e=>{const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;set.call(e,'');e.dispatchEvent(new Event('input',{bubbles:true}));});
  await p.click('a[href="/chat"]');await p.waitForFunction(()=>location.pathname==='/chat');await p.waitForSelector('button[aria-label="Chat settings"]');

@@ -27,7 +27,7 @@ const LiveVideoCard = dynamic(() => import("./cards/LiveVideoCard"), { ssr: fals
 const NewCardBox = dynamic(() => import("./cards/QuadNewCardBox"), { ssr: false });
 import ChatRadio from "./ChatRadio";
 import StageWatchLive from "./StageWatchLive";
-import { APP_COMPONENTS } from "./cards/cardComponents";
+import { APP_COMPONENTS, GainersTableCardBody } from "./cards/cardComponents";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
 import { useChatTheme } from "./room/useChatTheme";
@@ -342,7 +342,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                 return {
                   label: choice?.label ?? null,
                   room: choice?.room ?? null,
-                  jumpToLatest: choice && !choice.app && !choice.video ? skipHandlers[index] : null,
+                  jumpToLatest: choice && !choice.app && !choice.video && !choice.gainersTable ? skipHandlers[index] : null,
                   // Card stacks: the rooms further back in this pane's stack, and whether it is full.
                   stacked: stacks[index].cards.flatMap((card) => (card === key ? [] : (choices.find((c) => c.key === card)?.room ?? []))),
                   full: stackIsFull(stacks[index]),
@@ -475,7 +475,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   headerClassName={styles.paneHeader}
                   bodyClassName={styles.body}
                   header={<>
-                  {juniper && <Card name={choice?.room ?? choice?.app ?? (choice?.video ? "video" : "chat")} />}
+                  {juniper && <Card name={choice?.room ?? choice?.app ?? (choice?.video ? "video" : choice?.gainersTable ? choice.key : "chat")} />}
                   <label className={styles.selectLabel}>
                     <span className={styles.srOnly}>Conversation in pane {index + 1}</span>
                     <select value={key} onChange={(e) => change(index, e.target.value)}>
@@ -504,7 +504,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                       ↗
                     </button>
                   )}
-                  {!choice?.app && !choice?.video && (
+                  {!choice?.app && !choice?.video && !choice?.gainersTable && (
                     <SkipLatestButton
                       disabled={!choice || !skipHandlers[index]}
                       onClick={() => skipHandlers[index]?.()}
@@ -540,6 +540,8 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                     })()
                   ) : choice?.video ? (
                     <LiveVideoCard key={key} room={choice.video} visible={visible} />
+                  ) : choice?.gainersTable ? (
+                    <GainersTableCardBody key={key} visible={visible} />
                   ) : choice?.dms ? (
                     <DmInboxCard
                       conversations={dms.openable}

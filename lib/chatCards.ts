@@ -11,7 +11,7 @@
 //   3. add its component to CARD_COMPONENTS (TypeScript fails until you do).
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 import type { DirectConversation } from "./chatDirectMessages";
-import { DMS_CARD_LABEL, DMS_QUAD_KEY, liveVideoLabel, quadChoices } from "./chatQuad";
+import { DMS_CARD_LABEL, DMS_QUAD_KEY, GAINERS_TABLE_LABEL, GAINERS_TABLE_QUAD_KEY, liveVideoLabel, quadChoices } from "./chatQuad";
 import { chatAppsIn, type ChatAppId } from "./chatApps";
 import { STACK_CAP, emptyStack, stackFilter, stackOf, type CardStack } from "./chatCardStacks";
 
@@ -114,10 +114,10 @@ export const CARD_DEFINITIONS: Record<CardType, CardDefinition> = {
   },
   "gainers-table": {
     type: "gainers-table",
-    label: "Gainers Table",
+    label: GAINERS_TABLE_LABEL,
     description: "Today's gainers with price, volume and company facts",
     hasSource: false,
-    sources: (options) => (options.gainersTable ? [{ source: "", label: "Gainers Table" }] : []),
+    sources: (options) => (options.gainersTable ? [{ source: "", label: GAINERS_TABLE_LABEL }] : []),
   },
   // #383: the News Feed page on a card, for the members with Gainers.
   news: {
@@ -235,10 +235,11 @@ export function isCardLayoutShape(value: unknown, size = SIX_SLOTS): value is un
   );
 }
 
-/** Quad compat: Quad still saves "room:main" / "dm:<id>" / "app:reader" (#406) / "video:main" (#506) / "dms" (#660) keys in this browser. */
+/** Quad compat: Quad still saves "room:main" / "dm:<id>" / "app:reader" (#406) / "video:main" (#506) / "dms" (#660) / "gainers-table" keys in this browser. */
 export function quadKeyToCard(key: unknown): CardSlot | null {
   if (typeof key !== "string") return null;
   if (key === DMS_QUAD_KEY) return { type: "dms", source: "" };
+  if (key === GAINERS_TABLE_QUAD_KEY) return { type: "gainers-table", source: "" };
   const [type, ...rest] = key.split(":");
   const source = rest.join(":");
   return (type === "room" || type === "dm" || type === "app" || type === "video") && source ? { type, source } : null;
