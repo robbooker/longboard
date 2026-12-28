@@ -115,6 +115,7 @@
 }
 .subtitle {
   font-size: 1.28em;
+  text-wrap: balance;
   line-height: 1.35;
 }
 .byline {

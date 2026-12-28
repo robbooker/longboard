@@ -69,7 +69,7 @@ function Structure() {
           </section>
         </div>
       </div>
-      <figcaption>{inline("Sources [7], [13], [14]")}</figcaption>
+      <figcaption>{inline("Sources [7] [13] [14]")}</figcaption>
     </figure>
   );
 }
