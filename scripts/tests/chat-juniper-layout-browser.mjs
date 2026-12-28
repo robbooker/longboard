@@ -60,7 +60,7 @@ import {CHAT_ROOMS} from './lib/publicChat';
 const dual=location.pathname==='/chat/dual';
 const many=new URLSearchParams(location.search).has('many');
 const Shell=location.pathname==='/chat/six'?SixChat:dual||location.pathname==='/chat/quad'?QuadChat:PublicChat;
-createRoot(document.getElementById('root')).render(<ChatTextSizeScope><Shell dual={dual} isAdmin={many} accountId="test-account" bootstrap={${JSON.stringify({accountId:'test-account',room:'main',member,roomState,messages:messages.main,reactions:[],counts,featureChannel:false})}} allowedRooms={many?CHAT_ROOMS.filter(r=>r.slug!=="webinars").map(r=>r.slug):${JSON.stringify(rooms)}} serverSession={false} room="main" popout={false} stageVideo fontVariableClass="" appVersion="test"/></ChatTextSizeScope>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),define:{'process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
+createRoot(document.getElementById('root')).render(<ChatTextSizeScope><Shell dual={dual} initialTheme={localStorage.getItem("longboard-public-chat-theme-v1")} isAdmin={many} studioHost={many} studioMemberRooms={["main"]} accountId="test-account" bootstrap={${JSON.stringify({accountId:'test-account',room:'main',member,roomState,messages:messages.main,reactions:[],counts,featureChannel:false})}} allowedRooms={many?CHAT_ROOMS.filter(r=>r.slug!=="webinars").map(r=>r.slug):${JSON.stringify(rooms)}} serverSession={false} room="main" popout={false} stageVideo fontVariableClass="" appVersion="test"/></ChatTextSizeScope>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),define:{'process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
  b.onResolve({filter:/^(next\/(link|image|dynamic|navigation)|@\/lib\/supabase\/client)$/},a=>({path:a.path,namespace:'mock'}));
  b.onLoad({filter:/.*/,namespace:'mock'},a=>({loader:'tsx',resolveDir:root,contents:a.path==='next/dynamic'?`import React from 'react';export default function dynamic(load){const C=React.lazy(load);return props=><React.Suspense fallback={null}><C {...props}/></React.Suspense>;}`:a.path==='next/navigation'?`export const useRouter=()=>({push:url=>location.href=url,refresh:()=>{}});export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>location.pathname;`:a.path.includes('supabase')?`export function createClient(){return {channel(){let sync;return {on(type,filter,fn){if(type==='presence'&&filter.event==='sync')sync=fn;return this},subscribe(cb){cb?.('SUBSCRIBED');queueMicrotask(()=>sync?.());return this},track:async()=>{},presenceState:()=>(${JSON.stringify(presence)})}},removeChannel:async()=>{},auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}}`:`import React from 'react';export default function Component({children,unoptimized,fill,priority,scroll,...props}){return React.createElement(${a.path==='next/link'?"'a'":"'img'"},props,children);}`}));
 }}]});
@@ -158,11 +158,70 @@ try {
  await visible(page,row);
  assert.ok(await page.$eval(row,el=>getComputedStyle(el).borderTopWidth==='0px'&&getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'));
  };
+ const nav='nav#chat-room-navigation';
+ const expand=page=>page.$$eval(nav+' [data-sidebar-fold][aria-expanded="false"]',buttons=>buttons.forEach(b=>b.click()));
+ const liveRow=nav+' a[href="/chat?room=shortscout"][data-live]';
+ const checkRail=async(page,expected)=>{
+ await page.waitForFunction(show=>!!document.querySelector('[data-juniper-rail]')===show,{},expected);
+ if(expected)assert.ok(await page.$eval('[role="log"][data-photo-set="room"]',e=>e.getBoundingClientRect().width>=640),'room log has 640px');
+ };
+ for(const width of [1100,1280,1419,1420,1440,1920]){
+ const page=await open(width);
+ await page.evaluateOnNewDocument(()=>{
+ const observer=new MutationObserver(()=>{
+ const main=document.querySelector('main[data-theme="juniper"]');
+ if(!main)return;
+ observer.disconnect();
+ const list=main.querySelector('nav#chat-room-navigation'),chat=main.querySelector('[data-news-conversation]');
+ const r=list?.getBoundingClientRect(),c=chat?.getBoundingClientRect();
+ window.firstChatWidth=c?.width;
+ window.firstNav=!!r&&!list.inert&&r.left===0&&r.width===240&&r.height>0&&r.top===88&&c?.top===r.top&&c.left>=r.right;
+ });
+ observer.observe(document,{subtree:true,childList:true,attributes:true});
+ });
+ await page.goto(base+start);
+ await visible(page,'[data-juniper-bar]');
+ await visible(page,box);
+ assert.equal(await page.evaluate(()=>window.firstNav),true,'first layout at '+width);
+ assert.equal(await page.$('[data-juniper-strip]'),null);
+ await visible(page,nav+':not([inert])');
+ await checkRail(page,width>=1420);
+ assert.ok(await page.$eval('[data-news-conversation]',e=>e.getBoundingClientRect().width===window.firstChatWidth),'steady chat width at '+width);
+ const fold=nav+' [data-sidebar-fold="lb"]';
+ await visible(page,fold);
+ await page.click(fold);
+ await page.waitForSelector(fold+'[aria-expanded="false"]');
+ await page.keyboard.press('Enter');
+ await page.waitForSelector(fold+'[aria-expanded="true"]');
+ await page.keyboard.press('Escape');
+ await visible(page,nav+':not([inert]) a[href="/chat?room=main"]');
+ if(width===1440){
+ await page.focus('[data-chat-column-handle="left"]');
+ await page.keyboard.press('ArrowRight');
+ await page.keyboard.press('ArrowRight');
+ await checkRail(page,false);
+ await page.keyboard.press('ArrowLeft');
+ await page.keyboard.press('ArrowLeft');
+ await checkRail(page,true);
+ }
+ await page.close();
+ }
+ const compact=await open(1099);
+ await compact.goto(base+start);
+ await visible(compact,'button[aria-label="Open room navigation"]');
+ assert.equal(await compact.$('[data-juniper-strip],[data-juniper-bar],[data-juniper-rail]'),null);
+ await compact.waitForSelector(nav+'[inert]');
+ await compact.waitForSelector(nav,{hidden:true});
+ await compact.click('button[aria-label="Open room navigation"]');
+ await visible(compact,nav+':not([inert])');
+ await compact.keyboard.press('Escape');
+ await compact.waitForSelector(nav,{hidden:true});
+ await compact.close();
  const p=await open(1440);
  await p.goto(base+start);
  await visible(p,'[data-juniper-logo]');
  assert.equal(await p.$eval('[data-juniper-logo]',e=>e.textContent),'Booker App');
- await visible(p,'[data-juniper-strip]');
+ await visible(p,nav+':not([inert])');
  await fontReady(p);
  await p.waitForFunction(()=>document.querySelector('[data-juniper-gainers]')?.textContent.includes('ABCD'));
  await pause(900);
@@ -179,11 +238,15 @@ try {
  await p.setViewport({width:1600,height:1000});
  await p.goto(base+start);
  await visible(p,'[data-juniper-watch]');
+ await checkRail(p,true);
  await visible(p,'[aria-label="Room info"] [data-avatar]');
+ assert.equal(await p.$(nav+' a[href^="/chat/studio"]'),null);
  await visible(p,box);
- await p.waitForSelector('[data-juniper-strip] [data-unread]');
- await p.waitForFunction(()=>document.querySelector('[data-juniper-strip] button b')?.textContent==='2');
- await p.waitForFunction(()=>document.querySelector('[data-juniper-strip]')?.innerText.includes('On air in'));
+ await expand(p);
+ await visible(p,nav+' a[href="/chat?room=lb-review"][data-unread]');
+ await p.waitForFunction(()=>document.querySelector('nav#chat-room-navigation [data-dm-list] [aria-label="2 unread messages or requests"]')?.textContent==='2');
+ await visible(p,liveRow);
+ assert.match(await p.$eval(liveRow,e=>e.innerText),/On air/);
  await once(p);
  await shot(p,'1600');
  await centered(p);
@@ -222,22 +285,20 @@ try {
  await change('juniper');
  await visible(p,'[data-juniper-bar]');
  // Which rooms are live is asked again a moment after the look is drawn, as when the page opens.
- await p.waitForFunction(()=>document.querySelector('[data-juniper-strip]')?.innerText.includes('On air in'));
+ await visible(p,liveRow);
+ assert.match(await p.$eval(liveRow,e=>e.innerText),/On air/);
  await p.setViewport({width:1200,height:700});
  await p.waitForSelector('[data-juniper-rail]',{hidden:true});
  await shot(p,'1200');
  await once(p);
- await p.click('[data-juniper-strip] button[aria-controls="chat-room-navigation"]');
  await visible(p,'#chat-room-navigation:not([inert])');
- await p.evaluate(()=>document.querySelectorAll('#chat-room-navigation [data-sidebar-fold][aria-expanded="false"]').forEach(b=>b.click()));
+ await expand(p);
  await p.waitForFunction(rooms=>rooms.every(room=>document.querySelector('#chat-room-navigation a[href="/chat?room='+room+'"]')),{},rooms);
- await shot(p,'more');
+ await shot(p,'navbar');
  await p.keyboard.press('Escape');
- const dest=await p.evaluate(()=>{
- window.beforeRoomChange=true;
- return document.querySelector('[data-room-link]:not([aria-hidden]):not([aria-current])').dataset.roomLink;
- });
- await p.click('[data-room-link="'+dest+'"]');
+ const dest='social';
+ await p.evaluate(()=>{window.beforeRoomChange=true;});
+ await p.click(nav+' a[href="/chat?room='+dest+'"]');
  await p.waitForFunction(dest=>[...document.querySelectorAll('main')].some(m=>m.dataset.room===dest&&m.checkVisibility()),{},dest);
  assert.ok(await p.evaluate(()=>window.beforeRoomChange),'room switched without reloading');
  const bar='main[data-room="'+dest+'"] [data-juniper-bar]';
@@ -245,6 +306,7 @@ try {
  await p.type(bar+' input','earnings');
  await p.keyboard.press('Enter');
  await p.waitForFunction(()=>[...document.querySelectorAll('section[aria-label="Search chat"] input')].some(e=>e.checkVisibility()&&e.value==='earnings'));
+ await visible(p,'main[data-room="'+dest+'"] '+nav+':not([inert])');
  await p.setViewport({width:1920,height:1080});
  await Promise.all([p.waitForNavigation(),p.click(bar+' a[href="/chat/six"]')]);
  await visible(p,'[data-juniper-bar="Six"] a[href="/chat/six"][aria-current]');
@@ -274,16 +336,29 @@ try {
  const dm=await open(1440);
  await dm.goto(base+start);
  await visible(dm,'[data-juniper-watch]');
- await dm.evaluate(()=>[...document.querySelectorAll('[data-juniper-strip] button')].find(b=>b.textContent.includes('Direct messages')).click());
+ const heading=nav+' [data-sidebar-fold="dms"]';
+ await visible(dm,heading);
+ if(await dm.$(heading+'[aria-expanded="true"]'))await dm.click(heading);
+ await dm.waitForSelector(heading+'[aria-expanded="false"]');
+ await dm.click(heading);
+ await dm.waitForSelector(heading+'[aria-expanded="true"]');
+ await dm.click(heading);
+ await dm.waitForSelector(heading+'[aria-expanded="false"]');
+ await dm.evaluate(()=>window.dispatchEvent(new Event('chat-show-dms')));
+ await dm.waitForFunction(()=>document.activeElement?.matches('[data-sidebar-fold="dms"][aria-expanded="true"]'));
+ assert.equal(await dm.$('[data-nav-open="true"]'),null);
  const firstDm='#chat-room-navigation:not([inert]) [data-dm-list] button[data-active]';
  await visible(dm,firstDm);
  await dm.click(firstDm);
  await flatDm(dm);
+ await checkRail(dm,false);
+ await visible(dm,nav+':not([inert])');
  await shot(dm,'dm');
  await dm.close();
  const phone=await open(390);
  await phone.goto(base+start);
  await visible(phone,'[data-juniper-watch]');
+ assert.equal(await phone.$('[data-juniper-strip],[data-juniper-rail],[data-juniper-bar]'),null);
  await shot(phone,'390');
  await once(phone);
  await phone.click('button[aria-label="Back to all chats"]');
@@ -294,11 +369,16 @@ try {
  const wide=await open(1440);
  if(name==='largest-1440')await wide.evaluateOnNewDocument(()=>localStorage.setItem('longboard-chat-text-size-v1','xxl'));
  await wide.goto(base+start+(name==='25-rooms'?'&many=1':''));
- await visible(wide,'[data-juniper-strip]');
+ await visible(wide,nav+':not([inert])');
+ await expand(wide);
  await visible(wide,box);
  if(name==='largest-1440')await visible(wide,'body[data-chat-text-size="xxl"]');
- else await wide.waitForFunction(()=>document.querySelectorAll('[data-room-link]').length===25);
+ else {
+ await visible(wide,nav+' a[href="/chat/studio?room=main"]');
+ await wide.waitForFunction(()=>new Set([...document.querySelectorAll('nav#chat-room-navigation > a[href^="/chat?room="]:not([href*="stage="])')].map(a=>a.href)).size===25);
+ }
  await visible(wide,'[data-juniper-watch]');
+ await checkRail(wide,true);
  await shot(wide,name);
  await once(wide);
  await wide.close();

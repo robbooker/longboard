@@ -576,11 +576,7 @@ try{
   assert.equal(await theme(page),L.id,`still ${L.label} after the reload`);
   await look();
   // The Gainers Table: its light look, with this look's headings.
-  // Juniper keeps the whole room list behind More.
-  if(L.id==='juniper'){
-   await page.click('[data-juniper-strip] button[aria-controls="chat-room-navigation"]');
-   await page.waitForSelector('#chat-room-navigation:not([inert])',{visible:true});await sleep(400);
-  }
+  if(L.id==='juniper')await page.waitForSelector('#chat-room-navigation:not([inert])',{visible:true});
   await openPage(page,'data-chat-gainers-table');
   await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:30000});
   assert.equal(await page.$eval('[data-gainers-table] thead th',th=>getComputedStyle(th).textTransform),L.heading,`${L.label}: table headings`);

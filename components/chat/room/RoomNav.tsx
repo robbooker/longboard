@@ -307,8 +307,12 @@ function RoomNav({
   // #663: this person's own order of the sections, and whether the Arrange panel is open.
   const order = useSidebarOrder(member?.id);
   const arranging = useSidebarArranging();
-  // Go live and Pinned draw nothing when there is nothing in them; each says whether it is on screen.
+  const [broadcast, setBroadcast] = useState<ChatRoom>();
+  const desktopJuniper = juniper && !mobileReplies && !phone;
+  const live = desktopJuniper ? broadcast : undefined;
+  const studio = desktopJuniper && studioLink(studioHost, studioMemberRooms, allowedRooms);
   const [known, setKnown] = useState<Partial<Record<ChatRoom, boolean>>>({});
+  // Go live and Pinned draw nothing when there is nothing in them; each says whether it is on screen.
   const [goLiveShown, setGoLiveShown] = useState(false);
   const [pinsShown, setPinsShown] = useState(false);
   const listedPages = calendarPage
@@ -518,6 +522,7 @@ function RoomNav({
             aria-current={
               !searchOpen && !inlineDm && !openPageId && room === option.slug ? "page" : undefined
             }
+            data-live={live === option.slug || undefined}
             data-unread={(roomCounts?.[option.slug] ?? 0) > 0 || undefined}
             data-muted={roomNotifyLevel(roomLevels, option.slug) === "muted" || undefined}
           >
@@ -546,6 +551,9 @@ function RoomNav({
                 </small>
               )}
             </span>
+            {live === option.slug && (
+              <span className={styles.activityBadge}>{live === room ? "Live" : "On air"}</span>
+            )}
             {roomNotifyLevel(roomLevels, option.slug) === "muted" && (
               <span className={styles.roomMuted} title="Muted" aria-label="Muted">
                 <ChatIcon name="bellOff" size={14} />
@@ -610,13 +618,14 @@ function RoomNav({
       </Fragment>
     );
   };
-  if (allowedRooms.includes(SIDEBAR_TOP_ROOM) || calendarPage || showFaq)
+  if (allowedRooms.includes(SIDEBAR_TOP_ROOM) || calendarPage || showFaq || studio)
     sections.top = {
       label: "Top links",
       node: (
         <>
           {allowedRooms.includes(SIDEBAR_TOP_ROOM) &&
             renderRoomRow({ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false })}
+          {studio && <a href={"/chat/studio?room=" + studio}>The Studio</a>}
           {calendarPage && renderPageRow(calendarPage)}
           {showFaq && (
             <a
@@ -661,7 +670,8 @@ function RoomNav({
               mention={groupTotals[group.fold]?.mention}
             />
           </div>
-          {!groupFolded && group.rows.map((row) => renderRoomRow(row, group.fold))}
+          {/* Keep the live room reachable even when its section is folded. */}
+          {group.rows.map((row) => (!groupFolded || row.slug === live) && renderRoomRow(row, group.fold))}
           {/* #663: outside the fold. It is how a member fixes a ShortScout link, so it shows under the folded heading too. */}
           {group.fold === "ss" && group.lockedProduct && canLinkShortScout && (
             <div className={styles.connectShortScoutBox} data-sidebar-connect-shortscout="true">
@@ -926,34 +936,33 @@ function RoomNav({
   // The Arrange panel lists what is on screen; a section that is empty for now keeps its saved place.
   const movable = shown.filter((id) => !sections[id]?.unlisted);
   const canArrange = movable.length > 1;
-  const shortcuts = juniper ? shown.flatMap((id): SidebarProductRow[] =>
+  const conversation = !searchOpen && !inlineDm && !openPageId && !roomDenied;
+  const stageRooms = juniper ? shown.flatMap((id): SidebarProductRow[] =>
     id === "top" ? [{ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false }]
       : visibleGroups.find(group => group.fold === id)?.rows ?? []
   ).filter(row => !row.locked && allowedRooms.includes(row.slug) && !(roomDenied && row.slug === room)) : [];
   return (
     <>
     {juniper && (phone || !mobileReplies) && (
-      <Navigation rows={shortcuts} room={room} counts={roomCounts} active={!searchOpen && !inlineDm && !openPageId && !roomDenied}
-        dms={!!member && canUseDms} studio={studioLink(studioHost, studioMemberRooms, allowedRooms)}
+      <Navigation rows={stageRooms} room={room} active={conversation}
+        navRef={navRef} onLive={setBroadcast}
         gainers={!!showGainersPages} stage={!!stageVideo} here={!!liveHere} known={known}
         watchHere={phoneWatch}
         showRail={!replyOpen}
         phone={phone}
         host={watchHost ?? null}
-        open={mobileNavOpen}
-        show={setMobileNavOpen}
-        select={selectRoom}
         table={() => { if (!navigationBusy) { saveSnapshot(); setSearchOpen(false); onOpenPage(GAINERS_TABLE_PAGE); } }}
       />
     )}
     <nav
       ref={navRef}
       id="chat-room-navigation"
+      data-juniper-table={juniper && conversation && !replyOpen && showGainersPages || undefined}
       className={styles.roomTabs}
       aria-label="Chat rooms"
-      inert={sheetOpen || (juniper && !mobileReplies && !mobileNavOpen) || (mobileReplies && (!mobileNavOpen || (replyOpen && !inlineDm)))}
+      inert={sheetOpen || (mobileReplies && (!mobileNavOpen || (replyOpen && !inlineDm)))}
       onKeyDown={(event) => {
-        if ((!mobileReplies && !juniper) || !mobileNavOpen) return;
+        if (!mobileReplies || !mobileNavOpen) return;
         // The phone list is the home screen: Escape has nothing to close.
         if (event.key === "Escape" && !phone) {
           event.preventDefault();

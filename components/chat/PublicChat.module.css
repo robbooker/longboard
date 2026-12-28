@@ -2749,31 +2749,23 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
 }
 
-/* Reserve both rows even before the room shortcuts and toolbar load. */
+/* Reserve the toolbar before it loads. Keep the standard resizable columns. */
 @media(min-width:1100px){
 .page[data-theme="juniper"][data-pane="false"]:not([data-popout="true"]):not([data-stage]){
-  padding:0; --top:88px; --strip:86px; --gutter:clamp(22px,2.8vw,46px);
+  padding:0; --top:88px; --gutter:clamp(22px,2.8vw,46px);
 }
 .page[data-theme="juniper"][data-pane="false"]:not([data-popout="true"]):not([data-stage]) .shell{
   max-width:none; height:100dvh; border:none; box-shadow:none;
-  padding:calc(var(--top) + var(--strip)) var(--gutter) 0;
-  /* Keep the existing three-track resize model. Chat spans the drawer track even while it is open. */
-  --drawer:var(--chat-left-width,240px);
-  grid-template-columns:var(--drawer) var(--rest,minmax(0,1fr));
+  padding:var(--top) var(--gutter) 0 0;
   grid-template-rows:minmax(0,1fr);
 }
-.page[data-theme="juniper"] .shell:has(> [data-juniper-rail]){--rail-space:calc(420px + var(--gutter))}
-.page[data-theme="juniper"] .shell:has(> header[data-dm])[data-reply-open="true"]{--rest:minmax(360px,1fr) minmax(300px,var(--chat-right-width,350px))}
-.page[data-theme="juniper"] .shell:has(> header[data-dm])>[data-chat-column-handle="left"]{
-  display:none;grid-column:auto;grid-row:auto;left:calc(var(--drawer) - 2px);z-index:23;
+.page[data-theme="juniper"] .shell:has(> header[data-dm])>.chat{margin-left:var(--gutter)}
+.page[data-theme="juniper"] .shell:has(> [data-juniper-rail])>.chat{margin-right:calc(420px + var(--gutter))}
+/* Reserve Top gainers before Navigation loads. Round the chat track down to zero
+   unless it fits the log, the rail and both inner gutters. */
+.page[data-theme="juniper"] .shell:has(> [data-juniper-table])>.chat{
+  margin-right:min(calc(420px + var(--gutter)), round(down, 100%, calc(640px + 420px + 2 * var(--gutter))));
 }
-.page[data-theme="juniper"] .shell:has(> header[data-dm])[data-nav-open="true"]>[data-chat-column-handle="left"]{display:block}
-.page[data-theme="juniper"] .shell:has(> header[data-dm])>.roomTabs{
-  position:absolute;inset:0 auto 0 0;width:var(--drawer);z-index:22;box-shadow:8px 0 20px var(--chat-shadow);
-}
-.page[data-theme="juniper"] .shell[data-nav-open="false"]:has(> header[data-dm])>.roomTabs{transform:translateX(-110%)}
-.page[data-theme="juniper"] .shell:has(> header[data-dm])>.roomTabs .mobileNavBack{display:block;min-height:44px;padding:10px 14px;margin-bottom:8px;border:1px solid var(--chat-line);border-radius:999px;background:var(--chat-panel);color:var(--chat-text);font:500 calc(14px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui);cursor:pointer}
-.page[data-theme="juniper"] .shell:has(> header[data-dm])>.chat{grid-area:1/1/2/3;min-width:0;margin-right:var(--rail-space,0px)}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .header{border:0;min-height:84px;padding:12px 0;flex-wrap:wrap}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .compactBrand{min-width:200px}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .lbMark{display:none}
@@ -2784,7 +2776,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) :is(.messages,.composerWrap){padding-inline:2px}
 }
 @media(min-width:1100px) and (max-height:760px){
-.page[data-theme="juniper"][data-pane="false"]:not([data-popout="true"]):not([data-stage]){--top:66px;--strip:68px}
+.page[data-theme="juniper"][data-pane="false"]:not([data-popout="true"]):not([data-stage]){--top:66px}
 }
 .page[data-theme="juniper"] .message{border:none;background:transparent}
 .page[data-theme="juniper"] .message[data-juniper-bot] .bodyBlock{justify-self:start;background:var(--chat-panel-raised);border-radius:5px 20px 20px;padding:9px 15px;max-width:100%}
@@ -2813,7 +2805,6 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .page[data-theme="juniper"] .message[data-own]::before { content:none; }
 .page[data-theme="juniper"] .roomHeaderTitle .onlineCount i { display:none; }
 @media (min-width:1100px) {
-  .page[data-theme="juniper"] .shell[data-nav-open="false"]:has(> header[data-dm]) > .roomTabs { box-shadow:none; }
   .page[data-theme="juniper"] .shell:has(> [data-juniper-rail] [data-juniper-watch]) .headerActions .stageLive { display:none; }
   [data-theme="juniper"] .stageLive[data-compact], [data-theme="juniper"] .headerActions > .stageLive {
     min-height:44px; padding:0 14px; border:1px solid var(--chat-line); border-radius:999px;

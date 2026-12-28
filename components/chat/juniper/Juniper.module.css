@@ -24,7 +24,7 @@
   border-bottom: 1px solid var(--chat-line);
   font: 500 calc(14px * var(--chat-text-scale, 1))/1.25 var(--chat-font-ui);
 }
-[data-theme="juniper"] :is(.bar, .strip, .rail, .phone) :is(button, a, input):focus-visible {
+[data-theme="juniper"] :is(.bar, .rail, .phone) :is(button, a, input):focus-visible {
   outline: 2px solid var(--chat-text);
   outline-offset: -2px;
 }
@@ -151,7 +151,7 @@
   cursor: pointer;
 }
 [data-theme="juniper"]
-  :is(.actions button, .bar nav a:not([aria-current]), .strip > a, .strip > button):hover {
+  :is(.actions button, .bar nav a:not([aria-current])):hover {
   background: var(--chat-palm-soft);
 }
 [data-theme="juniper"] .face.face {
@@ -172,97 +172,7 @@
   margin-left: -8px;
   border: 2px solid var(--chat-panel);
 }
-[data-theme="juniper"] .strip {
-  position: absolute;
-  top: var(--top);
-  inset-inline: 0;
-  display: flex;
-  align-items: center;
-  gap: clamp(8px, 1.4vw, 26px);
-  height: var(--strip);
-  padding-inline: var(--gutter);
-  border-bottom: 1px solid var(--chat-line);
-  font: 500 calc(13px * var(--chat-text-scale, 1))/1.15 var(--chat-font-ui);
-}
-[data-theme="juniper"] .rooms {
-  display: flex;
-  flex: none;
-  position: relative;
-  min-width: 0;
-  overflow: hidden;
-  height: 100%;
-  align-items: center;
-}
-[data-theme="juniper"] .strip :is(a, button) {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  min-width: 44px;
-  height: 100%;
-  text-decoration: none;
-  font: inherit;
-  color: var(--chat-muted);
-  border: 0;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-}
-[data-theme="juniper"] .rooms a {
-  padding: 0 clamp(9px, 1.15vw, 22px);
-  max-width: 15em;
-}
-[data-theme="juniper"] .rooms a[aria-hidden] {
-  position: absolute;
-  width: max-content;
-  visibility: hidden;
-  pointer-events: none;
-}
-[data-theme="juniper"] .rooms:has(a:not([aria-hidden])) {
-  border-right: 1px solid var(--chat-line);
-}
-[data-theme="juniper"] .strip a span {
-  display: block;
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-[data-theme="juniper"] .strip a:is([aria-current], :hover) {
-  color: var(--chat-text);
-  box-shadow: inset 0 -2px var(--chat-text);
-}
-[data-theme="juniper"] .strip [data-unread]::after,
-[data-theme="juniper"] .strip button b {
-  content: "";
-  position: absolute;
-  top: 12%;
-  left: calc(50% + 8px);
-  width: 10px;
-  height: 10px;
-  background: var(--chat-palm-fill);
-  color: var(--chat-on-fill);
-  border-radius: 999px;
-}
-[data-theme="juniper"] .strip button b {
-  width: auto;
-  height: auto;
-  padding: 2px 6px;
-}
-[data-theme="juniper"] .strip .live {
-  margin-left: auto;
-  border-radius: 999px;
-  border: 1px solid var(--chat-line);
-  padding: 0 14px;
-  height: 44px;
-  max-width: 22%;
-  color: var(--chat-text);
-  flex-direction: row;
-}
-[data-theme="juniper"] :is(.live, .phone b, .screen b)::before {
+[data-theme="juniper"] :is(.phone b, .screen b)::before {
   content: "";
   display: inline-block;
   flex: none;
@@ -271,16 +181,9 @@
   background: var(--chat-palm-fill);
   border-radius: 50%;
 }
-[data-theme="juniper"] .shade {
-  position: absolute;
-  inset: 0;
-  z-index: 21;
-  border: none;
-  background: var(--chat-scrim);
-}
 [data-theme="juniper"] .rail {
   position: absolute;
-  inset: calc(var(--top) + var(--strip)) var(--gutter) 0 auto;
+  inset: var(--top) var(--gutter) 0 auto;
   width: 420px;
   min-height: 0;
   overflow: auto;
@@ -472,9 +375,6 @@
 [data-theme="juniper"] .bar nav a:not([aria-current]):focus-visible,
 [data-theme="juniper"] .bar form button:focus-visible {
   outline-color: var(--chat-text);
-}
-[data-theme="juniper"] .strip [data-unread] {
-  font-weight: 600;
 }
 [data-theme="juniper"] .bar nav {
   flex-shrink: 0;
