@@ -12,6 +12,7 @@
 //  * question: the newest unanswered member question in the ShortScout room since the previous
 //    trading day's 4:00pm New York close. First name only.
 import { easternWallToUtc, fmpItem, headlineKey, newsItem, type FmpArticle, type NewsItem, type PolygonArticle } from "@/lib/chatNews";
+import { isLawFirmNotice } from "@/lib/lawFirmNotice";
 import { isUsMarketHoliday } from "@/lib/marketCalendar";
 
 export const PRODUCER_FEED_TOKEN_ENV = "PRODUCER_FEED_TOKEN";
@@ -203,7 +204,7 @@ export function gainerHeadlines(rows: readonly GainerNewsRow[], until: number): 
     if (!row || typeof row.ticker !== "string" || typeof row.title !== "string") continue;
     const title = row.title.replace(/\s+/g, " ").trim();
     const t = typeof row.published_at === "string" ? Date.parse(row.published_at) : NaN;
-    if (!title || !Number.isFinite(t) || t >= until) continue;
+    if (!title || !Number.isFinite(t) || t >= until || isLawFirmNotice(title)) continue;
     const list = out.get(row.ticker) ?? [];
     if (list.some((h) => headlineKey(h.title) === headlineKey(title))) continue;
     list.push({

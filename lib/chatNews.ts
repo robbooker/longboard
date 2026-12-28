@@ -5,7 +5,9 @@
 //
 // #387: three sources now. DilutionTracker's press releases for today's gainers (read once a day by
 // the lookup program; every release with its wire's name), Polygon (the gainers' and the market's)
-// and FMP (market headlines only). The same story from two sources shows once.
+// and FMP (market headlines only). The same story from two sources shows once. Law firms' ads to
+// investors are left out, whichever source they come from (lib/lawFirmNotice.ts).
+import { isLawFirmNotice } from "@/lib/lawFirmNotice";
 
 export type NewsOrigin = "dt" | "polygon" | "fmp";
 
@@ -200,7 +202,7 @@ export function newsItem(article: PolygonArticle, gainers: ReadonlySet<string> =
   const title = clean(article.title, MAX_TITLE);
   const url = safeUrl(article.article_url);
   const time = typeof article.published_utc === "string" ? Date.parse(article.published_utc) : NaN;
-  if (!id || !title || !url || Number.isNaN(time)) return null;
+  if (!id || !title || !url || Number.isNaN(time) || isLawFirmNotice(title)) return null;
   const tickers = Array.isArray(article.tickers) ? tickerList(article.tickers) : [];
   const description = clean(article.description, MAX_DESCRIPTION) || null;
   return {
@@ -225,7 +227,7 @@ export function fmpItem(article: FmpArticle): NewsItem | null {
   const title = clean(article.title, MAX_TITLE);
   const url = safeUrl(article.url);
   const time = fmpTime(article.publishedDate);
-  if (!title || !url || Number.isNaN(time) || LOW_VALUE_TITLE.test(title)) return null;
+  if (!title || !url || Number.isNaN(time) || LOW_VALUE_TITLE.test(title) || isLawFirmNotice(title)) return null;
   const symbols = typeof article.symbol === "string" ? article.symbol.split(/[,\s]+/).filter((s) => s && s !== "None") : [];
   return {
     id: `fmp-${shortHash(url)}`,
@@ -248,7 +250,7 @@ export function dtItem(row: DtNewsRow, now = Date.now()): NewsItem | null {
   const title = clean(row.title, MAX_TITLE);
   const url = row.url === "" || row.url === null || row.url === undefined ? "" : safeUrl(row.url);
   const time = typeof row.published_at === "string" ? Date.parse(row.published_at) : NaN;
-  if (!ticker || !key || !title || url === null || Number.isNaN(time) || time < now - DT_KEEP_DAYS * DAY_MS) return null;
+  if (!ticker || !key || !title || url === null || Number.isNaN(time) || time < now - DT_KEEP_DAYS * DAY_MS || isLawFirmNotice(title)) return null;
   return {
     id: `dt-${ticker}-${shortHash(key)}`,
     publishedAt: new Date(time).toISOString(),

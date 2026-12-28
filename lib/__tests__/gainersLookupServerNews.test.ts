@@ -81,43 +81,10 @@ describe("one article as the row the table saves", () => {
     expect(fmpNewsItem({ ...ok, title: "Freight Co (NASDAQ:FRGT) Shares Break Above 200 Day Moving Average" }, "FRGT", OPEN)).toBeNull();
     expect(fmpNewsItem(null as never, "FRGT", OPEN)).toBeNull();
   });
-  it("leaves out law firms' notices to investors, and keeps a company's own news about lawyers and lawsuits", () => {
+  it("leaves out a law firm's ad to investors", () => {
     const titled = (title: string) => fmpNewsItem({ ...article("FRGT", "2026-11-06 09:00:00", "A release"), title }, "FRGT", OPEN);
-    for (const title of [
-      "Freight Investor News: If You Have Suffered Losses in Freight Holdings (NASDAQ: FRGT), You Are Encouraged to Contact The Rosen Law Firm About Your Rights",
-      "BRODSKY & SMITH SHAREHOLDER UPDATE: Notifying Investors of the Following Investigations",
-      "FRGT Stock Alert: Halper Sadeh LLC is Investigating Whether Freight Inc. is Obtaining a Fair Price for its Shareholders",
-      "Bronstein, Gewirtz & Grossman, LLC Encourages Freight Inc. (FRGT) Stockholders to Inquire about Securities Investigation",
-      "Freight Inc. Sued for Securities Law Violations - Contact the DJS Law Group to Discuss Your Rights - FRGT",
-      "FRGT Investors Have Opportunity to Lead Freight Inc. Securities Lawsuit",
-      "Lost Money on Freight Inc. Stock? Contact Us",
-      "Scott+Scott Attorneys at Law LLP Opens Investigation Into Freight Inc. (FRGT)",
-      "Levi &amp; Korsinsky Reminds Freight Inc. Holders of the Deadline",
-      "ROSEN, A LEADING LAW FIRM, Encourages Freight Inc. Holders to Secure Counsel Before Important Deadline",
-      "The Law Offices of Howard G. Smith Announces Investigation of Freight Inc. on Behalf of Investors",
-      "Freight Holders: You’ve Suffered Losses and May Have Rights",
-      "The Law Offices of Frank R. Cruz Continues Its Investigation of Freight Inc. (FRGT)",
-      "Freight Inc. Appoints New CFO Amid Accounting Probe: Pomerantz Law Firm Investigates Claims",
-      "Freight Retains Auditor: Pomerantz LLP Investigates Claims",
-    ]) expect(titled(title), title).toBeNull();
-    for (const title of [
-      "Freight Files Lawsuit Against Competitor Seeking Recovery of 837 Bitcoin",
-      "Freight Engages Law Firm to Investigate Possible Market Manipulation",
-      "Freight Announces Dismissal of Securities Fraud Lawsuit",
-      "SEC investigation of Freight discontinued without enforcement action",
-      "Freight to Present at the Rosenblatt Technology Conference",
-      "Freight Appoints Jane Rosen as Chief Financial Officer",
-      "Freight Names Dr. Michael Rosen, MD, PhD, as Chief Medical Officer",
-      "Freight Engages The Law Offices of John Smith to Investigate Illegal Naked Short Selling",
-      "Freight Retains Kaplan Fox to Investigate Potential Market Manipulation",
-      "Freight Has Retained Kaplan Fox to Investigate Potential Market Manipulation",
-      "Freight Announces Engagement of Kaplan Fox to Review Trading Activity",
-      "Freight Names David Rosen, General Counsel",
-      "Freight Reports Third Quarter Results With Narrower Losses",
-      "Freight Provides Shareholder Update Regarding Broker-Assisted Trading",
-      "Freight Receives FDA Clearance of Investigational New Drug Application",
-      "Freight Investors Have Opportunity to Join Results Webcast",
-    ]) expect(titled(title), title).not.toBeNull();
+    expect(titled("BRODSKY & SMITH SHAREHOLDER UPDATE: Notifying Investors of the Following Investigations")).toBeNull();
+    expect(titled("Freight Files Lawsuit Against Competitor Seeking Recovery of 837 Bitcoin")).not.toBeNull();
   });
 });
 
