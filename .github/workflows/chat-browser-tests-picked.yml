@@ -1,0 +1,118 @@
+name: Chat browser tests (picked)
+# A few named browser tests on one of GitHub's machines, started by hand, on any branch:
+#
+#   gh workflow run "Chat browser tests (picked)" --ref my-branch -f tests="chat-sidebar-fold chat-find-box"
+#
+# For the try, fix, try again loop while a change is being built, so that loop need not run on a
+# developer's desktop. It is not a required check and changes nothing about "Chat browser tests",
+# which still runs every test on each pull request. Names are the ones in
+# scripts/tests/browser-manifest.mjs (name or name:variant); a name that is not there fails the run.
+# pictures=true also keeps the screenshots the tests can save (in the run's "picked-browser-tests"
+# download, folder shots/, one folder per test's own setting).
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "Test names, with spaces between (as in scripts/tests/browser-manifest.mjs)"
+        type: string
+        required: true
+      pictures:
+        description: "Keep the screenshots the tests can save"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  # A second start with the same list on the same branch replaces the first.
+  group: chat-browser-tests-picked-${{ github.ref }}-${{ inputs.tests }}
+  cancel-in-progress: true
+jobs:
+  picked:
+    name: Picked browser tests
+    runs-on: ubuntu-latest
+    # One runner, one test after another: long enough for the longest single test with all its parts.
+    timeout-minutes: 90
+    env:
+      # The same settings as the shards of "Chat browser tests".
+      PUPPETEER_SKIP_DOWNLOAD: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      CHAT_TIMING_SCALE: '3'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Restore node_modules
+        id: deps
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json') }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: ${{ steps.deps.outputs.cache-hit != 'true' && 'npm' || '' }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci
+      - name: Use the preinstalled Chrome as /usr/bin/chromium
+        run: |
+          sudo ln -sf "$(command -v google-chrome || command -v google-chrome-stable)" /usr/bin/chromium
+          /usr/bin/chromium --version
+      - name: Keep the fixture ports out of the ephemeral port range
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54300-54999
+      - name: Restore the Next dev compile cache
+        # Read only: the shards of "Chat browser tests" keep it up to date.
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .next/cache
+          key: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - name: Browser tests
+        # bash by name: with it GitHub adds pipefail, so a failure in the middle of a pipe stops the step.
+        shell: bash
+        env:
+          # Through the environment, never pasted into the script: the list is typed by a person.
+          TESTS: ${{ inputs.tests }}
+          PICTURES: ${{ inputs.pictures }}
+        run: |
+          set -f
+          # Names and spaces only, on one line (a pattern checked line by line would let a second line through).
+          case "$TESTS" in
+            *[!A-Za-z0-9:_\ -]*)
+              echo "::error::tests may hold only test names (letters, digits, - _ :) with spaces between"
+              exit 1 ;;
+          esac
+          # Unquoted on purpose, here and below: one word per name. set -f keeps the shell from expanding anything in it.
+          set -- $TESTS
+          if [ "$#" -eq 0 ]; then
+            # With no names the runner would run every test, one after another, on this one machine.
+            echo "::error::name at least one test"
+            exit 1
+          fi
+          # The runner takes a name it does not know for "nothing to run" and passes. Here that is a failure.
+          listing="$(node scripts/tests/run-browser-tests.mjs "$@" --list)"
+          planned="$(printf '%s\n' "$listing" | { grep '^shard ' || true; } | tr ' ' '\n')"
+          for name in "$@"; do
+            case "$name" in chat-*) ;; *) name="chat-$name" ;; esac
+            if ! printf '%s\n' "$planned" | grep -Eq "^${name}(:[A-Za-z0-9_-]+)?$"; then
+              echo "::error::no browser test that runs is named $name (see scripts/tests/browser-manifest.mjs)"
+              exit 1
+            fi
+          done
+          out="$RUNNER_TEMP/browser-tests"
+          if [ "$PICTURES" = "true" ]; then
+            # Each test names its own folder for pictures (CHAT_SHOT_DIR, FOLD_SHOTS, SCREENS, ...): every
+            # such name the tests read gets a folder of its own under shots/.
+            for var in $(grep -rhoE 'process\.env\.[A-Z][A-Z_]*' --include='*-browser.mjs' scripts/tests | sed 's/^process\.env\.//' | { grep -E '^(SHOTS|SCREENS|[A-Z_]+_(SHOTS|SCREENS|SHOT_DIR|SHOTS_DIR))$' || true; } | sort -u); do
+              mkdir -p "$out/shots/$var"
+              export "$var=$out/shots/$var"
+            done
+          fi
+          # One retry, as in the full job: a test that passes only on its second try is reported as flaky.
+          node scripts/tests/run-browser-tests.mjs "$@" --retries 1 --out "$out"
+      - name: Keep logs, results and pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: picked-browser-tests
+          path: ${{ runner.temp }}/browser-tests
+          retention-days: 7
