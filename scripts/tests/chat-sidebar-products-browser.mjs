@@ -14,7 +14,7 @@
 //     Gainers, Community, Free Area open; no Admin.
 //  3. Club-only buyer (desktop 1440x1200): LB Boardroom, SS Mastermind, IC Short Sellers, Rockwell
 //     Team, and The Options Guy each show as locked products (1 locked main row each -> /chat/access)
-//     in product order; Booker Stock Club (Alerts + Webinars, Recordings), Gainers, Free Area open;
+//     in product order; Booker Stock Club (Alerts + Webinars, Recordings, Research), Gainers, Free Area open;
 //     folding a locked product works; clicking a locked row opens /chat/access?product=ss with
 //     "Get access to SS Mastermind" and support@robbooker.com; Back to chat returns to /chat;
 //     /chat/access?product=club (owned) redirects to /chat?room=club; /chat/access?product=unknown
@@ -299,6 +299,7 @@ const EXPECTED_ADMIN_GROUPS = [
     rows: [
       ['club', 'Alerts + Webinars', false],
       ['club-recordings', 'Recordings', false],
+      ['page:research', 'Research', false],
     ],
   },
   {
@@ -529,6 +530,7 @@ try {
           rows: [
             ['club', 'Alerts + Webinars', false],
             ['club-recordings', 'Recordings', false],
+            ['page:research', 'Research', false],
           ],
         },
         lockedProductGroup('rockwell', 'Rockwell Team', 'Chat + Webinars'),
