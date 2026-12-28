@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { pinSiteHref, samePin, type ChatPin as Pin, type PinTarget } from "@/lib/chatFavorite";
+import { pinSiteHref, samePin, type ChatPin as Pin, type PinTarget, type SidebarPins } from "@/lib/chatFavorite";
 import { useSharedChatActivity } from "./ChatActivityContext";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import styles from "./ChatPins.module.css";
@@ -12,15 +12,20 @@ const changed = "chat-pins-changed";
 // RoomNav/ChatPins) does not flash the Pinned section out and drop an immediate click while the
 // background re-read is in flight. Every mount and click still revalidates against /api/chat/pins.
 const cachedPins = new Map<string, Pin[]>();
+// Members whose pins the browser has asked for itself: from then on the page's own copy is old.
+const asked = new Set<string>();
 const keyFor = (pin: PinTarget) =>
   pin.kind === "room" ? `room:${pin.room}` : pin.kind === "page" ? `page:${pin.page}` : `dm:${pin.conversationId}`;
 
-type Props = { memberId: string; target?: PinTarget; label?: string; onNavigate?: (pin: Pin) => void; onShown?: (shown: boolean) => void };
-export default function ChatPins({ memberId, target, label, onNavigate, onShown }: Props) {
+type Props = { memberId: string; initial?: SidebarPins; target?: PinTarget; label?: string; onNavigate?: (pin: Pin) => void; onShown?: (shown: boolean) => void };
+export default function ChatPins({ memberId, initial, target, label, onNavigate, onShown }: Props) {
   const activity = useSharedChatActivity(),
     badgeId = useId();
-  const [pins, setPins] = useState<Pin[]>(() => cachedPins.get(memberId) ?? []),
-    [ready, setReady] = useState(() => cachedPins.has(memberId));
+  // The page brings the pins it was drawn with, so the section is there from the first drawing and
+  // nothing below it moves when the browser's own read answers.
+  const given = initial?.memberId === memberId && !asked.has(memberId) ? initial.pins : undefined;
+  const [pins, setPins] = useState<Pin[]>(() => cachedPins.get(memberId) ?? given ?? []),
+    [ready, setReady] = useState(() => cachedPins.has(memberId) || !!given);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const generation = useRef(0),
@@ -42,7 +47,7 @@ export default function ChatPins({ memberId, target, label, onNavigate, onShown 
       if (operation.current) return;
       const version = ++generation.current;
       try {
-        const next = await read();
+        const next = await read().finally(() => asked.add(memberId));
         if (alive && version === generation.current) {
           cachedPins.set(memberId, next);
           setPins(next);
@@ -79,6 +84,7 @@ export default function ChatPins({ memberId, target, label, onNavigate, onShown 
     operation.current = true;
     setBusy(true);
     setError("");
+    asked.add(memberId);
     const version = ++generation.current;
     try {
       const response = await fetch("/api/chat/pins", {

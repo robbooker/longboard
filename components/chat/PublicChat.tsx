@@ -77,6 +77,7 @@ import AttachmentMetadataProvider from "./AttachmentMetadata";
 
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
 import type { ChatSidebarPages } from "@/lib/chatPages";
+import type { SidebarPins } from "@/lib/chatFavorite";
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { parseSummaryCommand } from "@/lib/chatSummaryCommand";
 import {
@@ -360,6 +361,8 @@ export type PublicChatProps = {
   bootstrap?: ChatBootstrap;
   /** The sidebar's page list as the server read it for the first paint (the first chat page only). */
   initialPages?: ChatSidebarPages;
+  /** The member's pins, read the same way for the same reason. */
+  initialPins?: SidebarPins;
   accountId?: string;
   roomRealtime?: boolean;
   realtimeRooms?: ChatRoom[];
@@ -428,6 +431,7 @@ function PublicChatContent({
   studioHost = false,
   studioMemberRooms,
   goLiveSchedule,
+  initialPins,
   apps,
   innerCircleUpgrade = false,
   goalGrid = false,
@@ -3298,6 +3302,7 @@ function PublicChatContent({
             studioHost={studioHost}
             studioMemberRooms={studioMemberRooms}
             goLiveSchedule={goLiveSchedule}
+            initialPins={initialPins}
             canLinkShortScout={canLinkShortScout}
             hasShortScoutSignIn={hasShortScoutSignIn}
             roomCounts={roomBadges}

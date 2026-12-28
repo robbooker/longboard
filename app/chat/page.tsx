@@ -10,6 +10,7 @@ import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { loadSidebarPagesWithin } from "@/lib/chatPagesServer";
+import { loadSidebarPinsWithin } from "@/lib/chatPinsServer";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { canSeeUpgradeRow } from "@/lib/members/upgradeOffer";
 import { canUseGoalGrid } from "@/lib/goalGrid/access";
@@ -108,6 +109,8 @@ export default async function ChatPage({
   // A pop-out (?popout=1) still draws the room list, so it reads too; the pane views (Dual, Quad,
   // Six, the Studio, the pop-out windows on their own routes) never draw these rows and never read.
   const sidebarPages = rooms.includes("social") ? loadSidebarPagesWithin(auth) : Promise.resolve(null);
+  // The Pinned section, for the same reason and with the same limit.
+  const sidebarPins = loadSidebarPinsWithin(auth);
   let bootstrap;
   try {
     bootstrap = await loadChatBootstrap(auth, room);
@@ -143,6 +146,7 @@ export default async function ChatPage({
         appVersion={process.env.VERCEL_GIT_COMMIT_SHA || process.env.CHAT_APP_VERSION || "development"}
         bootstrap={bootstrap}
         initialPages={(await sidebarPages) ?? undefined}
+        initialPins={(await sidebarPins) ?? undefined}
         accountId={auth.user.id}
         roomRealtime={
           !auth.serverSession &&

@@ -16,6 +16,8 @@ export const PINNABLE_CHAT_PAGES: readonly { slug: PinnableChatPage; label: stri
 export type PinnableChatPage = typeof GAINERS_TABLE_PIN.slug | ChatAppId;
 export type PinTarget = FavoriteTarget | { kind: "page"; page: PinnableChatPage };
 export type ChatPin = PinTarget & { label: string };
+/** The first chat page's own copy of the member's pins (lib/chatPinsServer.ts); used only for that member. */
+export type SidebarPins = { memberId: string; pins: ChatPin[] };
 export function parsePinnableChatPage(value: unknown): PinnableChatPage | null {
   return PINNABLE_CHAT_PAGES.find((page) => page.slug === value)?.slug ?? null;
 }

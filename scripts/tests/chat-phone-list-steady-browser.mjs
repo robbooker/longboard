@@ -41,15 +41,21 @@ function record(navSelector) {
     const style = here && getComputedStyle(here), mark = here?.querySelector('[class*="roomMark"]');
     return { here: here?.getAttribute('href') ?? null, background: style?.backgroundColor, color: style?.color, weight: style?.fontWeight, shadow: style?.boxShadow, mark: mark && getComputedStyle(mark).backgroundColor, heading: heading && getComputedStyle(heading).fontSize };
   };
+  // The page arrives in pieces, so on a slow machine the list can be on screen with only its first rows
+  // in it. It is all there once something in the page follows it, or the page has finished arriving.
+  const arrived = (nav) => {
+    for (let el = nav; el; el = el.parentElement) if (el.nextSibling) return true;
+    return document.readyState !== 'loading';
+  };
   const shown = (el) => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
   const frame = () => {
     if (seen.stop) return;
     const nav = document.querySelector(navSelector);
     if (nav && shown(nav)) {
       const box = nav.getBoundingClientRect();
-      if (seen.firstAt === null) {
-        // What the very first drawing holds: the page's script has not run yet.
-        seen.firstAt = performance.now();
+      seen.firstAt ??= performance.now();
+      if (!seen.first && arrived(nav)) {
+        // What the first drawing of the whole list holds: the page's script has not run yet.
         const buttons = [...nav.querySelectorAll('button')].filter(shown).map((b) => b.textContent.trim());
         seen.first = { scripted: Object.keys(nav).some((k) => k.startsWith('__react')), title: [...nav.querySelectorAll('h1')].filter(shown).map((h) => h.textContent).join() || null, search: buttons.filter((t) => /^Search/.test(t)), back: buttons.some((t) => /Back to chat/.test(t)), left: box.left, width: box.width, look: window.__steadyLook() };
       }
