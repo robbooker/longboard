@@ -13,11 +13,29 @@ export type ChartData = {
   format: string;
   rows: [string, number, string?][];
 };
+/** src is our own Cloudflare Stream address; captions is the WebVTT text, sent with the report. */
+export type ReportVideo = { src: string; poster: string; captions?: string };
 export type ReportData = {
   tiles: [string, string][];
   calculator?: Inputs;
-  [key: string]: ChartData | Inputs | [string, string][] | undefined;
+  video?: ReportVideo;
+  [key: string]: ChartData | Inputs | ReportVideo | [string, string][] | undefined;
 };
+
+export function Video({ video, title }: { video: ReportVideo; title: string }) {
+  const [track, setTrack] = useState("");
+  useEffect(() => {
+    if (!video.captions) return;
+    const url = URL.createObjectURL(new Blob([video.captions], { type: "text/vtt" }));
+    setTrack(url);
+    return () => URL.revokeObjectURL(url);
+  }, [video.captions]);
+  return (
+    <video className={s.video} controls playsInline preload="none" poster={video.poster} src={video.src} aria-label={"Video: " + title}>
+      {track && <track kind="captions" src={track} srcLang="en" label="English" />}
+    </video>
+  );
+}
 
 export function Contents({ sections }: { sections: { id: string; label: string }[] }) {
   const [active, setActive] = useState(sections[0].id);

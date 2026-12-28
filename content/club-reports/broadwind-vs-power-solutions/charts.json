@@ -1,4 +1,8 @@
 {
+  "video": {
+    "src": "https://customer-sviw2kuatq9gzfo3.cloudflarestream.com/28c3b15ecf54a8a419f8f6c3792f5fd0/downloads/default.mp4",
+    "poster": "/chat/research/broadwind-vs-power-solutions.webp"
+  },
   "bwReturns": { "kind": "bars", "title": "Both could disappoint. Only one has the earnings today", "sub": "Change from the December 24 price to each what-if value at the end of 2028", "note": "What-ifs, not forecasts. Sections 8 and 13 show the assumptions behind each one.", "sources": [1, 12], "format": "0%", "rows": [["BWEN, bear case", -90], ["BWEN, base case", 10], ["BWEN, bull case", 174], ["PSIX, bear case", -61, "other"], ["PSIX, base case", 30, "other"], ["PSIX, bull case", 154, "other"]] },
   "bwMarkets": { "kind": "bars", "title": "More than half of sales go to power generation", "sub": "Broadwind with MCM included, share of sales by market, first half of 2026", "sources": [5], "format": "0%", "rows": [["Power generation", 56], ["Transmission and distribution", 14], ["Oil and gas", 11], ["Industrial", 8], ["Mining", 4], ["Other", 7]] },
   "bwBacklog": { "kind": "bars", "title": "The order book grew 64%, not 2%", "sub": "Broadwind's September backlog, $ million", "note": "The 2025 total included $35.6 million from businesses Broadwind has since sold.", "sources": [3], "format": "$0.0M", "rows": [["2025, as published", 94.7, "context"], ["2025, businesses it kept", 59.1], ["2026", 96.7]] },

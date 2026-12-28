@@ -18,5 +18,7 @@ export async function loadReport(slug: string, request?: NextRequest) {
   const [markdown, charts] = await Promise.all(
     ["report.md", "charts.json"].map((file) => readFile(join(directory, file), "utf8")),
   );
-  return { status, markdown, charts: JSON.parse(charts) } as const;
+  const data = JSON.parse(charts);
+  if (data.video) data.video.captions = await readFile(join(directory, "captions.vtt"), "utf8");
+  return { status, markdown, charts: data } as const;
 }

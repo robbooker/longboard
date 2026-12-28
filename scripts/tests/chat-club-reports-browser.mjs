@@ -243,6 +243,12 @@ try {
       await page.waitForSelector(box + " [data-chart]");
       assert.equal(await page.$eval(box + " h1", (el) => el.textContent), other.title);
       await fit(page, box);
+      // A report with a video plays it from our own address, with its captions.
+      if (await page.$(box + " video")) {
+        assert.match(await page.$eval(box + " video", (el) => el.src), /^https:\/\/customer-\w+\.cloudflarestream\.com\//);
+        await page.$eval(box + " video", (el) => { el.textTracks[0].mode = "hidden"; });
+        await page.waitForFunction((q) => document.querySelector(q).textTracks[0].cues?.length > 20, {}, box + " video");
+      }
       if (shots) {
         await picture(page, width + "-" + other.slug);
         for (const el of await page.$$(box + " [data-chart]"))

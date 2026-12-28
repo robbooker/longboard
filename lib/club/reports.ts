@@ -12,7 +12,7 @@ export const CLUB_REPORTS: ClubReport[] = [
     title: "Broadwind vs. Power Solutions",
     line: "Who gets paid when a data center needs electricity?",
     date: "December 28, 2026",
-    released: false,
+    released: true,
   },
   {
     slug: "tiny-vs-bending-spoons",

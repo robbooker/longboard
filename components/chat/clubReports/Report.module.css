@@ -135,6 +135,16 @@
 .tiles {
   margin-bottom: 44px;
 }
+.video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 28px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--chat-panel);
+  object-fit: contain;
+}
 .tiles > div,
 .card,
 .page details {

@@ -1,5 +1,5 @@
 import ReportPage from "@/app/chat/club-reports/[slug]/page";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi, afterEach } from "vitest";
 import { GET } from "@/app/api/chat/club/reports/[slug]/route";
@@ -69,12 +69,26 @@ it.each(CLUB_REPORTS.map(({ slug }) => slug))("%s: every chart, table and source
   const page = renderToStaticMarkup(parseReport(text, charts));
   const names = [...text.matchAll(/\[\[chart:(\w+)\]\]/g)].map(([, name]) => name);
   expect(names.length).toBeGreaterThan(0);
-  expect(Object.keys(charts).filter((key) => !["tiles", "calculator"].includes(key)).sort()).toEqual([...names].sort());
+  expect(Object.keys(charts).filter((key) => !["tiles", "calculator", "video"].includes(key)).sort()).toEqual([...names].sort());
   expect(page).not.toMatch(/\[\[|\*\*|\||\]\(|undefined|NaN/);
   expect(page).toContain("Words worth knowing");
   const cited = new Set([...page.matchAll(/href="#source-(\d+)"/g)].map(([, n]) => n));
   for (const n of cited) expect(page.split('id="source-' + n + '"')).toHaveLength(2);
   expect([...page.matchAll(/id="source-/g)]).toHaveLength(cited.size);
+  if (!charts.video) return;
+  expect(page).toContain('src="' + charts.video.src + '"');
+  expect(charts.video.src).toMatch(/^https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/[0-9a-f]{32}\/downloads\/default\.mp4$/);
+  expect(existsSync("public" + charts.video.poster)).toBe(true);
+  // Captions run in order, never over each other.
+  const times = [...file("captions.vtt").matchAll(/^00:(\d\d):([\d.]+) --> 00:(\d\d):([\d.]+)$/gm)].flatMap(([, a, b, c, d]) => [+a * 60 + +b, +c * 60 + +d]);
+  expect(file("captions.vtt").startsWith("WEBVTT\n\n")).toBe(true);
+  expect(times.length).toBeGreaterThan(20);
+  expect(times).toEqual([...times].sort((a, b) => a - b));
+});
+it("sends a video's captions with the report", async () => {
+  mocks.auth.mockResolvedValue(admin);
+  mocks.read.mockImplementation(async (path: string) => (path.endsWith(".json") ? '{"video":{"src":"v","poster":"p"}}' : path.endsWith(".vtt") ? "WEBVTT" : "text"));
+  expect(await loadReport(report.slug)).toMatchObject({ status: "ok", charts: { video: { src: "v", captions: "WEBVTT" } } });
 });
 it.each([
   [0, 0, "100.1", "6.4", "0.00"],

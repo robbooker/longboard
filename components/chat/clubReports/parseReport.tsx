@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { Calculator, Chart, Contents, type ChartData, type ReportData } from "./Interactive";
+import { Calculator, Chart, Contents, Video, type ChartData, type ReportData } from "./Interactive";
 import s from "./Report.module.css";
 
 function inline(text: string): ReactNode {
@@ -194,6 +194,7 @@ export function parseReport(markdown: string, data: ReportData) {
         <div className={s.byline}>
           {inline(byline)} · {Math.ceil(words / 220)} min read
         </div>
+        {data.video && <Video video={data.video} title={title.slice(2).trim()} />}
         <div className={s.tiles}>
           {data.tiles.map(([value, label]) => (
             <div key={label}>
