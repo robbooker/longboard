@@ -182,17 +182,47 @@ try {
   const retained = 'article [data-sol-alert="ABCD"]';
   await feed.waitForSelector(removed, { visible: true, timeout });
   const article = 'article:has([data-sol-alert="EFGH"])';
-  await feed.hover(article);
-  await feed.click(article + ' summary[aria-label^="Actions for message by"]');
-  // The menu fills in after it opens, and the admin's own item only once the room has said who is an admin.
-  await feed.waitForFunction(
-    (selector) =>
-      [...document.querySelectorAll(selector + " details[open] button")].some(
-        (b) => b.checkVisibility() && b.textContent.trim() === "Delete as admin",
-      ),
-    { timeout },
-    article,
-  );
+  // The page draws the admin's item inside the closed menu when it was served to an admin. GitHub's
+  // runners twice never showed it after a pointer click on ••• (it shows on a Mac and on Linux here),
+  // so the menu is opened as the other admin tests open it, and a failure says what the page held.
+  const adminItem = (shown) =>
+    feed.waitForFunction(
+      (selector, shown) =>
+        [...document.querySelectorAll(selector + (shown ? " details[open] button" : " details button"))].some(
+          (b) => b.textContent.trim() === "Delete as admin" && (!shown || b.checkVisibility()),
+        ),
+      { timeout },
+      article,
+      shown,
+    );
+  try {
+    await adminItem(false);
+    await feed.$eval(article + ' summary[aria-label^="Actions for message by"]', (e) => e.click());
+    await adminItem(true);
+  } catch (error) {
+    const held = await feed
+      .evaluate((selector) => {
+        const el = document.querySelector(selector);
+        const shown = (nodes) => [...nodes].filter((n) => n.checkVisibility());
+        return {
+          url: location.pathname + location.search,
+          menuOpen: !!el?.querySelector("details[open]"),
+          menu: [...(el?.querySelectorAll("details button") ?? [])].map((b) => b.textContent.trim()),
+          header: shown(document.querySelectorAll("header button, header a")).map((b) => (b.getAttribute("aria-label") || b.textContent.trim()).slice(0, 30)),
+          dialogs: shown(document.querySelectorAll('dialog[open], [role="dialog"], [aria-label="Big news"]')).map((d) => (d.getAttribute("aria-label") || d.textContent.trim()).slice(0, 40)),
+          inert: !!el?.closest("[inert]"),
+        };
+      }, article)
+      .catch((e) => String(e));
+    const role = await fetch(fixture + "/test/sql", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sql: "select role from profiles where email='alice@example.test'" }),
+    })
+      .then((r) => r.text())
+      .catch((e) => String(e));
+    throw Error("Delete as admin never showed. Page: " + JSON.stringify(held) + " Profile: " + role.slice(0, 80), { cause: error });
+  }
   await feed.$eval(article, (el) => {
     const buttons = [...el.querySelectorAll("details[open] button")];
     if (buttons.some((b) => b.textContent.trim() === "Edit")) throw Error("Unexpected SOL edit");
