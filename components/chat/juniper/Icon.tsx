@@ -20,7 +20,6 @@ const paths: Record<string, string> = {
   mgmt: "M2 7h20v14H2ZM8 7V3h8v4M2 12h20m-10-1v3",
   social: "M2 4h15v11H8l-4 4v-4H2Zm18 4h2v11h-3v3l-4-3h-4",
   menu: "M3 6h18M3 12h18M3 18h18",
-  more: "M4 12h1m6 0h1m6 0h1",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",
   edit: "m4 16 13-13 4 4L8 20l-5 1Z",
 };

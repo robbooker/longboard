@@ -1,12 +1,9 @@
 import type { ChatRoom } from "@/lib/publicChat";
-export function fitRooms(widths: number[], available: number) {
-  let used = 0;
-  const firstHidden = widths.findIndex((width) => (used += width) > available);
-  return firstHidden < 0 ? widths.length : firstHidden;
-}
-export function pieces(width: number, phone: boolean, conversation: boolean, gainers: boolean, live?: ChatRoom) {
+export function pieces(width: number, phone: boolean, conversation: boolean, gainers: boolean, live?: ChatRoom, navWidth = 240) {
   const desktop = !phone && width >= 1100;
-  const rail = desktop && width >= 1360 && conversation;
+  // Two chat gutters and the outer rail gutter match PublicChat.module.css.
+  const gutter = Math.min(46, width * 0.028);
+  const rail = desktop && conversation && width - navWidth - 3 * gutter - 420 >= 640;
   return { desktop, table: rail && gainers, studio: rail && !!live, phoneWatch: phone && conversation && !!live };
 }
 export function liveRoom(

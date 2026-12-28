@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { fitRooms, liveRoom, pieces, showJuniper, studioLink } from "@/components/chat/juniper/layout";
+import { liveRoom, pieces, showJuniper, studioLink } from "@/components/chat/juniper/layout";
 import { CHAT_THEME_VALUES } from "@/lib/chatTheme";
 
 describe("Juniper navigation", () => {
-  it("fits a prefix in sidebar order without skipping a long room", () => {
-    expect(fitRooms([62, 120, 50], 182)).toBe(2);
-    expect(fitRooms([62, 120, 50], 181)).toBe(1);
-    expect(fitRooms([62, 120, 50], 232)).toBe(3);
-    expect(fitRooms(Array(25).fill(90), 899)).toBe(9);
-    expect(fitRooms([62], 0)).toBe(0);
-    expect(fitRooms([], 450)).toBe(0);
+  it("fits the rail beside the resizable navbar with 640px left for messages", () => {
+    for (const [nav, width] of [[160, 1332], [240, 1420], [420, 1616]]) {
+      expect(pieces(width - 1, false, true, true, "main", nav)).toMatchObject({ table: false, studio: false });
+      expect(pieces(width, false, true, true, "main", nav)).toMatchObject({ table: true, studio: true });
+    }
   });
   it("reserves the studio shortcut for an authorized host", () => {
     expect(studioLink(false, ["main"], ["main"])).toBeUndefined();
@@ -24,8 +22,8 @@ describe("Juniper navigation", () => {
   it("shows the rail only for eligible room content, and Watch only when live", () => {
     expect(pieces(1099, false, true, true).desktop).toBe(false);
     expect(pieces(1100, false, true, true)).toMatchObject({ desktop: true, table: false });
-    expect(pieces(1359, false, true, true, "club").studio).toBe(false);
-    expect(pieces(1360, false, true, true)).toMatchObject({ table: true, studio: false });
+    expect(pieces(1419, false, true, true, "club").studio).toBe(false);
+    expect(pieces(1420, false, true, true)).toMatchObject({ table: true, studio: false });
     expect(pieces(1440, false, true, false, "club")).toMatchObject({ table: false, studio: true });
     expect(pieces(1440, false, false, true, "club")).toMatchObject({ table: false, studio: false });
     expect(pieces(390, true, true, true, "main")).toMatchObject({
