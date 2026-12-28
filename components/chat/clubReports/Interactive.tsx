@@ -15,8 +15,8 @@ export type ChartData = {
 };
 export type ReportData = {
   tiles: [string, string][];
-  calculator: Inputs;
-  [key: string]: ChartData | Inputs | [string, string][];
+  calculator?: Inputs;
+  [key: string]: ChartData | Inputs | [string, string][] | undefined;
 };
 
 export function Contents({ sections }: { sections: { id: string; label: string }[] }) {
@@ -160,7 +160,7 @@ export function Chart({ name, chart }: { name: string; chart: ChartData }) {
           {rows.map(([label, n, series], i) => {
             const negative = n < 0;
             const color =
-              series === "bsp"
+              series === "other"
                 ? "var(--other)"
                 : series === "context" || (segmented && i === 1)
                   ? "var(--context)"

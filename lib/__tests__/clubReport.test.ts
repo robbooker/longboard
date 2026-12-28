@@ -13,7 +13,7 @@ vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mocks.auth }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: vi.fn() }));
 vi.mock("node:fs/promises", () => ({ readFile: mocks.read }));
 
-const report = CLUB_REPORTS[0];
+const report = CLUB_REPORTS.find(({ slug }) => slug === "tiny-vs-bending-spoons")!;
 const read = (file: string) => readFileSync("content/club-reports/" + report.slug + "/" + file, "utf8");
 const markdown = read("report.md");
 const data = JSON.parse(read("charts.json"));
@@ -62,6 +62,19 @@ it("resolves every source in the article, diagram and figures", () => {
   for (const [, n] of html.matchAll(/href="#source-(\d+)"/g))
     expect(html.split('id="source-' + n + '"')).toHaveLength(2);
   expect(html.match(/id="source-/g)).toHaveLength(34);
+});
+it.each(CLUB_REPORTS.map(({ slug }) => slug))("%s: every chart, table and source is in place", (slug) => {
+  const file = (name: string) => readFileSync("content/club-reports/" + slug + "/" + name, "utf8");
+  const text = file("report.md"), charts = JSON.parse(file("charts.json"));
+  const page = renderToStaticMarkup(parseReport(text, charts));
+  const names = [...text.matchAll(/\[\[chart:(\w+)\]\]/g)].map(([, name]) => name);
+  expect(names.length).toBeGreaterThan(0);
+  expect(Object.keys(charts).filter((key) => !["tiles", "calculator"].includes(key)).sort()).toEqual([...names].sort());
+  expect(page).not.toMatch(/\[\[|\*\*|\||\]\(|undefined|NaN/);
+  expect(page).toContain("Words worth knowing");
+  const cited = new Set([...page.matchAll(/href="#source-(\d+)"/g)].map(([, n]) => n));
+  for (const n of cited) expect(page.split('id="source-' + n + '"')).toHaveLength(2);
+  expect([...page.matchAll(/id="source-/g)]).toHaveLength(cited.size);
 });
 it.each([
   [0, 0, "100.1", "6.4", "0.00"],

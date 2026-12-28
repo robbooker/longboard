@@ -8,6 +8,13 @@ export type ClubReport = { slug: string; title: string; line: string; date: stri
  * here are still in the site's scripts for anyone who looks; its text and numbers never are. */
 export const CLUB_REPORTS: ClubReport[] = [
   {
+    slug: "broadwind-vs-power-solutions",
+    title: "Broadwind vs. Power Solutions",
+    line: "Who gets paid when a data center needs electricity?",
+    date: "December 28, 2026",
+    released: false,
+  },
+  {
     slug: "tiny-vs-bending-spoons",
     title: "Tiny vs. Bending Spoons",
     line: "Two companies with the same idea and very different results.",

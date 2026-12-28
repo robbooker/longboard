@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { CLUB_REPORTS } from "../../lib/club/reports.ts";
 import puppeteer from "puppeteer";
 
 const base = process.env.CHAT_TEST_URL || "http://localhost:3789";
@@ -79,11 +80,15 @@ const open = async (viewport, token) => {
   return { context, page };
 };
 const slug = "tiny-vs-bending-spoons";
+const others = CLUB_REPORTS.filter((report) => report.slug !== slug);
 const path = "/chat/club-reports/" + slug;
 const inApp = "/chat?page=research-" + slug;
 const journal = "/chat/club-journal";
 const link = 'a[href="' + inApp + '"]';
 const reportPage = "[data-research=" + slug + "]";
+// The journal links to the newest report: for an admin, one held back too.
+const newest = CLUB_REPORTS[0];
+const newestLink = 'a[href="/chat?page=research-' + newest.slug + '"]';
 // Pictures without the dev badge; the sidebar scrolls itself to the row, never the app around it.
 const picture = async (page, name) => {
   await page.evaluate(() => {
@@ -105,12 +110,12 @@ const near = (page, selector) =>
     reportPage,
     selector,
   );
-const fit = async (page) => {
+const fit = async (page, box = reportPage) => {
   assert(
     await page.evaluate((box) => {
       const el = document.querySelector(box);
       return document.documentElement.scrollWidth <= innerWidth && el.scrollWidth <= el.clientWidth;
-    }, reportPage),
+    }, box),
     "page fits",
   );
   assert.deepEqual(
@@ -142,8 +147,11 @@ try {
   await sql("update profiles set role='admin' where email='alice@example.test'");
   for (const width of [1280, 390]) {
     const { context, page } = await open({ width, height: width === 390 ? 844 : 960 });
-    await signIn(page, base, "alice@example.test", { next: journal, landed: link });
-    assert.equal(await page.$eval(link, (a) => a.textContent), "The Booker Report: Tiny vs. Bending Spoons");
+    await signIn(page, base, "alice@example.test", { next: journal, landed: newestLink });
+    assert.equal(
+      await page.$eval(newestLink, (a) => a.textContent),
+      "The Booker Report: " + newest.title + (newest.released ? "" : " (Not released)"),
+    );
     // Research is a row under Booker Stock Club; the report opens beside the same sidebar.
     await page.goto(base + "/chat?room=club", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => {
@@ -228,6 +236,21 @@ try {
       }
     await click(page, "[data-research-back]");
     await page.waitForSelector("[data-research=list]");
+    // Every other report opens from the list, draws its charts and fits.
+    for (const other of others) {
+      await click(page, "[data-research-report=" + other.slug + "]");
+      const box = "[data-research=" + other.slug + "]";
+      await page.waitForSelector(box + " [data-chart]");
+      assert.equal(await page.$eval(box + " h1", (el) => el.textContent), other.title);
+      await fit(page, box);
+      if (shots) {
+        await picture(page, width + "-" + other.slug);
+        for (const el of await page.$$(box + " [data-chart]"))
+          await el.screenshot({ path: join(shots, width + "-" + other.slug + "-" + (await el.evaluate((e) => e.id)) + ".png") });
+      }
+      await click(page, "[data-research-back]");
+      await page.waitForSelector("[data-research=list]");
+    }
     await context.close();
   }
   // A club member, nothing else: the journal's link and the address first shared both open it in the app.
@@ -241,6 +264,21 @@ try {
     await page.waitForSelector("#calculator");
     assert.equal(new URL(page.url()).searchParams.get("page"), "research-" + slug);
     assert.equal(await page.$eval(reportPage + " h1", (el) => el.textContent), "Tiny vs. Bending Spoons");
+    await context.close();
+  }
+  // A club member sees the released reports only, and cannot read one held back for admins.
+  {
+    const { context, page } = await open({ width: 1280, height: 960 }, clubToken);
+    await page.goto(base + "/chat?page=research", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("[data-research=list]");
+    assert.deepEqual(
+      await page.$$eval("[data-research-report]", (rows) => rows.map((row) => row.dataset.researchReport)),
+      CLUB_REPORTS.filter((report) => report.released).map((report) => report.slug),
+    );
+    for (const { slug: held } of CLUB_REPORTS.filter((report) => !report.released)) {
+      const answer = await fetch(base + "/api/chat/club/reports/" + held, { headers: { cookie: "lb-chat-session=" + clubToken } });
+      assert.equal(answer.status, 404);
+    }
     await context.close();
   }
   // A new club member with no chat name yet: the report they came for opens once they have chosen one.

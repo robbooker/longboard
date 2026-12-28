@@ -121,7 +121,7 @@ function blocks(body: string, data: ReportData, sources: boolean): ReactNode {
             </details>
           );
         if (block === "[[structure]]") return <Structure />;
-        if (block === "[[calculator]]")
+        if (block === "[[calculator]]" && data.calculator)
           return (
             <Calculator
               config={data.calculator}
