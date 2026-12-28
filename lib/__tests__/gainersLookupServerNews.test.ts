@@ -96,6 +96,9 @@ describe("one article as the row the table saves", () => {
       "ROSEN, A LEADING LAW FIRM, Encourages Freight Inc. Holders to Secure Counsel Before Important Deadline",
       "The Law Offices of Howard G. Smith Announces Investigation of Freight Inc. on Behalf of Investors",
       "Freight Holders: You’ve Suffered Losses and May Have Rights",
+      "The Law Offices of Frank R. Cruz Continues Its Investigation of Freight Inc. (FRGT)",
+      "Freight Inc. Appoints New CFO Amid Accounting Probe: Pomerantz Law Firm Investigates Claims",
+      "Freight Retains Auditor: Pomerantz LLP Investigates Claims",
     ]) expect(titled(title), title).toBeNull();
     for (const title of [
       "Freight Files Lawsuit Against Competitor Seeking Recovery of 837 Bitcoin",
@@ -107,6 +110,9 @@ describe("one article as the row the table saves", () => {
       "Freight Names Dr. Michael Rosen, MD, PhD, as Chief Medical Officer",
       "Freight Engages The Law Offices of John Smith to Investigate Illegal Naked Short Selling",
       "Freight Retains Kaplan Fox to Investigate Potential Market Manipulation",
+      "Freight Has Retained Kaplan Fox to Investigate Potential Market Manipulation",
+      "Freight Announces Engagement of Kaplan Fox to Review Trading Activity",
+      "Freight Names David Rosen, General Counsel",
       "Freight Reports Third Quarter Results With Narrower Losses",
       "Freight Provides Shareholder Update Regarding Broker-Assisted Trading",
       "Freight Receives FDA Clearance of Investigational New Drug Application",

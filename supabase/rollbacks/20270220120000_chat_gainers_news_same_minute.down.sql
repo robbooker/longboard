@@ -1,6 +1,6 @@
--- Rollback for 20270220120000_chat_gainers_news_same_minute.sql: the two functions as
--- 20270208120000_chat_gainers_news_server.sql defined them. Server copies already dropped are not
--- restored; the job saves them again when the ticker is next asked.
+-- Rollback for 20270220120000_chat_gainers_news_same_minute.sql: the save as
+-- 20270208120000_chat_gainers_news_server.sql defined it. The first evening's doubles are not restored;
+-- the job saves them again when the ticker is next asked.
 create or replace function public.save_chat_gainers_news_server(p_ticker text,p_items jsonb)
 returns integer language plpgsql security invoker set search_path='' as $$
 declare saved integer;
@@ -45,22 +45,5 @@ begin
 end $$;
 revoke all on function public.save_chat_gainers_news_server(text,jsonb) from public,anon,authenticated;
 grant execute on function public.save_chat_gainers_news_server(text,jsonb) to service_role;
-
-create or replace function public.chat_gainers_news_drop_server_copies(p_ticker text)
-returns integer language plpgsql security invoker set search_path='' as $$
-declare dropped integer;
-begin
- delete from public.chat_gainers_news s
- where s.ticker=p_ticker and (s.item_key like 'srv:%' or s.item_key like 'srvn:%')
-  and exists (
-   select 1 from public.chat_gainers_news d
-   where d.ticker=p_ticker and d.item_key not like 'srv:%' and d.item_key not like 'srvn:%' and d.url<>''
-    and public.chat_gainers_same_news_release(d.title,d.published_at,s.title,s.published_at)
-  );
- get diagnostics dropped=row_count;
- return dropped;
-end $$;
-revoke all on function public.chat_gainers_news_drop_server_copies(text) from public,anon,authenticated;
-grant execute on function public.chat_gainers_news_drop_server_copies(text) to service_role;
 
 drop function if exists public.chat_gainers_news_reworded(text,jsonb);

@@ -7,12 +7,15 @@
 --    that are a desktop release under another headline: published within 60 seconds of it, when neither
 --    has its headline on the other side AND each is the only such release for the other. A company often
 --    puts out two releases in one minute, so anything less clear stays: twice is better than lost.
---  * save_chat_gainers_news_server also leaves those out, and chat_gainers_news_drop_server_copies
---    (after a desktop read) also drops them.
+--  * save_chat_gainers_news_server also leaves those out. Nothing else in it changes.
 --
--- The desktop's rows are never touched, and news stories ('srvn:') are compared by headline as before.
--- Everything else in the two functions is as 20270208120000_chat_gainers_news_server.sql defined it.
--- The last statement applies the new rule once to the server rows already there.
+-- Only the save uses the rule, because only then is everything the server read still at hand. The clean-up
+-- after a desktop read (chat_gainers_news_drop_server_copies) goes by headline alone, as before: by then a
+-- matching copy may already be gone, and a different release of the same minute would look like the pair.
+-- So a reworded release the server found FIRST stays as two rows. The desktop is nearly always first.
+--
+-- The last statement removes the doubles of the first evening (server rows saved before 23:25 UTC on
+-- 28 December 2026, after the desktop had read those tickers; each was checked by eye).
 -- Safe to run twice. Rollback: supabase/rollbacks/20270220120000_chat_gainers_news_same_minute.down.sql
 
 create or replace function public.chat_gainers_news_reworded(p_ticker text,p_items jsonb default '[]'::jsonb)
@@ -85,29 +88,6 @@ end $$;
 revoke all on function public.save_chat_gainers_news_server(text,jsonb) from public,anon,authenticated;
 grant execute on function public.save_chat_gainers_news_server(text,jsonb) to service_role;
 
-create or replace function public.chat_gainers_news_drop_server_copies(p_ticker text)
-returns integer language plpgsql security invoker set search_path='' as $$
-declare dropped integer;
-begin
- delete from public.chat_gainers_news s
- where s.ticker=p_ticker and (s.item_key like 'srv:%' or s.item_key like 'srvn:%')
-  and (
-   exists (
-    select 1 from public.chat_gainers_news d
-    where d.ticker=p_ticker and d.item_key not like 'srv:%' and d.item_key not like 'srvn:%' and d.url<>''
-     and public.chat_gainers_same_news_release(d.title,d.published_at,s.title,s.published_at)
-   )
-   -- The change: or it is the desktop's release under a differently worded headline.
-   or s.item_key in (select r.item_key from public.chat_gainers_news_reworded(p_ticker) r)
-  );
- get diagnostics dropped=row_count;
- return dropped;
-end $$;
-revoke all on function public.chat_gainers_news_drop_server_copies(text) from public,anon,authenticated;
-grant execute on function public.chat_gainers_news_drop_server_copies(text) to service_role;
-
-do $$
-begin
- perform public.chat_gainers_news_drop_server_copies(t.ticker)
- from (select distinct ticker from public.chat_gainers_news where item_key like 'srv:%') t;
-end $$;
+delete from public.chat_gainers_news n
+where n.item_key like 'srv:%' and n.created_at<'2026-12-28 23:25:00+00'
+ and n.item_key in (select r.item_key from public.chat_gainers_news_reworded(n.ticker) r);

@@ -104,11 +104,10 @@ const t6=at(8),near=new Date(Date.parse(t6)+45_000).toISOString(),later=new Date
 const reworded=[{key:'dt:pr_666600006666000066660000',published_at:t6,source:'',title:'Announces Board and Management Changes',url:''}];
 await desktop('SMA',reworded);
 eq((await server('SMA',[srv('61a',near,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')])).rows[0].n,0,'desktop first: the reworded server copy is not added');
+// Server first: both stay. The clean-up goes by headline alone, so it can never take the wrong one.
 await server('SMB',[srv('61b',near,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')]);
 await desktop('SMB',reworded);
-eq((await rows('SMB')).length,2,'server first: two copies until the clean-up');
-eq(await drop('SMB'),1,'and the server copy goes');
-eq((await rows('SMB')).map(r=>r[0]),['dt:pr_666600006666000066660000'],"the desktop's row stays");
+eq(await drop('SMB'),0,'server first: the clean-up does not guess');
 // More than a minute apart and worded differently: two releases. A story is still compared by headline only.
 eq((await server('SMA',[srv('62a',later,'Sigma Holdings Limited Prices Offering')])).rows[0].n,1,'61 seconds apart: another release');
 eq(await drop('SMA'),0,'and it stays');
@@ -123,25 +122,47 @@ await desktop('SME',[deskRow('66a',results)]);
 eq((await server('SME',[srv('66a',t6,results),srv('66b',t6,offering)])).rows[0].n,1,'the release only the server found is added');
 eq((await rows('SME')).map(r=>r[1]).sort(),[offering,results],'both releases, each once');
 eq((await server('SME',[srv('66a',t6,results),srv('66b',t6,offering)])).rows[0].n,0,'and the next read changes nothing');
-await server('SMF',[srv('67a',t6,results),srv('67b',t6,offering)]);
-await desktop('SMF',[deskRow('67c',results,'https://dilution.news/67c')]);
-eq(await drop('SMF'),1,"only the server's copy of that release goes");
-eq((await rows('SMF')).map(r=>r[1]).sort(),[offering,results],'server first: both releases, each once');
-// One shared headline and one reworded: too unclear once the shared one is only the server's, so nothing is lost.
-await server('SMG',[srv('68a',t6,results),srv('68b',t6,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')]);
-await desktop('SMG',[deskRow('68c',results),deskRow('68d','Announces Board and Management Changes')]);
-await drop('SMG');
-eq((await rows('SMG')).some(r=>r[1]===results),true,'the release both had is still there');
+// Whatever order the two sources report in, and however often, every release either of them reported is
+// there afterwards. The desktop's clean-up runs after each of its reads, as the facts route does it.
+{
+ const both=[srv('70a',t6,results),srv('70b',t6,offering)];
+ const steps={
+  s2:t=>server(t,both),
+  s1:t=>server(t,[both[0]]),
+  l1:t=>desktop(t,[deskRow('70c',results)]),
+  l2:t=>desktop(t,[deskRow('70c',results),deskRow('70d',offering)]),
+  d1:t=>desktop(t,[deskRow('70e',results,'https://dilution.news/70e')]),
+ };
+ const reports={s2:[results,offering],s1:[results],l1:[results],l2:[results,offering],d1:[results]};
+ const names=Object.keys(steps),lost=[];
+ let count=0;
+ for(let code=0;code<names.length**4;code++){
+  const order=[0,1,2,3].map(i=>names[Math.floor(code/names.length**i)%names.length]);
+  const ticker=`Q${[2,1,0].map(i=>String.fromCharCode(65+Math.floor(count/26**i)%26)).join('')}`;
+  count++;
+  for(const step of order){await steps[step](ticker);if(!step.startsWith('s')) await drop(ticker);}
+  const have=(await rows(ticker)).map(r=>r[1]);
+  const want=[...new Set(order.flatMap(step=>reports[step]))];
+  if(want.some(title=>!have.includes(title))) lost.push(order.join(' > '));
+ }
+ eq([count,lost],[625,[]],'no order of reads loses a release');
+}
 // The desktop has two, the server one of neither headline: which one it is can't be told, so it stays.
 await desktop('SMH',[deskRow('69a',results),deskRow('69b','Announces Board and Management Changes')]);
 eq((await server('SMH',[srv('69c',t6,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')])).rows[0].n,1,'unclear: kept');
-// Its own rollback brings the headline-only rule back; applying it again cleans up what is there.
+// Its own rollback brings the headline-only save back. Applying it again removes a double of the first
+// evening, and leaves any later one.
 await db.exec(minuteDown);
-await desktop('SMD',reworded);
-eq((await server('SMD',[srv('65a',t6,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')])).rows[0].n,1,'rolled back: added beside it, as before');
+const ceo='Sigma Holdings Limited Announces Appointment of Chief Executive Officer';
+for(const [ticker,saved] of [['SMI','2026-12-28 23:20:00+00'],['SMJ','2026-12-28 23:25:00+00']]){
+ await desktop(ticker,reworded);
+ eq((await server(ticker,[srv('65a',t6,ceo)])).rows[0].n,1,'rolled back: added beside it, as before');
+ await db.query(`update chat_gainers_news set created_at=$2 where ticker=$1 and item_key like 'srv:%'`,[ticker,saved]);
+}
 // (The fixture skips SQL it has already run, so a re-run needs a comment of its own.)
 await db.exec(minuteUp+'\n-- again');
-eq((await rows('SMD')).map(r=>r[0]),['dt:pr_666600006666000066660000'],'applied: the copy already there is dropped');
+eq((await rows('SMI')).map(r=>r[1]),[reworded[0].title],"applied: the first evening's double goes");
+eq((await rows('SMJ')).length,2,'a later one is left alone');
 await db.exec(minuteUp+'\n-- and again');
 
 // A news story ('srvn:'): saved, replaced by the press release with the same headline, dropped when
