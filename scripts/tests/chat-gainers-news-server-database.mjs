@@ -18,6 +18,8 @@ const one=async(sql,args=[])=>(await db.query(sql,args)).rows[0];
 let checks=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);checks++;};
 const up=await readFile(`${root}supabase/migrations/20270208120000_chat_gainers_news_server.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/20270208120000_chat_gainers_news_server.down.sql`,'utf8');
+const minuteUp=await readFile(`${root}supabase/migrations/20270220120000_chat_gainers_news_same_minute.sql`,'utf8');
+const minuteDown=await readFile(`${root}supabase/rollbacks/20270220120000_chat_gainers_news_same_minute.down.sql`,'utf8');
 const DAY='2026-11-09';
 const at=h=>new Date(Date.now()-h*3_600_000).toISOString();
 const srv=(id,h,title,source='GlobeNewswire')=>({key:`srv:${id.padEnd(16,'0')}`,published_at:typeof h==='string'?h:at(h),source,title,url:`https://wire.example.test/${id}`});
@@ -96,6 +98,32 @@ eq((await rows('EEE')).length,3,'two copies until the clean-up');
 eq(await drop('EEE'),1,'the server copy of the release the desktop has is dropped');
 eq((await rows('EEE')).map(r=>r[0]),['dt:eeee1111','srv:e200000000000000'],'the desktop row, and the release only the server found');
 eq(await drop('EEE'),0,'dropping again changes nothing');
+
+// The same release worded differently by the two sources, at the same minute: one row, the desktop's.
+const t6=at(8),near=new Date(Date.parse(t6)+45_000).toISOString(),later=new Date(Date.parse(t6)+61_000).toISOString();
+const reworded=[{key:'dt:pr_666600006666000066660000',published_at:t6,source:'',title:'Announces Board and Management Changes',url:''}];
+await desktop('SMA',reworded);
+eq((await server('SMA',[srv('61a',near,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')])).rows[0].n,0,'desktop first: the reworded server copy is not added');
+await server('SMB',[srv('61b',near,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')]);
+await desktop('SMB',reworded);
+eq((await rows('SMB')).length,2,'server first: two copies until the clean-up');
+eq(await drop('SMB'),1,'and the server copy goes');
+eq((await rows('SMB')).map(r=>r[0]),['dt:pr_666600006666000066660000'],"the desktop's row stays");
+// More than a minute apart and worded differently: two releases. A story is still compared by headline only.
+eq((await server('SMA',[srv('62a',later,'Sigma Holdings Limited Prices Offering')])).rows[0].n,1,'61 seconds apart: another release');
+eq(await drop('SMA'),0,'and it stays');
+eq((await server('SMA',[{key:'srvn:63a0000000000000',published_at:t6,source:'Benzinga',title:'Why Sigma Is Up',url:'https://stories.example.test/63a'}])).rows[0].n,1,'a story at the same minute is not a release');
+eq(await drop('SMA'),0,'and the clean-up leaves it');
+// Two server releases at the same minute are both kept: only the desktop's word replaces one.
+eq((await server('SMC',[srv('64a',t6,'Sigma Reports Results'),srv('64b',t6,'Sigma Declares Dividend')])).rows[0].n,2,'two server releases at one minute stay two');
+// Its own rollback brings the headline-only rule back; applying it again cleans up what is there.
+await db.exec(minuteDown);
+await desktop('SMD',reworded);
+eq((await server('SMD',[srv('65a',t6,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')])).rows[0].n,1,'rolled back: added beside it, as before');
+// (The fixture skips SQL it has already run, so a re-run needs a comment of its own.)
+await db.exec(minuteUp+'\n-- again');
+eq((await rows('SMD')).map(r=>r[0]),['dt:pr_666600006666000066660000'],'applied: the copy already there is dropped');
+await db.exec(minuteUp+'\n-- and again');
 
 // A news story ('srvn:'): saved, replaced by the press release with the same headline, dropped when
 // the desktop brings the release, and never the headline under an alert.

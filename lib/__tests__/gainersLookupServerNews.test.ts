@@ -81,6 +81,31 @@ describe("one article as the row the table saves", () => {
     expect(fmpNewsItem({ ...ok, title: "Freight Co (NASDAQ:FRGT) Shares Break Above 200 Day Moving Average" }, "FRGT", OPEN)).toBeNull();
     expect(fmpNewsItem(null as never, "FRGT", OPEN)).toBeNull();
   });
+  it("leaves out law firms' notices to investors, and keeps a company's own news about lawyers and lawsuits", () => {
+    const titled = (title: string) => fmpNewsItem({ ...article("FRGT", "2026-11-06 09:00:00", "A release"), title }, "FRGT", OPEN);
+    for (const title of [
+      "Freight Investor News: If You Have Suffered Losses in Freight Holdings (NASDAQ: FRGT), You Are Encouraged to Contact The Rosen Law Firm About Your Rights",
+      "BRODSKY & SMITH SHAREHOLDER UPDATE: Notifying Investors of the Following Investigations",
+      "FRGT Stock Alert: Halper Sadeh LLC is Investigating Whether Freight Inc. is Obtaining a Fair Price for its Shareholders",
+      "Bronstein, Gewirtz & Grossman, LLC Encourages Freight Inc. (FRGT) Stockholders to Inquire about Securities Investigation",
+      "Freight Inc. Sued for Securities Law Violations - Contact the DJS Law Group to Discuss Your Rights - FRGT",
+      "FRGT Investors Have Opportunity to Lead Freight Inc. Securities Lawsuit",
+      "Lost Money on Freight Inc. Stock? Contact Us",
+      "Scott+Scott Attorneys at Law LLP Opens Investigation Into Freight Inc. (FRGT)",
+    ]) expect(titled(title), title).toBeNull();
+    for (const title of [
+      "Freight Files Lawsuit Against Competitor Seeking Recovery of 837 Bitcoin",
+      "Freight Engages Law Firm to Investigate Possible Market Manipulation",
+      "Freight Announces Dismissal of Securities Fraud Lawsuit",
+      "SEC investigation of Freight discontinued without enforcement action",
+      "Freight to Present at the Rosenblatt Technology Conference",
+      "Freight Appoints Jane Rosen as Chief Financial Officer",
+      "Freight Reports Third Quarter Results With Narrower Losses",
+      "Freight Provides Shareholder Update Regarding Broker-Assisted Trading",
+      "Freight Receives FDA Clearance of Investigational New Drug Application",
+      "Freight Investors Have Opportunity to Join Results Webcast",
+    ]) expect(titled(title), title).not.toBeNull();
+  });
 });
 
 describe("what one read saves", () => {
