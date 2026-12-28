@@ -223,6 +223,7 @@ try {
  await checkRail(page,rail);
  if(!rail)assert.ok(await noGap(page),'no gap beside the chat with a '+left+'px navbar');
  }
+ await page.evaluate(()=>localStorage.removeItem('chat-column-widths-v1'));
  await page.close();
  }
  const compact=await open(1099);
