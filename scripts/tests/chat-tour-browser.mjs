@@ -70,7 +70,10 @@ async function button(page, text) {
 async function finish(page, action, result, trigger) {
   const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chat/tour' && r.request().method() === 'POST');
   await action();
-  assert.equal((await (await saved).json()).result, result);
+  // The save is sent with keepalive, and the browser never reports that body as loaded: check what was sent and how it was answered.
+  const response = await saved;
+  assert.equal(response.status(), 200);
+  assert.equal(JSON.parse(response.request().postData()).result, result);
   await page.waitForSelector(panel, { hidden: true });
   if (trigger) await page.waitForFunction(sel => document.activeElement === document.querySelector(sel), {}, trigger);
 }
