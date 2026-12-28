@@ -167,9 +167,31 @@ export function isMuseConnectedApp(raw: string | null | undefined): boolean {
   return formatConnectedApp(raw) === "Muse";
 }
 
+/** Longer than one of Muse's 15-minute rounds: a check should have come by then. */
+export const MUSE_LATE_MS = 20 * 60_000;
+
+/** True when the member has waited longer than one of Muse's rounds and Muse has not checked for that long. */
+export function isMuseCheckLate(
+  connectedApp: string | null | undefined,
+  askedAt: string | null | undefined,
+  lastSeen: string | null | undefined,
+  now = Date.now(),
+): boolean {
+  const asked = Date.parse(askedAt ?? "");
+  if (!isMuseConnectedApp(connectedApp) || Number.isNaN(asked) || now - asked < MUSE_LATE_MS) return false;
+  const seen = Date.parse(lastSeen ?? "");
+  return Number.isNaN(seen) || now - seen >= MUSE_LATE_MS;
+}
+
 /** Waiting line shown in private chat when the Booker App has no wake-up address for the bot. */
-export function noWakeWaitingLine(botName: string, connectedApp?: string | null): string {
-  if (isMuseConnectedApp(connectedApp)) return "Muse checks every 15 minutes or so.";
+export function noWakeWaitingLine(botName: string, connectedApp?: string | null, late?: { lastSeen: string | null } | null): string {
+  if (isMuseConnectedApp(connectedApp)) {
+    if (!late) return "Muse checks every 15 minutes or so.";
+    const last = late.lastSeen
+      ? formatLastSeen(late.lastSeen).replace("Last seen", "Muse last checked the Booker App")
+      : "Muse has not checked the Booker App yet";
+    return `${last}. Send Muse the message that starts its checks.`;
+  }
   return `${botName} will see this the next time it checks the Booker App.`;
 }
 
@@ -559,8 +581,9 @@ export function chatWaitingMode(input: {
 }): ChatWaitingMode {
   if (input.open === false || !input.waiting) return "none";
   if (input.expired) return "expired";
-  if (input.timedOut) return "timeout";
+  // Without a wake-up address there is nothing to try again: the bot answers at its own next check.
   if (!input.hasWake) return "no_wake";
+  if (input.timedOut) return "timeout";
   if (input.lastDelivery === "failed" || (input.wakeOk === false && input.lastDelivery !== "accepted")) {
     return "wake_failed";
   }

@@ -525,6 +525,39 @@ try {
       await p.setViewport(phone);
     }
 
+    // Muse has no wake-up address, so nothing can be tried again: no ten-minute notice, only what is true about its checks
+    {
+      const keptSettings = settingsState;
+      const lastAsked = chatMessages.filter((m) => m.author === 'owner').at(-1);
+      const keptCreated = lastAsked.createdAt;
+      const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
+      const card = () => p.$eval('[data-chat-waiting]', (el) => el.innerText);
+      settingsState = { ...settingsState, wake: null, connectedApp: 'Muse (agent.meta.ai)', lastSeen: null };
+      lastAsked.createdAt = new Date(Date.now() - 20 * 60_000 + 15_000).toISOString();
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-chat-waiting]');
+      assert.ok((await card()).includes('Muse checks every 15 minutes or so.'), 'Muse: its own schedule, not a timeout');
+      assert.equal(await p.$('[data-chat-timeout]'), null, 'Muse: no ten-minute notice');
+      assert.ok(!(await p.$$eval('[data-your-ai-chat] button', (els) => els.map((el) => el.textContent.trim()))).includes('Try again'), 'Muse: no Try again');
+      // Its check is due while the page is open: the page asks, and says it did not come
+      await p.waitForFunction(() => document.querySelector('[data-chat-waiting]')?.innerText.includes('Muse has not checked the Booker App yet.'), { timeout: 30000 });
+      assert.ok((await card()).includes('How Muse checks in'), 'Muse: the way to its schedule message');
+      if (shots) await p.screenshot({ path: `${shots}/5f-muse-late-phone.png` });
+      settingsState = { ...settingsState, lastSeen: minutesAgo(180) };
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-chat-waiting]');
+      assert.ok((await card()).includes('Muse last checked the Booker App 3 hours ago.'), 'Muse: its checks stopped');
+      settingsState = { ...settingsState, lastSeen: minutesAgo(5) };
+      lastAsked.createdAt = minutesAgo(40);
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-chat-waiting]');
+      assert.ok((await card()).includes('Muse checks every 15 minutes or so.'), 'Muse: it did check since');
+      lastAsked.createdAt = keptCreated;
+      settingsState = keptSettings;
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-chat-timeout]');
+    }
+
     // A new message after a timeout is looked after every 4 s again, not after the 30 s of the timeout
     await p.type('[data-your-ai-chat] textarea', 'Anything new on SMCI?');
     await clickButton(p, 'Send');
