@@ -2,6 +2,7 @@ import { tourPlacement } from "@/components/chat/tour/placement";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { stepScreen, tourSteps, type StepId } from "@/content/chatTour";
+import { firstWebinarRow, sidebarGroupsFor } from "@/lib/chatSidebarGroups";
 import { localResult, tourStatus } from "@/lib/chatTour";
 import { POST } from "@/app/api/chat/tour/route";
 import { GET } from "@/app/api/chat/theme/route";
@@ -19,10 +20,22 @@ describe("tour stops", () => {
     expect(limited[1].text).not.toContain("Bot");
     expect(plan(["conversation","writing","rooms"]).map(s => s.id)).toEqual(["welcome","find","bell","live","bot","settings","more","done"]);
   });
+  it("uses the first unlocked webinar row and its displayed label", () => {
+    for (const [slug, label] of [["club", "Alerts + Webinars"], ["ic-webinar", "Webinar"], ["main", "Chat + Webinars"]] as const) {
+      const row = firstWebinarRow(sidebarGroupsFor([slug]));
+      expect(row).toMatchObject({ slug, label });
+      const stops = tourSteps(() => true, false, true, row?.label);
+      expect(stops.find(s => s.id === "live")?.text).toBe(
+        `Open ${label} in this group. When a webinar is live, the video appears at the top.`,
+      );
+    }
+    expect(firstWebinarRow(sidebarGroupsFor(["social"]))).toBeNull();
+    expect(firstWebinarRow(sidebarGroupsFor(["main", "club"]).reverse())?.slug).toBe("club");
+  });
   it("keeps phone list controls together before opening the room", () => {
     const stops = plan([], true);
-    expect(stops.map(s => s.id)).toEqual(["welcome","find","rooms","more","bell","settings","conversation","writing","bot","done"]);
-    expect(stops.map(s => stepScreen(s, true))).toEqual(["any","list","list","list","list","list","room","room","room","any"]);
+    expect(stops.map(s => s.id)).toEqual(["welcome","find","rooms","live","more","bell","settings","conversation","writing","bot","done"]);
+    expect(stops.map(s => stepScreen(s, true))).toEqual(["any","list","list","list","list","list","list","room","room","room","any"]);
   });
 });
 
@@ -39,6 +52,16 @@ describe("tour eligibility", () => {
     for (const result of ["done", "skipped"])
       expect(tourStatus(true, { ...row, tour_result: result }, day)).toEqual({ auto: false, result });
   });
+  it("ignores even a configured production launch day in development", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("CHAT_TOUR_FIXTURE_DAY", undefined);
+    try {
+      expect(tourStatus(true, row).auto).toBe(false);
+      expect(tourStatus(true, row, "2000-01-01").auto).toBe(false);
+      vi.stubEnv("CHAT_TOUR_FIXTURE_DAY", day);
+      expect(tourStatus(true, row, null).auto).toBe(true);
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("keeps the device fallback separate for each account", () => {
     const values = new Map();
     vi.stubGlobal("localStorage", { getItem: values.get.bind(values), setItem: values.set.bind(values) });
@@ -47,6 +70,7 @@ describe("tour eligibility", () => {
       localResult("two", "done");
       expect(localResult("one")).toBe("skipped");
       expect(localResult("two")).toBe("done");
+      expect(localResult("two", "skipped")).toBe("done");
       expect(localResult("three")).toBeNull();
     } finally { vi.unstubAllGlobals(); }
   });
@@ -64,23 +88,33 @@ describe("tour preferences", () => {
     origin.mockReturnValue(true);
   });
   it("saves just the verified account's result and time and restores it with the theme", async () => {
-    const upsert = vi.fn().mockResolvedValue({ error: null });
-    const query = { upsert, select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
+    const rpc = vi.fn().mockResolvedValueOnce({ data: { result: "done" } })
+      .mockResolvedValueOnce({ data: { tour_result: "done", tour_seen_at: "2027-01-05" } });
+    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { theme: "dark", text_size: "l" } }) };
     const from = vi.fn().mockReturnValue(query);
-    admin.mockReturnValue({ from });
+    admin.mockReturnValue({ from, rpc });
     expect((await post("done")).status).toBe(200);
-    expect(upsert).toHaveBeenCalledWith({ account_id: "member", tour_result: "done", tour_seen_at: expect.any(String) }, { onConflict: "account_id" });
-    query.maybeSingle.mockResolvedValue({ data: { ...upsert.mock.calls[0][0], theme: "dark", text_size: "l" } });
+    expect(rpc).toHaveBeenCalledWith("save_chat_tour", { p_account: "member", p_result: "done" });
     expect(await (await get()).json()).toEqual({ theme: "dark", palette: null, textSize: "l", tour: { result: "done", auto: false } });
-    expect(from.mock.calls).toEqual([["chat_activity_preferences"], ["chat_tour_preferences"]]);
+    expect(from.mock.calls).toEqual([["chat_activity_preferences"]]);
+    expect(rpc).toHaveBeenCalledWith("read_chat_tour", { p_account: "member" });
     expect(query.eq).toHaveBeenCalledWith("account_id", "member");
   });
+  it("returns the database claim only for the signed-in account", async () => {
+    const rpc = vi.fn().mockResolvedValueOnce({ data: { first: true } }).mockResolvedValueOnce({ data: { first: false } });
+    admin.mockReturnValue({ rpc });
+    for (const first of [true, false]) expect(await (await post("shown")).json()).toEqual({ first });
+    expect(rpc).toHaveBeenCalledWith("save_chat_tour", { p_account: "member", p_result: "shown" });
+  });
   it("falls back before migration", async () => {
-    const query = { upsert: vi.fn().mockResolvedValue({ error: {} }), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValueOnce({ error: {} }).mockResolvedValueOnce({ data: { theme: "light", text_size: "xl" } }) };
-    admin.mockReturnValue({ from: () => query });
+    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { theme: "light", text_size: "xl" } }) };
+    const rpc = vi.fn().mockResolvedValue({ error: {} });
+    admin.mockReturnValue({ from: () => query, rpc });
     expect((await post("skipped")).status).toBe(503);
-    expect(await (await get()).json()).toEqual({ theme: "light", palette: null, textSize: "xl" });
+    expect((await post("shown")).status).toBe(503);
+    expect(await (await get()).json()).toEqual({ theme: "light", palette: null, textSize: "xl", tour: { auto: false, result: null } });
   });
   it("refuses unknown results, bots, guests and cross-site writes", async () => {
     expect((await post("maybe")).status).toBe(400);

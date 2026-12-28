@@ -4896,8 +4896,10 @@ export default function PublicChat(props: PublicChatProps) {
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
                 {tour.session && (
-                  <ChatTour account={tour.session.account} automatic={tour.session.auto} phone={phone}
-                    compactQuery={COMPACT_LAYOUT} showList={setMobileNavOpen} close={tour.close} />
+                  <PanelErrorBoundary name="Tour" fallbackFrame={() => null} onError={tour.close}>
+                    <ChatTour account={tour.session.account} automatic={tour.session.auto} phone={phone}
+                      compactQuery={COMPACT_LAYOUT} showList={setMobileNavOpen} close={tour.close} />
+                  </PanelErrorBoundary>
                 )}
                 {/* Big news: one card under the header, until it is opened or closed. */}
                 {!props.popout && member && (

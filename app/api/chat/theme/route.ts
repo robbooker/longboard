@@ -28,34 +28,36 @@ export async function GET(req: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "theme_unavailable" }, 503);
   try {
-    // Older clients and databases without the tour view keep the original read below.
-    if (req.headers.has("x-chat-tour") && !auth.agent && !auth.apiToken && hasNonPublicMembership(auth.access)) {
-      const { data, error } = await db.from("chat_tour_preferences")
-        .select("theme,palette,text_size,created_at,tour_seen_at,tour_result")
-        .eq("account_id", auth.user.id).maybeSingle();
-      if (!error && data) return json({
-        ...saved(data.theme, data.palette), textSize: parseChatTextSize(data.text_size), tour: tourStatus(true, data),
-      });
-    }
+    // The optional tour read must never break an older database's theme or size fallback.
+    const readTour = async () => {
+      if (!req.headers.has("x-chat-tour") || auth.agent || auth.apiToken || !hasNonPublicMembership(auth.access)) return {};
+      try {
+        const { data, error } = await db.rpc("read_chat_tour", { p_account: auth.user.id });
+        return { tour: tourStatus(true, error ? null : data) };
+      } catch {
+        return { tour: tourStatus(true, null) };
+      }
+    };
+    const tour = readTour();
     const full = await db
       .from("chat_activity_preferences")
       .select("theme,palette,text_size")
       .eq("account_id", auth.user.id)
       .maybeSingle();
-    if (!full.error) return json({ ...saved(full.data?.theme, full.data?.palette), textSize: parseChatTextSize(full.data?.text_size) });
+    if (!full.error) return json({ ...await tour, ...saved(full.data?.theme, full.data?.palette), textSize: parseChatTextSize(full.data?.text_size) });
     const wide = await db
       .from("chat_activity_preferences")
       .select("theme,palette")
       .eq("account_id", auth.user.id)
       .maybeSingle();
-    if (!wide.error) return json({ ...saved(wide.data?.theme, wide.data?.palette), textSize: null });
+    if (!wide.error) return json({ ...await tour, ...saved(wide.data?.theme, wide.data?.palette), textSize: null });
     const { data, error } = await db
       .from("chat_activity_preferences")
       .select("theme")
       .eq("account_id", auth.user.id)
       .maybeSingle();
     if (error) return json({ error: "theme_unavailable" }, 503);
-    return json({ ...saved(data?.theme, null), textSize: null });
+    return json({ ...await tour, ...saved(data?.theme, null), textSize: null });
   } catch {
     return json({ error: "theme_unavailable" }, 503);
   }

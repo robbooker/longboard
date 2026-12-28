@@ -44,7 +44,11 @@ function place(card: HTMLElement, ring: HTMLElement, node?: HTMLElement) {
 }
 
 export default function ChatTour({ account, automatic, phone, compactQuery, showList, close }: Props) {
-  const [steps] = useState(() => tourSteps(id => !!target(id), phone));
+  const [steps, setSteps] = useState(() => tourSteps(id => !!target(id), phone, automatic, target("live")?.dataset.tourLabel));
+  const direction = useRef(1);
+  const acceptKeysAt = useRef(Infinity);
+  const dismiss = useRef(close);
+  dismiss.current = close;
   const [index, setIndex] = useState(0);
   const step = steps[index];
   const dialog = useRef<HTMLDialogElement>(null);
@@ -52,7 +56,7 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
   const card = useRef<HTMLDivElement>(null);
   const started = useRef(false);
   const ended = useRef(false);
-  
+
   function finish(result: TourResult) {
     if (ended.current) return;
     ended.current = true;
@@ -64,14 +68,28 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
     }).catch(() => {});
     close();
   }
+  function back() {
+    direction.current = -1;
+    setIndex(Math.max(0, index - 1));
+  }
   function next() {
+    direction.current = 1;
+    if (index === 0 && !started.current) {
+      noteFeature("tour-started");
+      started.current = true;
+    }
     if (index === steps.length - 1) finish("done");
     else setIndex(index + 1);
   }
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = event => {
+    if (event.repeat || performance.now() < acceptKeysAt.current) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (event.key === "Escape") finish("skipped");
-    else if (event.key === "ArrowLeft") setIndex(Math.max(0, index - 1));
+    else if (event.key === "ArrowLeft") back();
     else if (event.key === "ArrowRight" || (event.key === "Enter" && !(event.target instanceof HTMLButtonElement))) next();
     else return;
     event.preventDefault();
@@ -89,11 +107,14 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
         timer = window.setTimeout(open, 500);
         return;
       }
-      modal.showModal();
-      card.current?.focus({ preventScroll: true });
-      window.addEventListener("keydown", key, true);
-      if (!started.current) noteFeature("tour-started");
-      started.current = true;
+      try {
+        modal.showModal();
+        acceptKeysAt.current = performance.now() + 400;
+        card.current?.focus({ preventScroll: true });
+        window.addEventListener("keydown", key, true);
+      } catch {
+        dismiss.current();
+      }
     };
     open();
     return () => {
@@ -113,7 +134,8 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
     };
     prepare();
     compact.addEventListener("change", prepare);
-    panel.style.visibility = "hidden";
+    place(panel, outline);
+    panel.focus({ preventScroll: true });
     let frame: number, last: HTMLElement | undefined;
     let originalMargin = "";
     let missingSince = 0;
@@ -121,16 +143,23 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
       if (last && step.id === "conversation") last.style.marginBottom = originalMargin;
     };
     // Only while open. Layout can move without a resize (folds, fonts, sliding drawers).
-    const follow = () => {
-      frame = requestAnimationFrame(follow);
+    const measure = () => {
       if (!dialog.current?.open) return;
       const node = screen === "any" ? undefined : target(step.id);
       if (screen !== "any" && (!node || !node.getClientRects().length || node.closest("[inert]"))) {
         missingSince ||= performance.now();
-        if (performance.now() - missingSince > 450) setIndex(index + 1);
+        // Keep a readable, centred card during a drawer transition or a header remount.
+        outline.style.cssText = "";
+        outline.dataset.center = "true";
+        place(panel, outline);
+        if (performance.now() - missingSince > 450) {
+          setSteps(steps.filter(item => item.id !== step.id));
+          setIndex(direction.current < 0 ? index - 1 : index);
+        }
         return;
       }
       missingSince = 0;
+      if (node) delete outline.dataset.center;
       if (last !== node) {
         restore();
         last = node;
@@ -155,9 +184,13 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
         node.style.marginBottom = Math.max(0, Math.min(originalBottom - box.top - 60, reserve - top - height + originalBottom)) + "px";
       }
       place(panel, outline, node);
-      if (panel.style.visibility === "hidden") {
-        panel.style.visibility = "visible";
-        panel.focus({ preventScroll: true });
+    };
+    const follow = () => {
+      try {
+        measure();
+        frame = requestAnimationFrame(follow);
+      } catch {
+        dismiss.current();
       }
     };
     follow();
@@ -166,23 +199,26 @@ export default function ChatTour({ account, automatic, phone, compactQuery, show
       compact.removeEventListener("change", prepare);
       restore();
     };
-  }, [step, index, phone, compactQuery, showList]);
+  }, [step, steps, index, phone, compactQuery, showList]);
 
   const welcome = step.id === "welcome";
   return (
     <dialog ref={dialog} className={styles.dialog} role="dialog" aria-labelledby="tour-heading" aria-describedby="tour-copy"
       onCancel={event => { event.preventDefault(); finish("skipped"); }}>
+      <div className={styles.announcement} aria-live="polite" aria-atomic="true">
+        {`Step ${index + 1} of ${steps.length}. ${step.title}. ${step.text}`}
+      </div>
       <div key={step.id} ref={ring} className={styles.ring} data-tour-ring={step.id} data-center={step.screen === "any" || undefined} />
       <div key={"card-" + step.id} ref={card} className={styles.card} data-tour-step={step.id}
-        tabIndex={-1} aria-labelledby="tour-heading" aria-describedby="tour-copy">
-        <div aria-live="polite" aria-atomic="true">
+        tabIndex={-1}>
+        <div>
           <div className={styles.count}>{index + 1} of {steps.length}</div>
           <h2 className={styles.title} id="tour-heading">{step.title}</h2>
           <p id="tour-copy">{step.text}</p>
         </div>
         <div className={styles.actions}>
           <button type="button" className={styles.skip} onClick={() => finish("skipped")}>{welcome ? "Not now" : "Skip tour"}</button>
-          {!welcome && <button type="button" onClick={() => setIndex(index - 1)}>Back</button>}
+          {!welcome && <button type="button" onClick={back}>Back</button>}
           <button type="button" className={styles.next} onClick={next}>
             {welcome ? "Start the tour" : step.id === "done" ? "Done" : "Next"}
           </button>

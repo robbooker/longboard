@@ -147,7 +147,7 @@ export function FoldHeading({
   controls,
   children,
 }: {
-  tourLive?: boolean;
+  tourLive?: string;
   group: SidebarFoldGroup;
   label: string;
   folded: boolean;
@@ -169,6 +169,7 @@ export function FoldHeading({
       type="button"
       className={styles.fold}
       data-tour={tourLive ? "live" : undefined}
+      data-tour-label={tourLive}
       data-sidebar-fold={group}
       data-locked={locked ? "true" : undefined}
       data-fold-current={folded && current ? "true" : undefined}

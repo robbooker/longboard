@@ -15,7 +15,7 @@ import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { foldedRoomTotals, isSidebarFoldGroup, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
 import { SIDEBAR_SECTIONS, SIDEBAR_ZONES, orderSidebarSections, sidebarZoneStarts, type SidebarSection } from "@/lib/chatSidebarOrder";
-import { SIDEBAR_TOP_ROOM, sidebarGroupsFor, sidebarSectionsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
+import { SIDEBAR_TOP_ROOM, firstWebinarRow, sidebarGroupsFor, sidebarSectionsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
@@ -465,7 +465,10 @@ function RoomNav({
     onNavigate(slug);
     setMobileNavOpen(false);
   };
-  const hasWebinars = (slug: ChatRoom) => slug === "main" || slug === "shortscout" || slug === "rockwell";
+  const webinar = useMemo(() => {
+    const sections = orderSidebarSections(order.saved, visibleGroups.map(group => group.fold));
+    return firstWebinarRow(sections.flatMap(id => visibleGroups.filter(group => group.fold === id)), roomDenied ? room : undefined);
+  }, [order.saved, visibleGroups, roomDenied, room]);
   const renderRoomRow = (option: SidebarProductRow, productFold = "top", membership = false) => {
     const isLocked = option.locked || (roomDenied && option.slug === room);
     const lockedHref =
@@ -497,7 +500,8 @@ function RoomNav({
         ) : (
           <Link
             key={option.slug}
-            data-tour={hasWebinars(option.slug) ? "live" : undefined}
+            data-tour={webinar?.slug === option.slug && !folded.has(webinar.fold) ? "live" : undefined}
+            data-tour-label={webinar?.slug === option.slug ? webinar.label : undefined}
             href={roomHref(option.slug)}
             scroll={false}
             onClick={(event) => selectRoom(event, option.slug)}
@@ -654,7 +658,7 @@ function RoomNav({
             data-tour={SIDEBAR_ZONES[group.fold] === "membership" && group.rows.some(row => !row.locked) ? "rooms" : undefined}
             data-sidebar-group={group.fold}>
             <FoldHeading
-              tourLive={groupFolded && group.rows.some(row => !row.locked && hasWebinars(row.slug))}
+              tourLive={groupFolded && webinar?.fold === group.fold ? webinar.label : undefined}
               group={group.fold}
               label={group.label}
               folded={groupFolded}

@@ -29,13 +29,25 @@ const desktop = { width: 1440, height: 900 };
 const field = '[data-tour="find"]';
 const settings = '[data-tour="settings"]';
 const panel = 'dialog[open] [data-tour-step]';
-const login = async person => {
+const phoneSize = { width: 390, height: 844, isMobile: true, hasTouch: true };
+const themeAnswer = page => page.waitForResponse(r =>
+  new URL(r.url()).pathname === '/api/chat/theme' && r.request().method() === 'GET' &&
+  r.request().headers()['x-chat-tour'] === '1', { timeout: 90000 }).then(r => r.json());
+async function absent(page, answer, result) {
+  assert.deepEqual((await answer).tour, { auto: false, result });
+  await pause(350);
+  assert.equal(await page.$(panel), null);
+}
+const login = async (person, auto, result = null) => {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(60000);
   await page.setViewport(desktop);
+  const answer = themeAnswer(page);
   await signIn(page, base, person.email, { next: '/chat?room=main', composer: 'textarea[aria-label="Message LB"]' });
+  if (auto) assert.deepEqual((await answer).tour, { auto: true, result: null });
+  else await absent(page, answer, result);
   return page;
 };
 async function verify(page, id, name) {
@@ -44,6 +56,11 @@ async function verify(page, id, name) {
   const issue = await page.evaluate(id => {
     const card = document.querySelector('[data-tour-step]');
     if (card?.dataset.tourStep !== id || !card.contains(document.activeElement)) return 'step or focus';
+    const dialog = card.closest('dialog');
+    const announcements = dialog.querySelectorAll('[aria-live="polite"]');
+    const expected = 'Step ' + card.querySelector('h2').previousElementSibling.textContent +
+      '. ' + card.querySelector('h2').textContent + '. ' + card.querySelector('p').textContent;
+    if (announcements.length !== 1 || announcements[0].textContent.trim() !== expected) return 'announcement';
     const c = card.getBoundingClientRect();
     if (c.left < 0 || c.top < 0 || c.right > innerWidth || c.bottom > innerHeight || c.height < 44) return 'outside window';
     if (id === 'welcome' || id === 'done') return null;
@@ -101,7 +118,7 @@ async function find(page) {
 }
 async function run(page, phone) {
   const order = phone
-    ? ['welcome','find','rooms','more','bell','settings','conversation','writing','bot','done']
+    ? ['welcome','find','rooms','live','more','bell','settings','conversation','writing','bot','done']
     : ['welcome','find','rooms','conversation','writing','bell','live','bot','settings','more','done'];
   for (const [index, id] of order.entries()) {
     await verify(page, id, phone ? 'phone' : 'desktop');
@@ -111,9 +128,36 @@ async function run(page, phone) {
   }
 }
 try {
-  const page = await login(fresh);
+  const page = await login(fresh, true);
+  const composer = '[data-tour="writing"]';
+  await page.focus(composer);
+  // Cross the four-second start timer while the member is writing.
+  await pause(4650);
+  assert(await page.$eval(composer, el => el === document.activeElement));
+  assert.equal(await page.$(panel), null);
+  await page.$eval(composer, el => el.blur());
   await verify(page, 'welcome');
+  assert.match(await page.$eval('#tour-copy', e => e.textContent), /Want a one-minute tour/);
+  const [claimed] = await sql('select tour_seen_at,tour_result from chat_activity_preferences where account_id=$1', [fresh.id]);
+  assert(claimed.tour_seen_at && claimed.tour_result === null);
+  const unanswered = themeAnswer(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await absent(page, unanswered, null);
+  const second = await login(fresh, false);
+  await second.browserContext().close();
+  await page.bringToFront();
+
+  await menu(page);
+  await verify(page, 'welcome');
+  assert.equal(await page.$eval('#tour-copy', e => e.textContent), 'A one-minute tour of the Booker App.');
   await page.keyboard.press('Enter');
+  await verify(page, 'find');
+  await page.keyboard.press('ArrowRight');
+  await verify(page, 'rooms');
+  await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',
+    { key: 'ArrowRight', repeat: true, bubbles: true, cancelable: true })));
+  await verify(page, 'rooms');
+  await page.keyboard.press('ArrowLeft');
   await verify(page, 'find');
   await page.keyboard.press('ArrowRight');
   await verify(page, 'rooms');
@@ -122,27 +166,45 @@ try {
   await finish(page, () => button(page, 'Skip tour'), 'skipped');
   const [row] = await sql('select tour_seen_at,tour_result from chat_activity_preferences where account_id=$1', [fresh.id]);
   assert(row.tour_seen_at && row.tour_result === 'skipped');
+  assert.equal(row.tour_seen_at, claimed.tour_seen_at);
   await page.evaluate(id => localStorage.removeItem('chat-tour:' + id), fresh.id);
+  const skipped = themeAnswer(page);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('main[data-tour-ready]');
-  await pause(5500);
-  assert.equal(await page.$(panel), null);
+  await absent(page, skipped, 'skipped');
   await find(page);
   await run(page, false);
 
-  const existing = await login(old);
-  await pause(5500);
-  assert.equal(await existing.$(panel), null);
+  const finished = await login(fresh, false, 'done');
+  await finished.browserContext().close();
+  const existing = await login(old, false);
   await menu(existing);
   await verify(existing, 'welcome');
   await finish(existing, () => existing.keyboard.press('Escape'), 'skipped', settings);
   await find(existing);
   await verify(existing, 'welcome');
   await finish(existing, () => button(existing, 'Not now'), 'skipped', field);
+  // Reuse the old fixture identity as an unseen phone member after its existing-member checks.
+  await sql('update chat_accounts set created_at=now() where id=$1', [old.id]);
+  await sql('update chat_activity_preferences set tour_seen_at=null,tour_result=null where account_id=$1', [old.id]);
+  await existing.evaluate(id => localStorage.removeItem('chat-tour:' + id), old.id);
+  const newPhone = await existing.browserContext().newPage();
+  newPhone.on('pageerror', error => errors.push(error.message));
+  newPhone.setDefaultTimeout(60000);
+  await newPhone.setViewport(phoneSize);
+  const invitation = themeAnswer(newPhone);
+  await newPhone.goto(base + '/chat?room=main', { waitUntil: 'domcontentloaded' });
+  assert.equal((await invitation).tour.auto, true);
+  await verify(newPhone, 'welcome');
+  assert.match(await newPhone.$eval('#tour-copy', e => e.textContent), /Want a one-minute tour/);
+  await newPhone.keyboard.press('Enter');
+  await verify(newPhone, 'find');
+  await finish(newPhone, () => button(newPhone, 'Skip tour'), 'skipped');
   await existing.browserContext().close();
   await page.bringToFront();
 
-  if (shots) for (const theme of ['light','dark','terminal','paper-terminal','paper-mono','clean','blade-runner','juniper','linden']) {
+  const looks = shots ? ['light','dark','terminal','paper-terminal','paper-mono','clean','blade-runner','juniper','linden'] : ['juniper','terminal'];
+  for (const theme of looks) {
     await sql('update chat_activity_preferences set theme=$2,palette=null where account_id=$1', [fresh.id, theme]);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('main[data-tour-ready][data-theme="' + theme + '"]');
@@ -152,7 +214,22 @@ try {
     await verify(page, 'find', theme);
     await button(page, 'Next');
     await verify(page, 'rooms', theme);
+    if (theme === 'terminal') {
+      // Remove only the markers. A reload or a separate tab restores the original controls.
+      await page.$eval(field, el => el.removeAttribute('data-tour'));
+      await button(page, 'Back');
+      await verify(page, 'welcome');
+      assert.match(await page.$eval(panel, el => el.innerText), /1 of 10/);
+      await button(page, 'Start the tour');
+      await verify(page, 'rooms');
+      await page.$$eval('[data-tour="rooms"]', nodes => nodes.forEach(el => el.removeAttribute('data-tour')));
+      await verify(page, 'conversation');
+      assert.match(await page.$eval(panel, el => el.innerText), /2 of 9/);
+    }
     await finish(page, () => page.keyboard.press('Escape'), 'skipped', settings);
+    const [retake] = await sql('select tour_seen_at,tour_result from chat_activity_preferences where account_id=$1', [fresh.id]);
+    assert.equal(retake.tour_result, 'done');
+    assert.equal(retake.tour_seen_at, claimed.tour_seen_at);
   }
   // A phone, in a tab of its own: a tab that turns from a computer into a phone keeps the computer's history.
   const phone = await page.browserContext().newPage();
