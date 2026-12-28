@@ -24,12 +24,15 @@ export function Contents({ sections }: { sections: { id: string; label: string }
   const nav = useRef<HTMLElement>(null);
   const mobile = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    const headings = sections.map(({ id }) => document.getElementById(id)!);
-    const update = () =>
-      setActive(headings.filter((h) => h.getBoundingClientRect().top <= 80).pop()?.id ?? sections[0].id);
+    const page = nav.current!.closest<HTMLElement>("[data-research]")!;
+    const headings = sections.map(({ id }) => page.querySelector("#" + id)!);
+    const update = () => {
+      const line = page.getBoundingClientRect().top + 80;
+      setActive(headings.filter((h) => h.getBoundingClientRect().top <= line).pop()?.id ?? sections[0].id);
+    };
     update();
-    window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
+    page.addEventListener("scroll", update, { passive: true });
+    return () => page.removeEventListener("scroll", update);
   }, [sections]);
   useEffect(() => {
     const link = nav.current?.querySelector<HTMLElement>("[aria-current]");
@@ -158,9 +161,9 @@ export function Chart({ name, chart }: { name: string; chart: ChartData }) {
             const negative = n < 0;
             const color =
               series === "bsp"
-                ? "#1f6fd8"
+                ? "var(--other)"
                 : series === "context" || (segmented && i === 1)
-                  ? "#8a8a8a"
+                  ? "var(--context)"
                   : "var(--fill)";
             const size = percent(Math.abs(n));
             const mark = label === callout || negative || i === rows.length - 1;

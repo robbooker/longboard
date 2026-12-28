@@ -16,7 +16,7 @@ const nextConfig = {
   serverExternalPackages: ['heic-decode', 'libheif-js'],
   // Liz <-> Rob "Make clearer" reads the unchanged standards file at runtime.
   outputFileTracingIncludes: {
-    '/chat/club-reports/**': ['./content/club-reports/**/*.md', './content/club-reports/**/*.json'],
+    '/api/chat/club/reports/**': ['./content/club-reports/**/*.md', './content/club-reports/**/*.json'],
     '/api/chat/clarity/**': ['./lib/clarity/COMMUNICATION_STANDARDS.md'],
     '/api/chat/inbox': ['./lib/clarity/COMMUNICATION_STANDARDS.md'],
     // #344: the FAQ drafting AI reads the chat guide at runtime.

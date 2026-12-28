@@ -2,15 +2,18 @@ import ReportPage from "@/app/chat/club-reports/[slug]/page";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi, afterEach } from "vitest";
-import { parseReport } from "@/app/chat/club-reports/parseReport";
-import { calculate } from "@/app/chat/club-reports/calculation";
-import { loadReport, report } from "@/lib/club/clubReport";
+import { GET } from "@/app/api/chat/club/reports/[slug]/route";
+import { parseReport } from "@/components/chat/clubReports/parseReport";
+import { calculate } from "@/components/chat/clubReports/calculation";
+import { loadReport } from "@/lib/club/clubReport";
+import { CLUB_REPORTS, isResearchPage, RESEARCH_PAGES, reportOnPage, visibleReports } from "@/lib/club/reports";
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), read: vi.fn() }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mocks.auth }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: vi.fn() }));
 vi.mock("node:fs/promises", () => ({ readFile: mocks.read }));
 
+const report = CLUB_REPORTS[0];
 const read = (file: string) => readFileSync("content/club-reports/" + report.slug + "/" + file, "utf8");
 const markdown = read("report.md");
 const data = JSON.parse(read("charts.json"));
@@ -100,25 +103,48 @@ it.each([
   expect(mocks.read).toHaveBeenCalledTimes(status === "ok" ? 2 : 0);
 });
 it("rejects unknown slugs before reading", async () => {
+  mocks.auth.mockResolvedValue(admin);
   expect(await loadReport("unknown")).toEqual({ status: "missing" });
   expect(mocks.read).not.toHaveBeenCalled();
 });
 
 const page = (slug = report.slug) => ReportPage({ params: Promise.resolve({ slug }) });
 it.each([
-  ["visitor", { ok: false, status: 401 }, report.slug, "/chat/login?room=club"],
-  ["nonmember", { ok: true, access: { member: ["ic"] } }, report.slug, "/chat/access?product=club"],
-  ["token", { ...admin, apiToken: true }, report.slug, "/chat/access?product=club"],
-  ["member", member, report.slug, "404"],
-  ["unknown report", admin, "unknown", "404"],
-] as const)("page response for %s", async (_, auth, slug, expected) => {
+  ["visitor", { ok: false, status: 401 }, report.slug, false, "/chat/login?room=club&page=research-" + report.slug],
+  ["nonmember", { ok: true, access: { member: ["ic"] } }, report.slug, true, "/chat/access?product=club"],
+  ["token", { ...admin, apiToken: true }, report.slug, true, "/chat/access?product=club"],
+  ["member, unreleased", member, report.slug, false, "404"],
+  ["unknown report", admin, "unknown", true, "404"],
+  ["member", member, report.slug, true, "/chat?page=research-" + report.slug],
+] as const)("the report's first address for %s", async (_, auth, slug, released, expected) => {
+  report.released = released;
   mocks.auth.mockResolvedValue(auth);
   await expect(page(slug)).rejects.toMatchObject({ digest: expect.stringContaining(expected) });
   expect(mocks.read).not.toHaveBeenCalled();
 });
-it.each([false, true])("page renders authorized report with released=%s", async (released) => {
-  report.released = released;
-  mocks.auth.mockResolvedValue(released ? member : admin);
+it.each([
+  ["visitor", { ok: false, status: 401 }, 401],
+  ["nonmember", { ok: true, access: { member: ["ic"] } }, 403],
+  ["token", { ...admin, apiToken: true }, 403],
+  ["busy", { ok: false, status: 503 }, 503],
+  ["member", member, 200],
+] as const)("the report's data for %s", async (_, auth, status) => {
+  report.released = true;
+  mocks.auth.mockResolvedValue(auth);
   mocks.read.mockResolvedValueOnce(markdown).mockResolvedValueOnce(JSON.stringify(data));
-  expect(renderToStaticMarkup(await page())).toBe(html);
+  const response = await GET({} as never, { params: Promise.resolve({ slug: report.slug }) });
+  expect(response.status).toBe(status);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  const body = await response.json();
+  if (status === 200) expect(body).toEqual({ markdown, charts: data });
+  else expect(Object.keys(body)).toEqual(["error"]);
+  expect(mocks.read).toHaveBeenCalledTimes(status === 200 ? 2 : 0);
+});
+it("names the list and each report, and shows an unreleased one to admins only", () => {
+  expect(RESEARCH_PAGES).toEqual(["research", ...CLUB_REPORTS.map((r) => "research-" + r.slug)]);
+  expect(["research", "research-" + report.slug, "research-x", "reader", null].map(isResearchPage)).toEqual([true, true, false, false, false]);
+  expect([reportOnPage("research"), reportOnPage("research-" + report.slug)]).toEqual([undefined, report]);
+  report.released = false;
+  expect(visibleReports(false)).not.toContain(report);
+  expect(visibleReports(true)).toContain(report);
 });

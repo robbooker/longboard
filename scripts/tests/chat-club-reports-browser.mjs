@@ -71,11 +71,41 @@ const open = async (viewport, token) => {
   if (token) await context.setCookie({ name: "lb-chat-session", value: token, url: base, httpOnly: true });
   return { context, page };
 };
-const path = "/chat/club-reports/tiny-vs-bending-spoons";
+const slug = "tiny-vs-bending-spoons";
+const path = "/chat/club-reports/" + slug;
+const inApp = "/chat?page=research-" + slug;
 const journal = "/chat/club-journal";
-const link = 'a[href="' + path + '"]';
+const link = 'a[href="' + inApp + '"]';
+const reportPage = "[data-research=" + slug + "]";
+// Pictures without the dev badge; the sidebar scrolls itself to the row, never the app around it.
+const picture = async (page, name) => {
+  await page.evaluate(() => {
+    document.querySelector("nextjs-portal")?.remove();
+    const row = document.querySelector("[data-chat-research]");
+    const nav = row?.closest("nav");
+    if (nav) nav.scrollTop += row.getBoundingClientRect().top - nav.getBoundingClientRect().top - 400;
+  });
+  await page.screenshot({ path: join(shots, name + ".png") });
+};
+const click = (page, selector) => page.$eval(selector, (el) => el.click());
+const near = (page, selector) =>
+  page.waitForFunction(
+    (box, target) => {
+      const [a, b] = [box, target].map((q) => document.querySelector(q)?.getBoundingClientRect().top);
+      return Math.abs(b - a - 20) < 40;
+    },
+    {},
+    reportPage,
+    selector,
+  );
 const fit = async (page) => {
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page fits");
+  assert(
+    await page.evaluate((box) => {
+      const el = document.querySelector(box);
+      return document.documentElement.scrollWidth <= innerWidth && el.scrollWidth <= el.clientWidth;
+    }, reportPage),
+    "page fits",
+  );
   assert.deepEqual(
     await page.$$eval("[data-wide=false], [data-chart], #calculator, #structure", (items) =>
       items
@@ -107,15 +137,29 @@ try {
     const { context, page } = await open({ width, height: width === 390 ? 844 : 960 });
     await signIn(page, base, "alice@example.test", { next: journal, landed: link });
     assert.equal(await page.$eval(link, (a) => a.textContent), "The Booker Report: Tiny vs. Bending Spoons");
-    const response = await page.goto(base + path, { waitUntil: "networkidle2" });
-    assert.equal(response.status(), 200);
+    // Research is a row under Booker Stock Club; the report opens beside the same sidebar.
+    await page.goto(base + "/chat?room=club", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => {
+      const row = document.querySelector("[data-chat-research]");
+      if (!row) document.querySelector('[data-sidebar-group=club] button[aria-expanded=false]')?.click();
+      return row;
+    }, { polling: 300 });
+    await click(page, "[data-chat-research]");
+    await page.waitForSelector("[data-research=list]");
+    assert.equal(new URL(page.url()).searchParams.get("page"), "research");
+    if (shots) await picture(page, width + "-list");
+    await click(page, "[data-research-report=" + slug + "]");
     await page.waitForSelector("#calculator");
-    await fit(page);
+    assert.equal(page.url(), base + inApp);
+    if (width === 1280) {
+      assert.equal(await page.$eval("[data-chat-research]", (a) => a.getAttribute("aria-current")), "page");
+      assert(await page.$eval("[data-chat-research]", (a) => a.checkVisibility()), "the sidebar stays");
+    }
     const charts = await page.$$("[data-chart]");
     assert.equal(charts.length, 9);
     if (shots) {
       const file = (name) => join(shots, width + "-" + name + ".png");
-      await page.screenshot({ path: file("top") });
+      await picture(page, width + "-top");
       for (const el of [
         ...charts,
         await page.$("#structure"),
@@ -126,19 +170,21 @@ try {
         await el.screenshot({ path: file(await el.evaluate((node) => node.id || "wide")) });
       }
     }
-    if (width === 390) await page.click("details summary");
-    await page.click((width === 390 ? "details nav" : "main > div > nav") + ' a[href="#section-2"]');
-    await page.waitForFunction(
-      () =>
-        location.hash === "#section-2" &&
-        Math.abs(document.querySelector(location.hash).getBoundingClientRect().top) < 50,
-    );
-    await page.click("sup a");
-    await page.waitForFunction(
-      () =>
-        location.hash.startsWith("#source-") &&
-        Math.abs(document.querySelector(location.hash).getBoundingClientRect().top) < 50,
-    );
+    const nav = reportPage + " nav" + (width === 390 ? "" : "[aria-label='In this report']");
+    if (width === 390 || !(await page.$eval(nav, (el) => el.checkVisibility())))
+      await click(page, reportPage + " details summary");
+    await click(page, nav + ' a[href="#section-2"]');
+    await near(page, "#section-2");
+    // A source number jumps to its source and back; the address stays the report's own.
+    const place = () => page.$eval(reportPage, (el) => el.scrollTop);
+    await page.$eval(reportPage + " sup a", (a) => a.scrollIntoView({ block: "center" }));
+    const before = await place();
+    const source = await page.$eval(reportPage + " sup a", (a) => (a.click(), a.hash));
+    await near(page, source);
+    assert.equal(page.url(), base + inApp);
+    if (shots) await picture(page, width + "-source");
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent === "Back to where you were").click());
+    assert(Math.abs((await place()) - before) < 60, "back at the same place");
     await page.focus("#cash button[aria-expanded]");
     await page.keyboard.press("Tab");
     await page.waitForSelector("#quarters [role=tooltip]", { visible: true });
@@ -147,22 +193,42 @@ try {
     await page.focus("#calculator input");
     await page.keyboard.press("Home");
     await page.waitForFunction(() => document.querySelector("#calculator dd").textContent === "C$110.1M");
-    await page.$eval("main", (el) => el.style.setProperty("--chat-text-scale", "1.4"));
+    await page.$eval(reportPage, (el) => el.style.setProperty("--chat-text-scale", "1.4"));
     await fit(page);
+    if (shots)
+      for (const theme of ["juniper", "dark"]) {
+        await page.evaluate(
+          (t) => (localStorage.setItem("longboard-public-chat-theme-v1", t), fetch("/api/chat/theme", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ theme: t, palette: null }) })),
+          theme,
+        );
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector("#calculator");
+        await picture(page, width + "-" + theme);
+        await page.$eval("#quarters", (el) => {
+          const box = el.closest("[data-research]");
+          box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 40;
+        });
+        await picture(page, width + "-" + theme + "-chart");
+      }
+    await click(page, "[data-research-back]");
+    await page.waitForSelector("[data-research=list]");
     await context.close();
   }
-  // A club member, nothing else: the journal's link opens the report.
+  // A club member, nothing else: the journal's link and the address first shared both open it in the app.
   {
     const { context, page } = await open({ width: 390, height: 844 }, clubToken);
     await page.goto(base + journal, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(link);
-    const response = await page.goto(base + path, { waitUntil: "domcontentloaded" });
-    assert.equal(response.status(), 200);
-    assert.equal(await page.$eval("h1", (el) => el.textContent), "Tiny vs. Bending Spoons");
+    await click(page, link);
+    await page.waitForSelector("#calculator");
+    await page.goto(base + path, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("#calculator");
+    assert.equal(new URL(page.url()).searchParams.get("page"), "research-" + slug);
+    assert.equal(await page.$eval(reportPage + " h1", (el) => el.textContent), "Tiny vs. Bending Spoons");
     await context.close();
   }
   // A member without the club, and a visitor who is not signed in: sent on, with none of the report.
-  for (const [token, to] of [[icToken, "/chat/access?product=club"], [null, "/chat/login?room=club"]]) {
+  for (const [token, to] of [[icToken, "/chat/access?product=club"], [null, "/chat/login?room=club&page=research-" + slug]]) {
     const { context, page } = await open({ width: 390, height: 844 }, token);
     const response = await page.goto(base + path, { waitUntil: "domcontentloaded" });
     assert.equal(page.url(), base + to);
@@ -173,6 +239,14 @@ try {
         !/Tiny vs\. Bending Spoons|disappointing roll-up|Letterboxd|Two companies started|42\.876109/.test(html),
         "restricted response contains report material",
       );
+    }
+    const data = await fetch(base + "/api/chat/club/reports/" + slug, { headers: token ? { cookie: "lb-chat-session=" + token } : {} });
+    assert.equal(data.status, token ? 403 : 401);
+    if (token) {
+      await page.goto(base + inApp, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector("[data-sidebar-group]");
+      await new Promise((done) => setTimeout(done, 1500));
+      assert.equal(await page.$("[data-research], [data-chat-research]"), null);
     }
     await context.close();
   }

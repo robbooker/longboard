@@ -187,11 +187,8 @@ export function parseReport(markdown: string, data: ReportData) {
     .split(/\s+/)
     .filter((w) => /[a-z0-9]/i.test(w)).length;
   return (
-    <main className={s.page}>
+    <>
       <header>
-        <div className={s.crumbs}>
-          <a href="/chat?room=club">Booker Stock Club</a> / Reports
-        </div>
         <h1>{title.slice(2).trim()}</h1>
         <div className={s.subtitle}>{sub}</div>
         <div className={s.byline}>
@@ -217,6 +214,6 @@ export function parseReport(markdown: string, data: ReportData) {
           ))}
         </article>
       </div>
-    </main>
+    </>
   );
 }
