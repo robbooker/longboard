@@ -254,11 +254,11 @@
 }
 [data-theme="juniper"] .message[data-continued] { min-height:0; padding-block:0 8px; }
 [data-theme="juniper"] .message:not([data-continued]) > .headerActions {
-  height:calc(20px * var(--chat-text-scale,1));
+  height:calc(20px * var(--chat-text-scale, 1));
   align-self:center;
   flex-wrap:nowrap;
 }
-[data-theme="juniper"] .message time { font-size:calc(13px * var(--chat-text-scale,1)); }
+[data-theme="juniper"] .message time { font-size:calc(13px * var(--chat-text-scale, 1)); }
 [data-theme="juniper"] .dayDivider { justify-content:center; }
 [data-theme="juniper"] .dayDivider::before, [data-theme="juniper"] .dayDivider::after { content:none; }
 [data-theme="juniper"] .dayDivider span { padding:6px 14px; border-radius:999px; background:var(--chat-panel-raised); }

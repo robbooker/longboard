@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, the Goal Grid, and the Trading Desk. Each area is a group of files that do
+the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, the Goal Grid, the Juniper Layout, and the Trading Desk. Each area is a group of files that do
 one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -699,6 +699,21 @@ page's code is in the chat screen's bundle.
 | `lib/goalGrid/access.ts` | Who may open the Goal Grid (`canUseGoalGrid`) | Only `app/chat/page.tsx`, to show or hide the link |
 
 Allowed crossings: none.
+
+#### Juniper Layout (`juniper`, 5 files)
+
+The layout of the Juniper look: the bar across the top, the row of rooms, and the column with what
+is on air and the top gainers. It loads only while Juniper is the member's look.
+
+Lives in: `components/chat/juniper/`.
+
+Not in it: Juniper's colours and the styles of the messages, the cards and the message box, which
+sit with the other looks in the shared style sheets.
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/juniper/layout.ts` | When the layout is shown, and which pieces fit | Anyone (today: the chat screen, the sidebar) |
+| `components/chat/juniper/lazy.ts` | The pieces themselves, loaded when Juniper is on, and their style sheet | Anyone (today: the chat screen, the top bar, Quad, Six) |
 
 #### Trading Desk (`desk`, 40 files)
 

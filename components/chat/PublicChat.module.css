@@ -2770,12 +2770,12 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   position:absolute;inset:0 auto 0 0;width:var(--drawer);z-index:22;box-shadow:8px 0 20px var(--chat-shadow);
 }
 .page[data-theme="juniper"] .shell[data-nav-open="false"]:has(> header[data-dm])>.roomTabs{transform:translateX(-110%)}
-.page[data-theme="juniper"] .shell:has(> header[data-dm])>.roomTabs .mobileNavBack{display:block;min-height:44px;padding:10px 14px;margin-bottom:8px;border:1px solid var(--chat-line);border-radius:999px;background:var(--chat-panel);color:var(--chat-text);font:500 calc(14px * var(--chat-text-scale,1))/1.2 var(--chat-font-ui);cursor:pointer}
+.page[data-theme="juniper"] .shell:has(> header[data-dm])>.roomTabs .mobileNavBack{display:block;min-height:44px;padding:10px 14px;margin-bottom:8px;border:1px solid var(--chat-line);border-radius:999px;background:var(--chat-panel);color:var(--chat-text);font:500 calc(14px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui);cursor:pointer}
 .page[data-theme="juniper"] .shell:has(> header[data-dm])>.chat{grid-area:1/1/2/3;min-width:0;margin-right:var(--rail-space,0px)}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .header{border:0;min-height:84px;padding:12px 0;flex-wrap:wrap}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .compactBrand{min-width:200px}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .lbMark{display:none}
-.page[data-theme="juniper"] .shell:has(> header[data-dm]) .roomHeaderTitle h1{font-size:calc(24px * var(--chat-text-scale,1))}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) .roomHeaderTitle h1{font-size:calc(24px * var(--chat-text-scale, 1))}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .headerActions{flex-wrap:wrap;max-width:100%;gap:6px}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .headerActions .headerInfo{width:auto;min-height:44px;padding:3px 13px 3px 8px;gap:7px;order:-1;white-space:nowrap}
 .page[data-theme="juniper"] .shell:has(> header[data-dm]) .headerActions > button:not([data-unread-dms]){box-shadow:none}
@@ -2786,7 +2786,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 }
 .page[data-theme="juniper"] .message{border:none;background:transparent}
 .page[data-theme="juniper"] .message[data-juniper-bot] .bodyBlock{justify-self:start;background:var(--chat-panel-raised);border-radius:5px 20px 20px;padding:9px 15px;max-width:100%}
-.page[data-theme="juniper"] .message .time{font:400 calc(13px * var(--chat-text-scale,1))/1.4 var(--chat-font-ui);letter-spacing:normal;color:var(--chat-muted);text-transform:none}
+.page[data-theme="juniper"] .message .time{font:400 calc(13px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui);letter-spacing:normal;color:var(--chat-muted);text-transform:none}
 .page[data-theme="juniper"][data-pane="false"] .message{--face:40px;grid-template-columns:var(--face) minmax(0,1fr) auto;column-gap:12px}
 .page[data-theme="juniper"][data-pane="false"] .message>.avatar{width:var(--face);height:var(--face)}
 .page[data-theme="juniper"] .phoneListBar h1{min-width:0}
@@ -2794,7 +2794,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .page[data-theme="juniper"] .phoneTitle .onlineCount i{display:none}
 @media(min-width:1100px){
 .page[data-theme="juniper"][data-pane="false"] .message{--face:46px;column-gap:16px}
-.page[data-theme="juniper"][data-pane="false"] .body{font-size:calc(16px * var(--chat-text-scale,1));line-height:1.5}
+.page[data-theme="juniper"][data-pane="false"] .body{font-size:calc(16px * var(--chat-text-scale, 1));line-height:1.5}
 .page[data-theme="juniper"][data-pane="true"] .message{grid-template-columns:30px minmax(0,1fr) auto;column-gap:10px}
 .page[data-theme="juniper"][data-pane="true"] .message>.avatar{width:30px;height:30px}
 .page[data-theme="juniper"][data-pane="true"] .message[data-bot="true"]{margin-inline:0;padding-inline:10px}
