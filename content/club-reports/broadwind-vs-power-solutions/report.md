@@ -17,7 +17,7 @@ The lessons reach well past these two stocks. You will see how an order book can
 
 **How to read it.** If you are short on time, read the short version, then sections 3, 5, 10 and 13. Facts carry a numbered source. Opinions are marked as opinions, and every scenario is a what-if, not a forecast.
 
-This is research to learn from. It is not advice to buy or sell either stock.
+This is research to learn from. It is not advice to buy or sell either stock. Rob Booker did not own shares of either company on December 28, 2026.
 
 [[glossary]]
 
