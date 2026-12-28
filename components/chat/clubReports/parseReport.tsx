@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { Calculator, Chart, Contents, type ChartData, type ReportData } from "./Interactive";
+import { Calculator, Chart, Contents, Video, type ChartData, type ReportData } from "./Interactive";
 import s from "./Report.module.css";
 
 function inline(text: string): ReactNode {
@@ -121,7 +121,7 @@ function blocks(body: string, data: ReportData, sources: boolean): ReactNode {
             </details>
           );
         if (block === "[[structure]]") return <Structure />;
-        if (block === "[[calculator]]")
+        if (block === "[[calculator]]" && data.calculator)
           return (
             <Calculator
               config={data.calculator}
@@ -187,16 +187,14 @@ export function parseReport(markdown: string, data: ReportData) {
     .split(/\s+/)
     .filter((w) => /[a-z0-9]/i.test(w)).length;
   return (
-    <main className={s.page}>
+    <>
       <header>
-        <div className={s.crumbs}>
-          <a href="/chat?room=club">Booker Stock Club</a> / Reports
-        </div>
         <h1>{title.slice(2).trim()}</h1>
         <div className={s.subtitle}>{sub}</div>
         <div className={s.byline}>
           {inline(byline)} · {Math.ceil(words / 220)} min read
         </div>
+        {data.video && <Video video={data.video} title={title.slice(2).trim()} />}
         <div className={s.tiles}>
           {data.tiles.map(([value, label]) => (
             <div key={label}>
@@ -217,6 +215,6 @@ export function parseReport(markdown: string, data: ReportData) {
           ))}
         </article>
       </div>
-    </main>
+    </>
   );
 }

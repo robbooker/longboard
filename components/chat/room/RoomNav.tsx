@@ -27,6 +27,7 @@ import {
 } from "../SidebarFold";
 import SidebarArrange, { ArrangeButton } from "../SidebarArrange";
 import type { ChatPage, ChatPageSuggestion } from "@/lib/chatPages";
+import { isResearchPage, RESEARCH_PAGE } from "@/lib/club/reports";
 import {
   FAQ_CHAT_PAGE,
   GAINERS_TABLE_PAGE,
@@ -158,6 +159,8 @@ export type RoomNavProps = {
   showFaq: boolean;
   /** #384: the Gainers Table and News Feed rows under Gainers (anyone with the Gainers room and a name). */
   showGainersPages?: boolean;
+  /** The Research row under Booker Stock Club (whoever has the club room and a name). */
+  showResearch?: boolean;
   /**
    * #406: the apps this member may use (the server decided, lib/chatApps.server.ts), listed in the
    * Apps section below the rooms. Each opens as a page with its own id (the Reader: "reader").
@@ -236,6 +239,7 @@ function RoomNav({
   waitingPageCount,
   showFaq,
   showGainersPages,
+  showResearch = false,
   apps,
   showInnerCircleUpgrade = false,
   showGoalGrid = false,
@@ -298,6 +302,8 @@ function RoomNav({
         ? hasGainersGroup
           ? "gainers"
           : null
+        : isResearchPage(openPageId)
+          ? "club"
         : pageRowIds.has(openPageId)
           ? "pages"
           : null
@@ -699,6 +705,28 @@ function RoomNav({
                 <ChatIcon name="link" size={14} /> Connect ShortScout
               </a>
             </div>
+          )}
+          {!groupFolded && group.fold === "club" && showResearch && (
+            <a
+              href={`/chat?page=${RESEARCH_PAGE}`}
+              onClick={(event) => {
+                event.preventDefault();
+                if (navigationBusy) return;
+                if (openPageId !== RESEARCH_PAGE) saveSnapshot();
+                setSearchOpen(false);
+                onOpenPage(RESEARCH_PAGE);
+              }}
+              aria-current={isResearchPage(openPageId) ? "page" : undefined}
+              data-chat-research
+            >
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials="R"
+                style={{ background: chatAvatarColor("page:research") }}
+              />
+              <span className={styles.roomRowText}>Research</span>
+            </a>
           )}
           {!groupFolded && group.fold === "community" && showFeaturesLink(isAdmin) && (
             <a {...DEV_BOARD_LINK} data-locked="true" aria-label="Features (private, opens in a new tab)">

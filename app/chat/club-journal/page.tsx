@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { report, visibleTo } from "@/lib/club/clubReport";
+import { researchPageId, visibleReports } from "@/lib/club/reports";
 import { redirect } from "next/navigation";
 import StockClubJournal from "@/components/chat/StockClubJournal";
 import { bookerTitle } from "@/lib/bookerTitle";
@@ -24,6 +24,7 @@ export default async function ClubJournalPage() {
   const journal = await loadMemberClubJournal();
   if (journal.status === "signed_out") redirect(CLUB_JOURNAL_LOGIN_URL);
   if (journal.status === "no_access") redirect(CLUB_JOURNAL_ACCESS_URL);
+  const report = journal.status === "ok" ? visibleReports(journal.admin)[0] : undefined;
   return (
     <StockClubJournal
       crumbs={
@@ -31,8 +32,8 @@ export default async function ClubJournalPage() {
           <Link href="/chat?room=club">Booker Stock Club</Link> / Journal
         </>
       }
-      reportLink={journal.status === "ok" && visibleTo(journal.admin) ? (
-        <Link href={`/chat/club-reports/${report.slug}`}>The Booker Report: Tiny vs. Bending Spoons{!report.released && " (Not released)"}</Link>
+      reportLink={report ? (
+        <Link href={"/chat?page=" + researchPageId(report.slug)}>The Booker Report: {report.title}{!report.released && " (Not released)"}</Link>
       ) : null}
       title="Journal"
       sub="Each day's picks, the time each was posted and the chart."
