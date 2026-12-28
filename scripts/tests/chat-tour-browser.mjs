@@ -77,12 +77,21 @@ async function finish(page, action, result, trigger) {
   await page.waitForSelector(panel, { hidden: true });
   if (trigger) await page.waitForFunction(sel => document.activeElement === document.querySelector(sel), {}, trigger);
 }
+// The server already draws the page as ready: a click or a key before React takes over is lost.
+const alive = (page, selector, prop) => page.waitForFunction((selector, prop) => {
+  const node = [...document.querySelectorAll(selector)].find(e => e.checkVisibility());
+  return !!node && Object.keys(node).some(k => k.startsWith('__reactProps$') && typeof node[k]?.[prop] === 'function');
+}, {}, selector, prop);
 async function menu(page) {
+  // Juniper moves the header's buttons into its top bar a moment after the page is drawn. A menu opened before the move closes.
+  if (await page.$('main[data-theme="juniper"]')) await page.waitForSelector('[data-juniper-bar] ' + settings, { visible: true });
+  await alive(page, settings, 'onClick');
   await page.click(settings);
   await page.waitForSelector('[data-start-tour]', { visible: true });
   await page.click('[data-start-tour]');
 }
 async function find(page) {
+  await alive(page, field, 'onChange');
   await page.type(field, 'tour');
   await page.waitForFunction(() => {
     const row = document.querySelector('[aria-label="Find results"] [role="option"]');
@@ -145,14 +154,20 @@ try {
     await verify(page, 'rooms', theme);
     await finish(page, () => page.keyboard.press('Escape'), 'skipped', settings);
   }
-  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-  await page.goto(base + '/chat?room=main', { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('main[data-tour-ready] [data-phone="true"]');
-  await page.waitForFunction(() => history.state?.chatPhone === 'conversation');
-  await page.evaluate(() => history.back());
-  await page.waitForFunction(sel => document.querySelector(sel)?.checkVisibility() && !document.querySelector(sel).closest('[inert]'), {}, field);
-  await find(page);
-  await run(page, true);
+  // A phone, in a tab of its own: a tab that turns from a computer into a phone keeps the computer's history.
+  const phone = await page.browserContext().newPage();
+  phone.on('pageerror', error => errors.push(error.message));
+  phone.setDefaultTimeout(60000);
+  await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await phone.goto(base + '/chat?room=main', { waitUntil: 'domcontentloaded' });
+  await phone.waitForSelector('main[data-tour-ready] [data-phone="true"]');
+  // A phone that opens a room's own link starts in the conversation; its Back button shows the list.
+  const back = 'button[aria-label="Back to all chats"]';
+  await alive(phone, back, 'onClick');
+  await phone.click(back);
+  await phone.waitForFunction(sel => document.querySelector(sel)?.checkVisibility() && !document.querySelector(sel).closest('[inert]'), {}, field);
+  await find(phone);
+  await run(phone, true);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
