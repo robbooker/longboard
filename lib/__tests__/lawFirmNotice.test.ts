@@ -54,6 +54,12 @@ describe("isLawFirmRelease: a stock's own press releases", () => {
     "Freight Taps Pomerantz LLP for Shareholder Litigation",
     "Freight Announces the Retention of Kaplan Fox to Review Trading Activity",
   ])("keeps a company's news of a firm it hired: %s", (title) => expect(isLawFirmRelease(title)).toBe(false));
+  it.each([
+    "Investors Seeking to be Appointed Lead Plaintiff Should Contact Rosen Law Firm",
+    "Freight Shareholders May Seek to Be Appointed Lead Plaintiff by January 19, 2027",
+    "Freight (NYSE: FRGT) Appoints New CFO – Hagens Berman",
+    "Freight Selects New Auditor, Halper Sadeh LLC Investigates",
+  ])("isn't fooled by words that also mean hiring: %s", (title) => expect(isLawFirmRelease(title)).toBe(true));
   it("knows an ad that names no firm", () => {
     expect(isLawFirmRelease("Did Freight Medical Concepts, Inc. Insiders Breach their Fiduciary Duties to Shareholders?")).toBe(true);
   });

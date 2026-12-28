@@ -312,6 +312,8 @@ export const TESTS = [
   { name: 'chat-name-apostrophes' },
   { name: 'chat-nav-width' },
   { name: 'chat-nested-reply-counts' },
+  // #383: bundles the page itself, so it needs no app server; nothing here reaches a news source.
+  { name: 'chat-news-feed', area: 'news', fixture: 'none', timeout: 240 },
   { name: 'chat-notification-formatting', area: 'bell', fixture: 'none' },
   { name: 'chat-notification-formatting-live', area: 'bell', fixture: 'chat-notification-formatting-fixture.mjs', db: 54553, portEnv: true },
   { name: 'chat-notification-list', area: 'bell' },
