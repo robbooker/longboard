@@ -783,6 +783,8 @@ const openProfile = (p) =>
     await waiter.setViewport(phone);
     await waiter.goto(base + '/chat/your-bot?bot=' + lunaId, { waitUntil: 'domcontentloaded' });
     await waitScreen(waiter, 'intro');
+    await clickButton(waiter, 'Connect your bot');
+    await waitScreen(waiter, 'name');
     await clickButton(waiter, 'Continue');
     await waitScreen(waiter, 'waiting');
     assert.match(await waiter.evaluate(() => document.body.innerText), /Choose Luna, reconnect and tap Allow\./);
