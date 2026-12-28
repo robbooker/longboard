@@ -232,3 +232,40 @@
 [data-theme="juniper"] .message { border-radius: 16px; }
 /* Linden: DM messages have the look's 8px corners. */
 [data-theme="linden"] .message { border-radius: 8px; }
+
+[data-theme="juniper"] .message[data-own] {
+  --face: 46px;
+  position:relative;
+  border:0;
+  background:transparent;
+  padding:4px 0 10px calc(var(--face) + 16px);
+  min-height:calc(var(--face) + 10px);
+}
+[data-theme="juniper"] .message .face {
+  position:absolute;
+  inset:4px auto auto 0;
+  display:grid;
+  place-items:center;
+  width:var(--face);
+  height:var(--face);
+  border-radius:50%;
+  color:var(--chat-on-fill);
+  font:600 calc(13px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+}
+[data-theme="juniper"] .message[data-continued] { min-height:0; padding-block:0 8px; }
+[data-theme="juniper"] .message:not([data-continued]) > .headerActions {
+  height:calc(20px * var(--chat-text-scale, 1));
+  align-self:center;
+  flex-wrap:nowrap;
+}
+[data-theme="juniper"] .message time { font-size:calc(13px * var(--chat-text-scale, 1)); }
+[data-theme="juniper"] .dayDivider { justify-content:center; }
+[data-theme="juniper"] .dayDivider::before, [data-theme="juniper"] .dayDivider::after { content:none; }
+[data-theme="juniper"] .dayDivider span { padding:6px 14px; border-radius:999px; background:var(--chat-panel-raised); }
+@media (hover:hover) and (pointer:fine) {
+  [data-theme="juniper"] .message:not(:hover,:focus-within,[data-reaction-open]) > .headerActions:not(:has(details[open],dialog[open],[data-feedback="true"])) { opacity:0; }
+}
+@media(max-width:1099px) {
+  [data-theme="juniper"] .message[data-own] { --face:40px; padding-left:52px; }
+}
+[data-theme="juniper"] .embedded[data-quad="true"] .message[data-own] { --face:30px; padding-left:40px; }

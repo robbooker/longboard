@@ -488,13 +488,13 @@ try{
   await context.close();
  }
  // Juniper and Linden: two more light looks, picked in Profile settings one after the other (Alice's
- // account holds Clean by now). Linden alone brings a font, and only once it is picked.
+ // account holds Clean by now). Each brings its own font, and only once it is picked.
  for(const L of [
-  {id:'juniper',label:'Juniper',from:'clean',ownFont:false,shell:'20px',heading:'none',
+  {id:'juniper',label:'Juniper',from:'clean',font:'Juniper Figtree',file:'/fonts/figtree/Figtree-var-latin.woff2',rule:'data-chat-juniper-font',shell:'20px',heading:'none',
    here:{fill:'rgb(247, 247, 247)',words:'rgb(34, 34, 34)',mark:/^rgb\(34, 34, 34\) 0px 0px 0px 2px inset$/},
-   box:{edge:'rgb(34, 34, 34)',ring:/^rgb\(34, 34, 34\) 0px 0px 0px 1px, rgba\(0, 0, 0, 0\.1\) 0px 4px 14px 0px$/,radius:24},
+   box:{edge:'rgb(34, 34, 34)',ring:/^rgb\(34, 34, 34\) 0px 0px 0px 1px, rgba\(0, 0, 0, 0\.1\) 0px 4px 14px 0px$/,radius:999},
    page:l=>l.page>0.95&&l.panel>0.95,pageSays:'a white panel on a white page'},
-  {id:'linden',label:'Linden',from:'juniper',ownFont:true,shell:'8px',heading:'uppercase',
+  {id:'linden',label:'Linden',from:'juniper',font:'Linden Inter',file:'/fonts/inter/Inter-var-latin.woff2',rule:'data-chat-linden-font',shell:'8px',heading:'uppercase',
    here:{fill:'rgb(255, 255, 255)',words:'rgb(58, 73, 212)',mark:/rgba\(52, 62, 92, 0\.09\) 0px 0px 0px 1px/},
    box:{edge:'rgb(75, 95, 230)',ring:/^rgba\(75, 95, 230, 0\.22\) 0px 0px 0px 4px$/,radius:8},
    page:l=>l.panel>0.95&&l.page>0.85&&l.page<l.panel,pageSays:'a white panel on a cool grey page'},
@@ -502,7 +502,7 @@ try{
   const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   const fontFiles=[];page.on('response',r=>{if(r.request().resourceType()==='font')fontFiles.push(new URL(r.url()).pathname);});
-  const lindenFiles=()=>fontFiles.filter(f=>f==='/fonts/inter/Inter-var-latin.woff2');
+  const ownFiles=()=>fontFiles.filter(f=>f===L.file);
   await page.setViewport(desktop);
   await signIn(page,base,'alice@example.test',{next:'/chat?room=main'});
   await page.waitForFunction(t=>document.querySelector('main[data-theme]')?.dataset.theme===t,{timeout:30000},L.from);
@@ -518,7 +518,7 @@ try{
   const rows=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>{const tops=bs.map(b=>Math.round(b.getBoundingClientRect().top));return [...new Set(tops)].map(t=>tops.filter(x=>x===t).length);});
   assert.deepEqual(rows,[3,3,3],`the theme grid ${rows}`);
   await page.evaluate(()=>document.fonts.ready);await sleep(300);
-  assert.deepEqual(lindenFiles(),[],`${L.from} does not download Linden's font`);
+  assert.deepEqual(ownFiles(),[],`${L.from} does not download ${L.label}'s font`);
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
   await page.click(button);
   await page.waitForFunction(t=>document.querySelector('main[data-theme]').dataset.theme===t,{},L.id);
@@ -529,15 +529,15 @@ try{
   assert.equal(await page.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),L.id);
   assert.ok((await context.cookies(`${base}/chat`)).some(c=>c.name==='longboard-chat-theme'&&c.value===L.id),'cookie for the first paint');
   await page.keyboard.press('Escape');await page.waitForSelector('dialog[open]',{hidden:true});
-  if(L.ownFont)await page.waitForFunction(()=>document.fonts.check('15px "Linden Inter"'),{timeout:15000});
+  await page.waitForFunction(f=>[...document.fonts].some(x=>x.family.replaceAll('"','')===f&&x.status==='loaded'),{timeout:15000},L.font);
   await page.evaluate(()=>document.fonts.ready);await sleep(500);
-  assert.equal(lindenFiles().length,L.ownFont?1:0,`${L.label}: Linden's font file ${fontFiles}`);
-  assert.equal(await page.evaluate(()=>document.querySelectorAll('style[data-chat-linden-font]').length),L.ownFont?1:0,`${L.label}: the font rule`);
+  assert.equal(ownFiles().length,1,`${L.label}: its font file ${fontFiles}`);
+  if(L.id==='juniper')assert.ok(!fontFiles.includes('/fonts/inter/Inter-var-latin.woff2'),`Juniper does not download Linden's font ${fontFiles}`);
+  assert.equal(await page.evaluate(a=>document.querySelectorAll(`style[${a}]`).length,L.rule),1,`${L.label}: the font rule`);
   const look=async()=>{
    const f=await fonts(page);
    for(const where of ['page','message','composer']){
-    if(L.ownFont)assert.match(f[where]??'',/^"Linden Inter", /,`${L.label} ${where}: ${f[where]}`);
-    else assert.doesNotMatch(f[where]??'',/Linden Inter/,`${L.label} ${where}: ${f[where]}`);
+    assert.ok((f[where]??'').startsWith(`"${L.font}", `),`${L.label} ${where}: ${f[where]}`);
    }
    for(const [where,family] of Object.entries(f))assert.doesNotMatch(family??'',/mono|JetBrains/i,`${L.label} ${where} is not monospace: ${family}`);
    const l=await page.evaluate(()=>{const lum=c=>{const [r,g,b]=c.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>{x/=255;return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};
@@ -559,7 +559,7 @@ try{
   await look();
   // The message box while it is typed in: the look's own edge and ring, on its own corners.
   await page.click('textarea[aria-label^="Message "]');await page.keyboard.type(`Looks like ${L.label}`);await sleep(300);
-  const box=await page.$eval('textarea[aria-label^="Message "]',e=>{const c=getComputedStyle(e.parentElement);return {edge:c.borderTopColor,ring:c.boxShadow,radius:parseFloat(c.borderTopLeftRadius)};});
+  const box=await page.$eval('textarea[aria-label^="Message "]',(e,theme)=>{const c=getComputedStyle(theme==="juniper"?e.parentElement.parentElement:e.parentElement);return {edge:c.borderTopColor,ring:c.boxShadow,radius:parseFloat(c.borderTopLeftRadius)};},L.id);
   assert.equal(box.edge,L.box.edge,`the message box's edge ${JSON.stringify(box)}`);
   assert.match(box.ring,L.box.ring,`and its ring ${JSON.stringify(box)}`);
   assert.equal(box.radius,L.box.radius,`and its corners ${JSON.stringify(box)}`);
@@ -571,11 +571,16 @@ try{
   await page.reload({waitUntil:'domcontentloaded'});
   assert.match(await (await firstPaint).text(),new RegExp(`<main[^>]*data-theme="${L.id}"`),`the server draws ${L.label} on the first paint`);
   await page.waitForFunction(()=>{const e=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());return !!e;},{timeout:60000});
-  if(L.ownFont)await page.waitForFunction(()=>document.fonts.check('15px "Linden Inter"'),{timeout:15000});
+  await page.waitForFunction(f=>[...document.fonts].some(x=>x.family.replaceAll('"','')===f&&x.status==='loaded'),{timeout:15000},L.font);
   await sleep(1500);
   assert.equal(await theme(page),L.id,`still ${L.label} after the reload`);
   await look();
   // The Gainers Table: its light look, with this look's headings.
+  // Juniper keeps the whole room list behind More.
+  if(L.id==='juniper'){
+   await page.click('[data-juniper-strip] button[aria-controls="chat-room-navigation"]');
+   await page.waitForSelector('#chat-room-navigation:not([inert])',{visible:true});await sleep(400);
+  }
   await openPage(page,'data-chat-gainers-table');
   await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:30000});
   assert.equal(await page.$eval('[data-gainers-table] thead th',th=>getComputedStyle(th).textTransform),L.heading,`${L.label}: table headings`);

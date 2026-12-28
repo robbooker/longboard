@@ -44,6 +44,7 @@ import { SendWaitText } from "./room/SendWaitText";
 export type RoomMessageRowProps = {
   unreadStart?: boolean;
   /** Continues the previous message's group: same person, minutes apart (name line hidden). */
+  juniperBot?: boolean;
   continued?: boolean;
   /** #331: part of a run of two or more messages from one person. */
   inGroup?: boolean;
@@ -116,6 +117,7 @@ const RoomMessageRow = memo(function RoomMessageRow(props: RoomMessageRowProps) 
 
 function RoomMessageRowContent({
   unreadStart,
+  juniperBot,
   continued = false,
   inGroup = false,
   groupHead = false,
@@ -361,6 +363,7 @@ function RoomMessageRowContent({
       data-send-retrying={(message.send_retrying && !message.send_error) || undefined}
       data-send-client-id={message.send_client_id}
       data-bot={message.bot_slug === "buddy" || undefined}
+      data-juniper-bot={juniperBot || undefined}
     >
       {unreadStart && <UnreadStart />}
       <AvatarTile className={styles.avatar} {...person} view />

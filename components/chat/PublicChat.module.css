@@ -2499,9 +2499,9 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 
 /* ---------------------------------------------------------------------------
    Juniper: a warm, friendly, rounded look. A white page and white panels, near-black ink, soft
-   cards (20px corners, one soft shadow), pill buttons and a pill message box, and one coral red:
-   the brighter #d8301f for fills (Send, unread counts, the pane being typed in) and the deeper
-   #b3261a wherever the red carries words (links, mentions), so they stay readable. What is
+   cards (20px corners, one soft shadow), pill buttons and a pill message box, and one crimson accent:
+   the brighter #dc1650 for fills (Send, unread counts, the pane being typed in) and the deeper
+   #b30f42 wherever the red carries words (links, mentions), so they stay readable. What is
    selected is drawn in the ink colour: a black outline around the room you are in, a black pill
    for the view you are in. Alerts are a deep crimson kept apart from the accent; gains are green.
    It is set in the app's own sans; no font is downloaded. Every colour is checked by
@@ -2515,10 +2515,10 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   --chat-text: #222222;
   --chat-muted: #6a6a6a;
   --chat-dim: #6a6a6a;
-  --chat-palm: #b3261a;
-  --chat-palm-fill: #d8301f;
+  --chat-palm: #b30f42;
+  --chat-palm-fill: #dc1650;
   --chat-on-fill: #ffffff;
-  --chat-accent: #d8301f;
+  --chat-accent: #dc1650;
   /* Hover and soft selection: a quiet grey, not a tint of the red. */
   --chat-palm-soft: rgba(34, 34, 34, 0.05);
   --chat-success: #00660a;
@@ -2530,20 +2530,22 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   --chat-shadow: rgba(0, 0, 0, 0.12);
   --chat-draft: #8a5300;
   --chat-scrim: rgba(0, 0, 0, 0.4);
-  /* DMs: theirs on a pale grey block, yours a breath pinker with a pale pink edge. */
-  --chat-dm-sent-bg: #ffb3a6;
+  /* Keep the DM control surfaces legible beside the unboxed messages. */
+  --chat-dm-sent-bg: #ffb3cc;
   --chat-dm-sent-text: #222222;
   --chat-dm-sent-muted: #6a6a6a;
-  --chat-dm-sent-link: #b3261a;
+  --chat-dm-sent-link: #b30f42;
   --chat-dm-sent-border: #f5c9d2;
   --chat-dm-received-bg: #f7f7f7;
   --chat-dm-received-text: #222222;
   --chat-dm-received-muted: #6a6a6a;
-  --chat-dm-received-link: #b3261a;
+  --chat-dm-received-link: #b30f42;
   --chat-dm-received-border: #ebebeb;
+  --chat-font-ui: "Juniper Figtree", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ui-radius-sm: 10px;
   --ui-radius-md: 16px;
   background: var(--chat-bg);
+  font-family: var(--chat-font-ui);
 }
 
 /* The main panel: a soft white card. */
@@ -2556,7 +2558,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="juniper"] .replyPanel > header { border-bottom-color: color-mix(in srgb, var(--chat-line) 59%, var(--chat-panel)); background: var(--chat-header); box-shadow: none; }
 :is(.page, .themeScope)[data-theme="juniper"] .composerWrap { border-top-color: transparent; }
 :is(.page, .themeScope)[data-theme="juniper"] .palmMark { border-color: var(--chat-line); background: var(--chat-panel-raised); box-shadow: none; }
-:is(.page, .themeScope)[data-theme="juniper"] .lbMark { border-color: transparent; border-radius: 12px; background: linear-gradient(135deg, var(--chat-palm-fill), #d42a4c); color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="juniper"] .lbMark { border-color: transparent; border-radius: 12px; background: var(--chat-palm-fill); color: var(--chat-on-fill); }
 
 /* Menus and dialogs sit a layer above: 20px corners and one soft shadow. */
 :is(.page, .themeScope)[data-theme="juniper"] .headerMenuPanel,
@@ -2579,7 +2581,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="juniper"] .headerActions > button:not([data-unread-dms]):hover { background: var(--chat-panel-raised); }
 :is(.page, .themeScope)[data-theme="juniper"] .menuItem { border-radius: 12px; }
 :is(.page, .themeScope)[data-theme="juniper"] .menuItem[aria-pressed="true"] { background: var(--chat-panel-raised); color: var(--chat-text); box-shadow: inset 0 0 0 2px var(--chat-text); font-weight: 600; }
-:is(.page, .themeScope)[data-theme="juniper"] .primaryButton { border-color: transparent; border-radius: 12px; background: linear-gradient(90deg, var(--chat-palm-fill), #d42a4c); color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="juniper"] .primaryButton { border-color: transparent; border-radius: 12px; background: var(--chat-palm-fill); color: var(--chat-on-fill); }
 :is(.page, .themeScope)[data-theme="juniper"] .primaryButton[data-state="success"] { background: var(--chat-success); color: var(--chat-on-fill); }
 :is(.page, .themeScope)[data-theme="juniper"] .primaryButton[data-state="error"] { background: var(--chat-error); color: #ffffff; }
 :is(.page, .themeScope)[data-theme="juniper"] .activityBadge { background: var(--chat-palm-fill); color: var(--chat-on-fill); }
@@ -2745,4 +2747,80 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 @media not all and (max-width: 40rem) and (pointer: coarse) {
   :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] { background: var(--chat-panel); color: var(--chat-palm); border-color: transparent; font-weight: 600; box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05); }
   :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
+}
+
+/* Reserve both rows even before the room shortcuts and toolbar load. */
+@media(min-width:1100px){
+.page[data-theme="juniper"][data-pane="false"]:not([data-popout="true"]):not([data-stage]){
+  padding:0; --top:88px; --strip:86px; --gutter:clamp(22px,2.8vw,46px);
+}
+.page[data-theme="juniper"][data-pane="false"]:not([data-popout="true"]):not([data-stage]) .shell{
+  max-width:none; height:100dvh; border:none; box-shadow:none;
+  padding:calc(var(--top) + var(--strip)) var(--gutter) 0;
+  /* Keep the existing three-track resize model. Chat spans the drawer track even while it is open. */
+  --drawer:var(--chat-left-width,240px);
+  grid-template-columns:var(--drawer) var(--rest,minmax(0,1fr));
+  grid-template-rows:minmax(0,1fr);
+}
+.page[data-theme="juniper"] .shell:has(> [data-juniper-rail]){--rail-space:calc(420px + var(--gutter))}
+.page[data-theme="juniper"] .shell:has(> header[data-dm])[data-reply-open="true"]{--rest:minmax(360px,1fr) minmax(300px,var(--chat-right-width,350px))}
+.page[data-theme="juniper"] .shell:has(> header[data-dm])>[data-chat-column-handle="left"]{
+  display:none;grid-column:auto;grid-row:auto;left:calc(var(--drawer) - 2px);z-index:23;
+}
+.page[data-theme="juniper"] .shell:has(> header[data-dm])[data-nav-open="true"]>[data-chat-column-handle="left"]{display:block}
+.page[data-theme="juniper"] .shell:has(> header[data-dm])>.roomTabs{
+  position:absolute;inset:0 auto 0 0;width:var(--drawer);z-index:22;box-shadow:8px 0 20px var(--chat-shadow);
+}
+.page[data-theme="juniper"] .shell[data-nav-open="false"]:has(> header[data-dm])>.roomTabs{transform:translateX(-110%)}
+.page[data-theme="juniper"] .shell:has(> header[data-dm])>.roomTabs .mobileNavBack{display:block;min-height:44px;padding:10px 14px;margin-bottom:8px;border:1px solid var(--chat-line);border-radius:999px;background:var(--chat-panel);color:var(--chat-text);font:500 calc(14px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui);cursor:pointer}
+.page[data-theme="juniper"] .shell:has(> header[data-dm])>.chat{grid-area:1/1/2/3;min-width:0;margin-right:var(--rail-space,0px)}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) .header{border:0;min-height:84px;padding:12px 0;flex-wrap:wrap}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) .compactBrand{min-width:200px}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) .lbMark{display:none}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) .roomHeaderTitle h1{font-size:calc(24px * var(--chat-text-scale, 1))}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) .headerActions{flex-wrap:wrap;max-width:100%;gap:6px}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) .headerActions .headerInfo{width:auto;min-height:44px;padding:3px 13px 3px 8px;gap:7px;order:-1;white-space:nowrap}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) .headerActions > button:not([data-unread-dms]){box-shadow:none}
+.page[data-theme="juniper"] .shell:has(> header[data-dm]) :is(.messages,.composerWrap){padding-inline:2px}
+}
+@media(min-width:1100px) and (max-height:760px){
+.page[data-theme="juniper"][data-pane="false"]:not([data-popout="true"]):not([data-stage]){--top:66px;--strip:68px}
+}
+.page[data-theme="juniper"] .message{border:none;background:transparent}
+.page[data-theme="juniper"] .message[data-juniper-bot] .bodyBlock{justify-self:start;background:var(--chat-panel-raised);border-radius:5px 20px 20px;padding:9px 15px;max-width:100%}
+.page[data-theme="juniper"] .message .time{font:400 calc(13px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui);letter-spacing:normal;color:var(--chat-muted);text-transform:none}
+.page[data-theme="juniper"][data-pane="false"] .message{--face:40px;grid-template-columns:var(--face) minmax(0,1fr) auto;column-gap:12px}
+.page[data-theme="juniper"][data-pane="false"] .message>.avatar{width:var(--face);height:var(--face)}
+.page[data-theme="juniper"] .phoneListBar h1{min-width:0}
+.page[data-theme="juniper"] .phoneTitle .onlineCount{display:block;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.page[data-theme="juniper"] .phoneTitle .onlineCount i{display:none}
+@media(min-width:1100px){
+.page[data-theme="juniper"][data-pane="false"] .message{--face:46px;column-gap:16px}
+.page[data-theme="juniper"][data-pane="false"] .body{font-size:calc(16px * var(--chat-text-scale, 1));line-height:1.5}
+.page[data-theme="juniper"][data-pane="true"] .message{grid-template-columns:30px minmax(0,1fr) auto;column-gap:10px}
+.page[data-theme="juniper"][data-pane="true"] .message>.avatar{width:30px;height:30px}
+.page[data-theme="juniper"][data-pane="true"] .message[data-bot="true"]{margin-inline:0;padding-inline:10px}
+}
+
+/* Keep the name and time in charge of line height. The action targets retain their full size. */
+.page[data-theme="juniper"] .message:not([data-continued]) > .messageMeta {
+  height: calc(20px * var(--chat-text-scale, 1));
+  align-self: center;
+  flex-wrap: nowrap;
+  z-index: 1;
+}
+.page[data-theme="juniper"] .message:not([data-continued]) > .messageIdentity { line-height: 1.3; }
+.page[data-theme="juniper"] .message[data-own]::before { content:none; }
+.page[data-theme="juniper"] .roomHeaderTitle .onlineCount i { display:none; }
+@media (min-width:1100px) {
+  .page[data-theme="juniper"] .shell[data-nav-open="false"]:has(> header[data-dm]) > .roomTabs { box-shadow:none; }
+  .page[data-theme="juniper"] .shell:has(> [data-juniper-rail] [data-juniper-watch]) .headerActions .stageLive { display:none; }
+  [data-theme="juniper"] .stageLive[data-compact], [data-theme="juniper"] .headerActions > .stageLive {
+    min-height:44px; padding:0 14px; border:1px solid var(--chat-line); border-radius:999px;
+    color:var(--chat-text); background:var(--chat-panel);
+  }
+  [data-theme="juniper"] .stageLive b {
+    padding:0; font:inherit; color:inherit; background:none; letter-spacing:normal; gap:8px;
+  }
+  [data-theme="juniper"] .stageLive b i { background:var(--chat-palm-fill); width:8px; height:8px; animation:none; }
 }

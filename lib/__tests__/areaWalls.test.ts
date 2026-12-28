@@ -387,9 +387,9 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.stats.ms).toBeLessThan(10_000);
   });
 
-  it("has the twenty-seven areas, each with files, public files and a reason on every allowed crossing", () => {
+  it("has the twenty-eight areas, each with files, public files and a reason on every allowed crossing", () => {
     const result = checkAreaWalls({ root, config });
-    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid"]);
+    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid"]);
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
     // Search has one page; nothing outside imports What's New at all; Runner Risk Watch offers the chat one wording file.
     // Tasks has one: who may open it. Its own list is on no page now (the Tasks card shows the owner's task site).
@@ -406,7 +406,8 @@ describe("the real repo", { timeout: 30_000 }, () => {
     // Clarity is 10: three routes, the review, dictation, the hook, the DM screen's public file and three lib files.
     // Radio is 8: three routes, the control, the browser player and three lib files.
     // The Goal Grid is 14: the page, two routes, five page files and six lib files.
-    const fewestFiles: Record<string, number> = { goalgrid: 14, tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8, helper: 12, features: 10, deskstrip: 5, polls: 5, news: 6, clarity: 10, radio: 8 };
+    // Juniper is 5: the bar, the icons, the room row, and its two public files.
+    const fewestFiles: Record<string, number> = { juniper: 5, goalgrid: 14, tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8, helper: 12, features: 10, deskstrip: 5, polls: 5, news: 6, clarity: 10, radio: 8 };
     for (const area of result.areas) {
       expect(area.files.length, area.id).toBeGreaterThanOrEqual(fewestFiles[area.id] ?? 15);
       expect(area.public.length, area.id).toBeGreaterThanOrEqual(fewestPublic[area.id] ?? 2);
@@ -481,8 +482,8 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const areas = testAreas(root);
 
-  it("knows the twenty-seven areas and the Trading Desk", () => {
-    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "desk"]);
+  it("knows the twenty-eight areas and the Trading Desk", () => {
+    expect(areas.map((area: { id: string }) => area.id)).toEqual(["juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "desk"]);
   });
 
   it("finds an area's unit tests by what they import", () => {

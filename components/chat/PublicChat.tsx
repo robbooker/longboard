@@ -1,4 +1,5 @@
 "use client";
+import { showJuniper } from "./juniper/layout";
 import {
   revealPinnedMessage,
   watchPinnedMessageIntent,
@@ -6,6 +7,7 @@ import {
 } from "@/lib/chatPinnedMessageJump";
 import { takeEarlyDraft } from "@/lib/chatEarlyDraft";
 import { useChatScrollIntent } from "./hooks/useChatScrollIntent";
+import { topHost, useDesktop } from "./juniper/lazy";
 import { useStageStatus } from "./hooks/useStageStatus";
 import { useStagePhone } from "./hooks/useStagePhone";
 import { STAGE_PHONE_QUERY, isStageRoom, stageLiveBadge, stagePhoneReachable, stageReachable } from "@/lib/chatStageLive";
@@ -2391,6 +2393,11 @@ function PublicChatContent({
   );
 
   const { theme, palette, themeReady } = useChatTheme(initialTheme);
+  const juniper = showJuniper(theme, !!pane, popout, stageOpen);
+  const desktopJuniper = useDesktop(juniper ? theme : "");
+  const [barHost, setBarHost] = useState<HTMLElement | null>(null);
+  const [watchHost, setWatchHost] = useState<HTMLDivElement | null>(null);
+  const [searchRequest, requestSearch] = useState<{ query: string }>();
 
   useEffect(() => {
     let cancelled = false;
@@ -3201,6 +3208,7 @@ function PublicChatContent({
         // Before the first check a phone already shows the list for plain /chat (no flash).
         data-phone-start={phoneStart ? "list" : undefined}
       >
+        {juniper && <header data-dm={inlineDm} className={topHost} ref={setBarHost} inert={infoOpen} />}
         {stageOpen && stagePhone && (
           <StagePhone
             room={room}
@@ -3266,6 +3274,10 @@ function PublicChatContent({
             overlayOpen={mobileReplies && mobileNavOpen && !phone}
           >
           <RoomNav
+            juniper={juniper}
+            watchHost={watchHost}
+            liveHere={stage.state === "live" || stage.studio}
+            phoneWatch={stagePhone && stageVideoHere ? (stage.state === "live" ? goLive : stage.studio ? watchStudio : undefined) : undefined}
             navRef={navRef}
             room={room}
             roomCaption={roomCaption}
@@ -3331,6 +3343,16 @@ function PublicChatContent({
           {!pane && (
             <ChatHeaderGuard room={room} onShowRooms={phone ? phoneBack : mobileReplies ? () => setMobileNavOpen(true) : undefined}>
             <ChatHeader
+              juniper={juniper ? {
+                host: desktopJuniper ? barHost : null, caption: roomCaption, online: onlineMemberIds, messages,
+                search: (query) => {
+                  requestSearch({ query });
+                  setRoomSelection((value) => value + 1);
+                  setDmTarget(null);
+                  setSearchOpen(true);
+                  setMobileNavOpen(false);
+                },
+              } : undefined}
               inlineDm={inlineDm}
               navTrigger={navTrigger}
               room={room}
@@ -3417,6 +3439,7 @@ function PublicChatContent({
             />
             </ChatHeaderGuard>
           )}
+          {juniper && phone && <div ref={setWatchHost} />}
           {phone && (
             // Swipe in from the left edge to go back to the list (UI-PHONE-NAV).
             <div
@@ -3450,6 +3473,7 @@ function PublicChatContent({
             {(searchVisited || (searchActive && !inlineDm)) && (
               <PanelErrorBoundary name="Search">
               <ChatSearch
+                request={searchRequest}
                 key={JSON.stringify([accountId, member?.id, room, allowedRooms, canUseAi])}
                 room={room}
                 allowedRooms={allowedRooms}
@@ -3465,7 +3489,7 @@ function PublicChatContent({
               {chatPage!.id === FAQ_CHAT_PAGE ? (
                 <PanelErrorBoundary key="faq" name="FAQ page"><ChatFaqPage /></PanelErrorBoundary>
               ) : chatPage!.id === GAINERS_TABLE_PAGE ? (
-                <PanelErrorBoundary key="gainers-table" name="Gainers Table page"><ChatGainersTable /></PanelErrorBoundary>
+                <PanelErrorBoundary key="gainers-table" name="Gainers Table page"><ChatGainersTable juniper={theme === "juniper"} /></PanelErrorBoundary>
               ) : chatPage!.id === NEWS_FEED_PAGE ? (
                 <PanelErrorBoundary key="news-feed" name="News Feed page"><ChatNewsFeed /></PanelErrorBoundary>
               ) : chatPage!.id === READER_PAGE ? (
@@ -3644,6 +3668,7 @@ function PublicChatContent({
                     )}
                     <PanelErrorBoundary name="Message list" label="The messages" offerReload resetKey={room}>
                     <RoomMessageList
+                      juniper={theme === "juniper"}
                       loading={loading}
                       messages={outboxMessages}
                       limit={rowLimit}
@@ -4823,6 +4848,7 @@ export default function PublicChat(props: PublicChatProps) {
                 onError={onDmInboxError}
               >
               <DirectInbox
+                juniper={theme === "juniper"}
                 notificationActive={props.pane?.active !== false}
                 skipLatestRef={dmSkipLatest}
                 onAtLatestChange={setDmAtLatest}
