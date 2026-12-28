@@ -4,7 +4,7 @@
 // Persists refreshed sealed tokens (checking save results) and marks reconnect only on definitive
 // refresh refusal.
 import { deskFromTradeZero, type DeskView } from "@/lib/tradingDesk";
-import { parseTradeZeroAccounts, tradeZeroFeedFromRelay, type TradeZeroAccountSummary } from "@/lib/tradeZeroMapper";
+import { hasTradeZeroList, parseTradeZeroAccounts, tradeZeroFeedFromRelay, type TradeZeroAccountSummary } from "@/lib/tradeZeroMapper";
 import { findTradeZeroAppPlacedOrderIds, reconcileTradeZeroOpenOrders } from "@/lib/tradeZeroOrderLog";
 import { extractTradeZeroOrderStatuses, type TradeZeroRouteInfo } from "@/lib/tradeZeroOrders";
 import { readTradeZeroRelay, type RelayCallOptions, type RelayReadResult } from "@/lib/tradeZeroRelay";
@@ -44,7 +44,9 @@ type BackoffEntry = { at: number; until: number; result: LoadedTradeZeroDeskOk }
 type RoutesCacheEntry = { at: number; routes: TradeZeroRouteInfo[] };
 
 const cache = new Map<string, CacheEntry>();
-const lastGood = new Map<string, LoadedTradeZeroDeskOk>();
+const lastGood = new Map<string, { sequence: number; result: LoadedTradeZeroDeskOk }>();
+let readSequence = 0;
+const shapeLogUntil = new Map<string, number>();
 const retryBackoff = new Map<string, BackoffEntry>();
 const inflight = new Map<string, Promise<LoadedTradeZeroDesk>>();
 const routesCache = new Map<string, RoutesCacheEntry>();
@@ -91,6 +93,7 @@ export function invalidateTradeZeroDeskCache(userId?: string): void {
     globalEpoch += 1;
     cache.clear();
     lastGood.clear();
+    shapeLogUntil.clear();
     retryBackoff.clear();
     inflight.clear();
     routesCache.clear();
@@ -150,7 +153,7 @@ export type TradeZeroDeskViewer = "owner" | "member";
  * connection (never connected, or it needs renewing). No positions, orders, activity or figures.
  */
 export function emptyTradeZeroDesk(env: TradeZeroEnv | null, nowMs = Date.now()): DeskView {
-  return deskFromTradeZero(
+  const desk = deskFromTradeZero(
     tradeZeroFeedFromRelay({
       accountRaw: null,
       positionsRaw: [],
@@ -161,6 +164,12 @@ export function emptyTradeZeroDesk(env: TradeZeroEnv | null, nowMs = Date.now())
       errors: [],
     }),
   );
+  return {
+    ...desk,
+    updatedAt: null,
+    readAt: { positions: null, orders: null, account: null, pnl: null },
+    account: { ...desk.account, openPnl: null },
+  };
 }
 
 export type LoadTradeZeroDeskDeps = {
@@ -199,18 +208,9 @@ function buildUnavailableResult(
       unavailable: true,
     };
   }
-  const feed = tradeZeroFeedFromRelay({
-    accountRaw: null,
-    positionsRaw: [],
-    pnlRaw: null,
-    ordersRaw: [],
-    env: connection.env,
-    updatedAt: new Date(nowMs).toISOString(),
-    errors: [TRADEZERO_UNAVAILABLE_NOTE],
-  });
   return {
     kind: "ok",
-    desk: deskFromTradeZero(feed),
+    desk: { ...emptyTradeZeroDesk(connection.env, nowMs), feedErrors: [TRADEZERO_UNAVAILABLE_NOTE] },
     accountId: connection.accountId,
     accounts: [],
     unavailable: true,
@@ -261,11 +261,17 @@ export function loadTradeZeroDesk(
   const startedAt = nowMs;
   // Reuse the last good desk only for the account this connection now shows (another server
   // instance may have switched accounts since this one saved it).
-  const keptGood = lastGood.get(goodKey(connection));
+  const sequence = ++readSequence;
+  const savedKey = goodKey(connection);
+  const keptGood = lastGood.get(savedKey)?.result;
   const priorGood =
     keptGood && (connection.accountId === null || keptGood.accountId === connection.accountId) ? keptGood : undefined;
 
   const isStillCurrent = () =>
+    // Order invalidation removes the pending read. Automatic account selection can also
+    // leave two cache keys writing to the same connection's last good reading.
+    inflight.get(key) === promise &&
+    (lastGood.get(savedKey)?.sequence ?? 0) < sequence &&
     globalEpoch === startGlobalEpoch &&
     (userEpoch.get(connection.userId) ?? 0) === startUserEpoch &&
     lastSeenGeneration.get(connection.userId) === connection.generation;
@@ -280,6 +286,8 @@ export function loadTradeZeroDesk(
         } else if (fetched.retryable) {
           const finishedAt = now();
           cache.delete(key);
+          // A retryable partial response may still contain a first good positions or orders read.
+          if (fetched.result.desk.updatedAt) lastGood.set(savedKey, { sequence, result: fetched.result });
           retryBackoff.set(key, {
             at: finishedAt,
             until: finishedAt + TRADEZERO_RETRY_BACKOFF_MS,
@@ -288,7 +296,7 @@ export function loadTradeZeroDesk(
         } else {
           retryBackoff.delete(key);
           cache.set(key, { at: startedAt, result: fetched.result });
-          lastGood.set(goodKey(connection), fetched.result);
+          lastGood.set(savedKey, { sequence, result: fetched.result });
         }
       }
       return fetched.result;
@@ -395,6 +403,7 @@ async function fetchTradeZeroDeskUncached(
   // Step 1: Read /v1/api/accounts first. This both lists accounts and refreshes a near-expiry token
   // once cleanly before fanning out the parallel per-account reads.
   const accountsRes = await readRelay({ sealed: currentSealed, path: "/v1/api/accounts" }, relayOptions);
+  const accountsAt = new Date(now()).toISOString();
   trackSealed(accountsRes);
   if (!accountsRes.ok && accountsRes.reconnect) {
     return handleReconnect("accounts_reconnect");
@@ -450,18 +459,25 @@ async function fetchTradeZeroDeskUncached(
   }
 
   let accountRaw: unknown = chosen?.raw ?? null;
-  let positionsRaw: unknown = [];
+  let positionsRaw: unknown = null;
   let pnlRaw: unknown = null;
-  let ordersRaw: unknown = [];
+  let ordersRaw: unknown = null;
   let sawRetryable = false;
+  const prior = priorGood?.accountId === activeAccountId ? priorGood.desk : undefined;
+  const readAt: NonNullable<DeskView["readAt"]> = { positions: null, orders: null, account: null, pnl: null };
 
   // Step 2: Parallel reads for the active account.
   if (activeAccountId) {
+    // Timestamp each response before waiting for slower siblings or order reconciliation.
+    const read = async (path: string) => {
+      const result = await readRelay({ sealed: currentSealed, path }, relayOptions);
+      return { ...result, at: new Date(now()).toISOString() };
+    };
     const [accountDetailRes, positionsRes, pnlRes, ordersRes] = await Promise.all([
-      readRelay({ sealed: currentSealed, path: `/v1/api/account/${activeAccountId}` }, relayOptions),
-      readRelay({ sealed: currentSealed, path: `/v1/api/accounts/${activeAccountId}/positions` }, relayOptions),
-      readRelay({ sealed: currentSealed, path: `/v1/api/accounts/${activeAccountId}/pnl` }, relayOptions),
-      readRelay({ sealed: currentSealed, path: `/v1/api/accounts/${activeAccountId}/orders` }, relayOptions),
+      read(`/v1/api/account/${activeAccountId}`),
+      read(`/v1/api/accounts/${activeAccountId}/positions`),
+      read(`/v1/api/accounts/${activeAccountId}/pnl`),
+      read(`/v1/api/accounts/${activeAccountId}/orders`),
     ]);
 
     const batch = [
@@ -493,18 +509,27 @@ async function fetchTradeZeroDeskUncached(
       }
     }
 
-    // A failed positions / P&L / orders read must not wipe what the desk already showed: keep the
-    // last good desk for this account (with its own, older time, so the desk shows it as stale).
-    const datasetFailed = [positionsRes, pnlRes, ordersRes].some((r) => !(r.ok && r.status < 400));
-    if (datasetFailed && priorGood && priorGood.accountId === activeAccountId) {
-      await persistSealedIfChanged("detail_partial_seal_save");
-      return { result: buildUnavailableResult(connection, priorGood, now()), retryable: true };
-    }
-
     const pushUnavailableOnce = () => {
       if (!errors.includes(TRADEZERO_UNAVAILABLE_NOTE)) {
         errors.push(TRADEZERO_UNAVAILABLE_NOTE);
       }
+    };
+
+    const logUnknownList = (endpoint: "positions" | "orders", data: unknown) => {
+      const at = now();
+      const key = goodKey(connection);
+      if ((shapeLogUntil.get(key) ?? 0) > at) return;
+      shapeLogUntil.forEach((until, id) => {
+        if (until <= at) shapeLogUntil.delete(id);
+      });
+      shapeLogUntil.set(key, at + 3_600_000);
+      // Never serialize the body. Dynamic keys can themselves be account numbers or IDs.
+      const type = data === null ? "null" : typeof data;
+      const keys = data && typeof data === "object"
+        ? Object.keys(data).filter((name) => /^[a-zA-Z_]{1,48}$/.test(name) &&
+            ![activeAccountId, connection.userId, connection.generation].includes(name)).slice(0, 20)
+        : [];
+      log(JSON.stringify({ endpoint, type, keys }));
     };
 
     const errorOf = (res: RelayReadResult): string =>
@@ -512,6 +537,7 @@ async function fetchTradeZeroDeskUncached(
 
     if (accountDetailRes.ok && accountDetailRes.status < 400 && accountDetailRes.data) {
       accountRaw = accountDetailRes.data;
+      readAt.account = accountDetailRes.at;
     } else if (isRetryableReadFailure(accountDetailRes)) {
       pushUnavailableOnce();
     } else if (!accountDetailRes.ok) {
@@ -520,9 +546,11 @@ async function fetchTradeZeroDeskUncached(
       errors.push(`Account: HTTP ${accountDetailRes.status}`);
     }
 
-    if (positionsRes.ok && positionsRes.status < 400) {
+    if (positionsRes.ok && positionsRes.status < 400 && hasTradeZeroList(positionsRes.data, "positions")) {
+      readAt.positions = positionsRes.at;
       positionsRaw = positionsRes.data;
-    } else if (isRetryableReadFailure(positionsRes)) {
+    } else if (isRetryableReadFailure(positionsRes) || (positionsRes.ok && positionsRes.status < 400)) {
+      if (positionsRes.ok && positionsRes.status === 200) logUnknownList("positions", positionsRes.data);
       pushUnavailableOnce();
     } else if (!positionsRes.ok) {
       errors.push(`Positions: ${errorOf(positionsRes)}`);
@@ -530,9 +558,10 @@ async function fetchTradeZeroDeskUncached(
       errors.push(`Positions: HTTP ${positionsRes.status}`);
     }
 
-    if (pnlRes.ok && pnlRes.status < 400) {
+    if (pnlRes.ok && pnlRes.status < 400 && pnlRes.data && typeof pnlRes.data === "object" && !Array.isArray(pnlRes.data)) {
+      readAt.pnl = pnlRes.at;
       pnlRaw = pnlRes.data;
-    } else if (isRetryableReadFailure(pnlRes)) {
+    } else if (isRetryableReadFailure(pnlRes) || (pnlRes.ok && pnlRes.status < 400)) {
       pushUnavailableOnce();
     } else if (!pnlRes.ok) {
       errors.push(`P&L: ${errorOf(pnlRes)}`);
@@ -540,9 +569,11 @@ async function fetchTradeZeroDeskUncached(
       errors.push(`P&L: HTTP ${pnlRes.status}`);
     }
 
-    if (ordersRes.ok && ordersRes.status < 400) {
+    if (ordersRes.ok && ordersRes.status < 400 && hasTradeZeroList(ordersRes.data, "orders")) {
+      readAt.orders = ordersRes.at;
       ordersRaw = ordersRes.data;
-    } else if (isRetryableReadFailure(ordersRes)) {
+    } else if (isRetryableReadFailure(ordersRes) || (ordersRes.ok && ordersRes.status < 400)) {
+      if (ordersRes.ok && ordersRes.status === 200) logUnknownList("orders", ordersRes.data);
       pushUnavailableOnce();
     } else if (!ordersRes.ok) {
       errors.push(`Orders: ${errorOf(ordersRes)}`);
@@ -567,7 +598,7 @@ async function fetchTradeZeroDeskUncached(
     errors,
   });
 
-  let desk = deskFromTradeZero(feed);
+  let desk: DeskView = deskFromTradeZero(feed);
   if ((deps.viewer ?? "owner") === "member") {
     const findAppPlaced = deps.findAppPlacedOrderIds ?? findTradeZeroAppPlacedOrderIds;
     const mine =
@@ -576,6 +607,62 @@ async function fetchTradeZeroDeskUncached(
         : new Set<string>();
     desk = { ...desk, orders: desk.orders.map((o) => ({ ...o, placedBy: mine.has(o.id) ? ("You" as const) : null })) };
   }
+
+  // Only combine data for this account. Never join old position P&L to new share quantities.
+  if (desk.account.equity === null && desk.account.buyingPower === null) {
+    readAt.account = null;
+  } else {
+    readAt.account ??= accountsAt;
+  }
+  if (feed.pnl.dayPnl === null && feed.pnl.dayUnrealized === null && feed.pnl.totalUnrealized === null &&
+      feed.pnl.exposure === null && !feed.pnl.pnl.length) readAt.pnl = null;
+  if (!desk.feedErrors.length && ((!readAt.account && prior?.readAt?.account) || (!readAt.pnl && prior?.readAt?.pnl))) {
+    desk.feedErrors = [TRADEZERO_UNAVAILABLE_NOTE];
+  }
+  if (!readAt.account && prior?.readAt?.account) {
+    desk.account.equity = prior.account.equity;
+    desk.account.buyingPower = prior.account.buyingPower;
+    readAt.account = prior.readAt.account;
+  }
+  desk.account.reportedExposure = feed.pnl.exposure || null;
+  if (!readAt.pnl && prior?.readAt?.pnl) {
+    // A previous mark belongs only to the same holdings, regardless of row order.
+    const previous = new Map(prior.positions.map((p) => [p.id, p]));
+    const unchanged = !readAt.positions || (prior.readAt.positions && previous.size === prior.positions.length && desk.positions.length === previous.size &&
+      desk.positions.every((p) => {
+        const old = previous.get(p.id);
+        previous.delete(p.id);
+        return old && old.symbol === p.symbol && old.side === p.side && old.shares === p.shares && old.avgPrice === p.avgPrice;
+      }));
+    if (unchanged) {
+      desk.positions = prior.positions;
+      desk.totals = prior.totals;
+      desk.account.exposure = prior.account.exposure;
+      desk.account.reportedExposure = prior.account.reportedExposure;
+      desk.account.openPnl = prior.account.openPnl;
+    } else {
+      desk.account.openPnl = null;
+    }
+    desk.account.dayPnl = prior.account.dayPnl;
+    desk.account.dayRealized = prior.account.dayRealized;
+    desk.account.dayUnrealized = prior.account.dayUnrealized;
+    readAt.pnl = prior.readAt.pnl;
+  } else if (feed.pnl.totalUnrealized === null && (!readAt.positions || pnlRaw === null || desk.positions.some((p) => p.missingPnl))) {
+    desk.account.openPnl = null;
+  }
+  if (!readAt.positions && prior?.readAt?.positions) {
+    desk.positions = prior.positions;
+    desk.totals = prior.totals;
+    desk.account.exposure = prior.account.exposure;
+    readAt.positions = prior.readAt.positions;
+  }
+  if (!readAt.orders && prior?.readAt?.orders) {
+    desk.orders = prior.orders;
+    desk.doneOrders = prior.doneOrders;
+    readAt.orders = prior.readAt.orders;
+  }
+  desk.readAt = readAt;
+  desk.updatedAt = Object.values(readAt).filter((at): at is string => at !== null).sort()[0] ?? null;
 
   return {
     result: {

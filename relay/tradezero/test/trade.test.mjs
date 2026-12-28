@@ -251,7 +251,7 @@ describe("#613 relay POST /trade integration", () => {
     });
   }
 
-  it("enforces TZ_LIVE_TRADING switch: blocks live place/cancel/cancelAll when off, allows live reads and paper trades, allows live trades when on", async () => {
+  it("enforces TZ_LIVE_TRADING switch: blocks live place but allows cancel/cancelAll when off, allows live reads and paper trades, allows live trades when on", async () => {
     tzHandler = (entry, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       if (entry.url.endsWith("/routes")) {
@@ -272,7 +272,7 @@ describe("#613 relay POST /trade integration", () => {
     const liveSealed = makeSealed("live");
     const paperSealed = makeSealed("paper");
 
-    // Live trading OFF: place, cancel, cancelAll on live -> 403 live_trading_off, 0 TZ calls!
+    // Live trading OFF: place and replacement on live -> 403 live_trading_off, 0 TZ calls!
     const livePlaceOff = await (
       await signedPost(relayPaperOnlyBase, "/trade", {
         sealed: liveSealed,
@@ -283,6 +283,12 @@ describe("#613 relay POST /trade integration", () => {
     ).json();
     assert.deepEqual(livePlaceOff, { status: 403, error: "live_trading_off" });
 
+    const replaceOff = await signedPost(relayPaperOnlyBase, "/trade", {
+      sealed: liveSealed, action: "cancel", accountId: "LIVE-1", clientOrderId: "rb-1", forReplace: true,
+    });
+    assert.deepEqual(await replaceOff.json(), { status: 403, error: "live_trading_off" });
+    assert.equal(tzRequests.length, 0, "live_trading_off must not touch TradeZero");
+
     const liveCancelOff = await (
       await signedPost(relayPaperOnlyBase, "/trade", {
         sealed: liveSealed,
@@ -291,7 +297,10 @@ describe("#613 relay POST /trade integration", () => {
         clientOrderId: "rb-1",
       })
     ).json();
-    assert.deepEqual(liveCancelOff, { status: 403, error: "live_trading_off" });
+    assert.equal(liveCancelOff.ok, true);
+    assert.equal(tzRequests.length, 1);
+    assert.equal(tzRequests[0].method, "DELETE");
+    assert.equal(tzRequests[0].url, "/v1/api/accounts/LIVE-1/orders/rb-1");
 
     const liveCancelAllOff = await (
       await signedPost(relayPaperOnlyBase, "/trade", {
@@ -300,8 +309,11 @@ describe("#613 relay POST /trade integration", () => {
         accountId: "LIVE-1",
       })
     ).json();
-    assert.deepEqual(liveCancelAllOff, { status: 403, error: "live_trading_off" });
-    assert.equal(tzRequests.length, 0, "live_trading_off must not touch TradeZero");
+    assert.equal(liveCancelAllOff.ok, true);
+    assert.equal(tzRequests.length, 2);
+    assert.equal(tzRequests[1].method, "DELETE");
+    assert.equal(tzRequests[1].url, "/v1/api/accounts/orders");
+    assert.equal(tzRequests[1].body, "account=LIVE-1");
 
     // Live trading OFF: reads (routes, getOrder) on live STILL WORK!
     const liveRoutes = await (

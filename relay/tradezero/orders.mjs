@@ -39,7 +39,7 @@ const ALLOWED_ORDER_KEYS = new Set([
 
 const ALLOWED_TRADE_KEYS_BY_ACTION = Object.freeze({
   place: new Set(["sealed", "action", "accountId", "order"]),
-  cancel: new Set(["sealed", "action", "accountId", "clientOrderId"]),
+  cancel: new Set(["sealed", "action", "accountId", "clientOrderId", "forReplace"]),
   getOrder: new Set(["sealed", "action", "accountId", "clientOrderId"]),
   cancelAll: new Set(["sealed", "action", "accountId", "symbol"]),
   routes: new Set(["sealed", "action", "accountId"]),
@@ -289,6 +289,9 @@ export function validateTradeRequest(bodyObj) {
   }
 
   if (action === "cancel" || action === "getOrder") {
+    if (bodyObj.forReplace !== undefined && bodyObj.forReplace !== true) {
+      return { ok: false, code: "invalid_replace", message: "Invalid replacement flag." };
+    }
     if (typeof bodyObj.clientOrderId !== "string" || !ORDER_PATH_ID_RE.test(bodyObj.clientOrderId)) {
       return { ok: false, code: "invalid_client_order_id", message: "Invalid clientOrderId." };
     }
@@ -299,6 +302,7 @@ export function validateTradeRequest(bodyObj) {
         sealed: bodyObj.sealed,
         accountId: bodyObj.accountId,
         clientOrderId: bodyObj.clientOrderId,
+        ...(bodyObj.forReplace ? { forReplace: true } : {}),
       },
     };
   }

@@ -419,6 +419,7 @@ export async function POST(
       const cancelRes = await tradeTradeZeroRelay(
         {
           action: "cancel",
+          forReplace: true,
           sealed: sealTracker.currentSealed(),
           accountId: boundConnection.accountId,
           clientOrderId: oldClientOrderId,

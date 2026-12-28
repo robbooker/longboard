@@ -56,6 +56,11 @@ function listFrom(body: unknown, ...keys: string[]): unknown[] {
   return [];
 }
 
+/** A missing or malformed response is not a successful empty list. */
+export function hasTradeZeroList(raw: unknown, key: "positions" | "orders"): boolean {
+  return Array.isArray(raw) || (isObj(raw) && Array.isArray(raw[key]));
+}
+
 function symbolOf(value: unknown): string {
   return text(value, 32)
     .toUpperCase()
@@ -194,7 +199,7 @@ export function mapTradeZeroPnl(raw: unknown, positions: TzPosition[]): TzPnl {
     if (!ids.has(positionId)) continue;
     rows.push({
       positionId,
-      unrealizedPnL: num(item.unrealizedPnL) ?? num(item.unrealizedPnl) ?? 0,
+      unrealizedPnL: num(item.unrealizedPnL) ?? num(item.unrealizedPnl),
       exposure: num(item.exposure) ?? 0,
       dayPnl: num(item.dayPnl) ?? num(item.dayPnL),
     });
