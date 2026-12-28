@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
+import { tourStatus } from "@/lib/chatTour";
+import { hasNonPublicMembership } from "@/lib/chatAccess";
 import { parseChatTextSize } from "@/lib/chatTextSize";
 import { chatLookOf, chatLookParts, parseChatTheme } from "@/lib/chatTheme";
 export const dynamic = "force-dynamic";
@@ -26,6 +28,15 @@ export async function GET(req: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "theme_unavailable" }, 503);
   try {
+    // Older clients and databases without the tour view keep the original read below.
+    if (req.headers.has("x-chat-tour") && !auth.agent && !auth.apiToken && hasNonPublicMembership(auth.access)) {
+      const { data, error } = await db.from("chat_tour_preferences")
+        .select("theme,palette,text_size,created_at,tour_seen_at,tour_result")
+        .eq("account_id", auth.user.id).maybeSingle();
+      if (!error && data) return json({
+        ...saved(data.theme, data.palette), textSize: parseChatTextSize(data.text_size), tour: tourStatus(true, data),
+      });
+    }
     const full = await db
       .from("chat_activity_preferences")
       .select("theme,palette,text_size")

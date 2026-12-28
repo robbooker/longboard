@@ -19,10 +19,13 @@ export const CHAT_USAGE_RATE_LIMIT_KEYS = 120;
 export const CHAT_USAGE_RATE_LIMIT_WINDOW_MS = 5 * 60_000;
 
 /**
- * Fixed list of 27 non-room feature keys (lower-case, [a-z0-9-]{2,40} or device:phone/desktop).
+ * Fixed list of non-room feature keys (lower-case, [a-z0-9-]{2,40} or device:phone/desktop).
  * Rooms are accepted separately as `room:<slug>` (validated against CHAT_ROOMS + caller access).
  */
 export const CHAT_USAGE_FIXED_FEATURES = [
+  { key: "tour-started", label: "Tour started" },
+  { key: "tour-done", label: "Tour done" },
+  { key: "tour-skipped", label: "Tour skipped" },
   { key: "market-dashboard", label: "Market Dashboard" },
   { key: "trader-links", label: "Trader Links" },
   { key: "my-links", label: "My Links" },

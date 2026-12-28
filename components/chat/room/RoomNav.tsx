@@ -14,7 +14,7 @@ import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { foldedRoomTotals, isSidebarFoldGroup, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
-import { SIDEBAR_SECTIONS, orderSidebarSections, sidebarZoneStarts, type SidebarSection } from "@/lib/chatSidebarOrder";
+import { SIDEBAR_SECTIONS, SIDEBAR_ZONES, orderSidebarSections, sidebarZoneStarts, type SidebarSection } from "@/lib/chatSidebarOrder";
 import { SIDEBAR_TOP_ROOM, sidebarGroupsFor, sidebarSectionsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import ChatIcon from "../ChatIcon";
@@ -465,6 +465,7 @@ function RoomNav({
     onNavigate(slug);
     setMobileNavOpen(false);
   };
+  const hasWebinars = (slug: ChatRoom) => slug === "main" || slug === "shortscout" || slug === "rockwell";
   const renderRoomRow = (option: SidebarProductRow, productFold = "top", membership = false) => {
     const isLocked = option.locked || (roomDenied && option.slug === room);
     const lockedHref =
@@ -496,6 +497,7 @@ function RoomNav({
         ) : (
           <Link
             key={option.slug}
+            data-tour={hasWebinars(option.slug) ? "live" : undefined}
             href={roomHref(option.slug)}
             scroll={false}
             onClick={(event) => selectRoom(event, option.slug)}
@@ -648,8 +650,11 @@ function RoomNav({
       label: group.label,
       node: (
         <>
-          <div className={styles.navHeading} data-sidebar-group={group.fold}>
+          <div className={styles.navHeading}
+            data-tour={SIDEBAR_ZONES[group.fold] === "membership" && group.rows.some(row => !row.locked) ? "rooms" : undefined}
+            data-sidebar-group={group.fold}>
             <FoldHeading
+              tourLive={groupFolded && group.rows.some(row => !row.locked && hasWebinars(row.slug))}
               group={group.fold}
               label={group.label}
               folded={groupFolded}
@@ -913,7 +918,7 @@ function RoomNav({
       label: "More memberships",
       node: (
         <>
-          <div className={styles.navHeading} data-sidebar-group="more">
+          <div className={styles.navHeading} data-tour="more" data-sidebar-group="more">
             <FoldHeading
               group="more"
               label="More memberships"
@@ -1080,7 +1085,7 @@ function RoomNav({
     >
       {(phone || phoneStart) && (
         <>
-          <div className={styles.phoneListBar}>
+          <div className={styles.phoneListBar} data-tour="list-bar">
             <h1>{juniper ? <Brand /> : "Chat"}</h1>
             {/* The bell and the ••• menu render here from the header (one instance each), once this is a phone. */}
             <div ref={phone ? setListBarHost : undefined} className={styles.phoneListActions} />

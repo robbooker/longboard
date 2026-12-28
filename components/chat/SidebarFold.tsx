@@ -135,6 +135,7 @@ export function useSidebarOrder(memberId: string | null | undefined) {
  * The mark is drawn (no text), so the heading's text stays just its name.
  */
 export function FoldHeading({
+  tourLive,
   group,
   label,
   folded,
@@ -146,6 +147,7 @@ export function FoldHeading({
   controls,
   children,
 }: {
+  tourLive?: boolean;
   group: SidebarFoldGroup;
   label: string;
   folded: boolean;
@@ -166,6 +168,7 @@ export function FoldHeading({
     <button
       type="button"
       className={styles.fold}
+      data-tour={tourLive ? "live" : undefined}
       data-sidebar-fold={group}
       data-locked={locked ? "true" : undefined}
       data-fold-current={folded && current ? "true" : undefined}

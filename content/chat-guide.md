@@ -16,6 +16,9 @@ The chat is at chat.robbooker.com/chat. It has rooms (shared with other members)
 
 ## Getting around
 
+### Take the tour
+The Booker App has a one-minute tour. It points out your rooms, messages and settings. Open Chat settings and choose Take the tour, or type “tour” in the Find box above your rooms and choose Take the tour. On a phone, start from the room list. You can skip the tour and take it again any time.
+
 ### On a computer
 The list of rooms and DMs is the sidebar on the left. From top to bottom it shows any conversations you have pinned, What's New?, the FAQ, Rooms, Announcements, Recordings, Pages, a Search button, and Direct messages. You only see the rooms your membership includes.
 

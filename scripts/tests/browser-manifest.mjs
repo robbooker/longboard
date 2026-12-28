@@ -49,6 +49,7 @@ export const PRESETS = {
   openai: { OPENAI_API_KEY: 'test-key' },
   // #663: the sidebar as members get it (groups start folded); every other test starts with them open.
   sidebarFolded: { NEXT_PUBLIC_CHAT_SIDEBAR_START: 'folded' },
+  tourLaunch: { CHAT_TOUR_FIXTURE_DAY: '2024-01-01' },
   // Goal Grid Tips: a made-up key so Tips are on; chat-goal-grid-preload.mjs answers generativelanguage.googleapis.com.
   goalGridTips: { GEMINI_API_KEY: 'synthetic-gemini-key-never-a-production-secret' },
   cron: { CRON_SECRET: 'synthetic-local-cron' },
@@ -267,6 +268,7 @@ export const TESTS = [
   // Booker Bot (the "?" helper): on for members; chat-helper-preload.mjs answers the model and records the request (synthetic key).
   { name: 'chat-helper', area: 'helper', env: ['helper'] },
   { name: 'chat-find-box', area: 'helper', env: ['helper', 'sidebarFolded'], preload: 'chat-helper-preload.mjs', timeout: 360 },
+  { name: 'chat-tour', area: 'tour', env: ['helper', 'sidebarFolded', 'tourLaunch'], preload: 'chat-helper-preload.mjs', timeout: 360 },
   // Booker Bot in the Six, Quad and Dual views: the "?" in their toolbar, the same panel and stand-in model, and actions that name the card.
   { name: 'chat-helper-multiview', area: 'helper', env: ['helper'], preload: 'chat-helper-preload.mjs', timeout: 360 },
   // Text size: Profile settings, Booker Bot (the same stand-in model), a reload, Six view and a phone.

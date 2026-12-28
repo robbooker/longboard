@@ -59,6 +59,13 @@ function deviceLook(): ChatLook {
 
 /** The signed-in account whose saved theme this page follows (#407); null when signed out. */
 let account: string | null = null;
+// The first theme read can belong to another chat surface before the single room mounts.
+let eligible: string | null = null;
+const tourListeners = new Set<() => void>();
+function subscribeTour(listener: () => void) {
+  tourListeners.add(listener);
+  return () => { tourListeners.delete(listener); };
+}
 
 /** #407: the one theme every chat surface on this page shares (see createChatThemeStore). */
 const store = createChatThemeStore({
@@ -127,6 +134,7 @@ function subscribe(listener: () => void) {
  */
 export function useChatTheme(initialLook?: ChatLook | null, accountId?: string | null) {
   const look = useSyncExternalStore(subscribe, store.get, () => initialLook ?? "dark");
+  const tourAuto = useSyncExternalStore(subscribeTour, () => !!accountId && eligible === accountId, () => false);
   const [themeReady, setThemeReady] = useState(false);
   useEffect(() => {
     // Keep the cookie (first paint) in step with this device's choice, as before.
@@ -139,12 +147,14 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
     account = accountId;
     // The text size is kept on the account the same way, and comes back in the same answer.
     followChatTextSizeAccount(accountId);
-    fetch("/api/chat/theme", { cache: "no-store" })
+    fetch("/api/chat/theme", { cache: "no-store", headers: { "x-chat-tour": "1" } })
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: { theme?: unknown; palette?: unknown; textSize?: unknown } | null) => {
+      .then((body: { theme?: unknown; palette?: unknown; textSize?: unknown; tour?: { auto?: boolean } } | null) => {
         if (!body || account !== accountId) return;
         store.adoptAccount(chatLookOf(body.theme, body.palette));
         adoptChatTextSizeAccount(accountId, body.textSize);
+        eligible = body.tour?.auto ? accountId : null;
+        tourListeners.forEach(listener => listener());
       })
       .catch(() => {});
   }, [accountId]);
@@ -170,5 +180,6 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
     look,
     setTheme: store.set,
     themeReady,
+    tourAuto,
   };
 }

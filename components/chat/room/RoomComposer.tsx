@@ -141,6 +141,7 @@ export default function RoomComposer({
         <div className={composerStyles.field}>
           <MentionTextarea
             inputRef={composerRef}
+            data-tour="writing"
             data-chat-composer
             onPaste={canAttach ? uploads.paste : undefined}
             enabled={Boolean(member)}
