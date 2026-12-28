@@ -25,7 +25,8 @@
 //    "srvn:" (a news story from the fallback). Each release is one row: the database skips one the
 //    desktop already saved, and when the desktop later saves a release with its own link the server's
 //    copy is removed (chat_gainers_news_drop_server_copies, called by the facts route after every
-//    desktop read, whatever the switch says).
+//    desktop read, whatever the switch says). The save also skips a lone release within 60 seconds of a
+//    lone desktop one, whatever the headlines say (chat_gainers_news_reworded).
 //  * Only a press release is ever the headline under an alert (#436): the database never picks a
 //    "srvn:" story, and this part asks for a headline only after saving a recent press release.
 //  * Every ticker in today's table is asked when it shows up. A release can reach the source minutes
@@ -78,6 +79,16 @@ export const NEWS_TIMEOUT_MS = 5_000;
 const TICKER = /^[A-Z]{1,5}$/;
 /** Lists, law-firm notices and machine-written price notes that say nothing about the company's own news. */
 const LOW_VALUE = /\b(shareholder alert|class action|significant losses|contact the firm|investor deadline|investor alert|most active stocks|top (midday|premarket|pre-market|after-hours) (gainers|movers)|stocks moving|sector update|moving average|shares gap (up|down)|short interest)\b/i;
+/**
+ * Law firms' notices to investors, by the firms' names and stock phrases. Kept narrow so a company's own
+ * news about a lawsuit, an investigation or the law firm it hired still gets through.
+ */
+const LAW_FIRM = /\b(bronstein, gewirtz|pomerantz l|rosen law|rosen, [^,]*(law firm|investor counsel|lawyers)|levi & korsinsky|suewallst|brodsky & smith|halper sadeh|faruqi & faruqi|glancy prongay|kirby mcinerney|bragar eagel|block & leviton|bfa law|sbs law|djs law|schall law|moore law pllc|kessler topaz|hagens berman|robbins (geller|llp)|grabar law|kaplan fox|johnson fistel|holzer & holzer|portnoy law|the gross law|scott\+scott|wolf (haldenstein|popper)|highful law|kahn swick|monteverde & associates|ademi (llp|& )|kuehn law|bernstein liebhard|berger montague|edelson lechtzin|rigrodsky|shareholders foundation|law offices? of .*(investor|shareholder|stockholder|securities|investigation of)|lead plaintiff|(have|you|you['’]ve) suffered losses|(investors|shareholders|stockholders) (with|who lost|who suffered) (\w+ )?(losses|money)|lost money on|who lost money|if you lost money|investor suit|lawsuit alert|sued for securities|investors have opportunity to (lead|join) .*(lawsuit|investigation))/i;
+/** A company hiring someone: the verb and the few words after it, so a firm it hired isn't read as the sender. */
+const HIRING = /\b(retain(s|ed)|hire(s|d)|engage(s|d|ment of))(\s+[^\s:]+){1,5}/gi;
+export function isLawFirmNotice(title: string) {
+  return LAW_FIRM.test(title.replace(/&(amp;)+/gi, "&").replace(HIRING, " "));
+}
 /** The data vendor's own name is never shown as a release's wire. */
 const VENDOR = /financial\s*modeling\s*prep|\bfmp\b/i;
 
@@ -129,7 +140,7 @@ export function fmpNewsItem(article: FmpArticle, ticker: string, now: number, ke
   const title = clean(article.title, 300);
   const url = httpUrl(article.url);
   const time = fmpTime(article.publishedDate);
-  if (!title || !url || !Number.isFinite(time) || LOW_VALUE.test(title)) return null;
+  if (!title || !url || !Number.isFinite(time) || LOW_VALUE.test(title) || isLawFirmNotice(title)) return null;
   if (time > now + 3_600_000 || time < now - keepDays * DAY_MS) return null;
   const source = sourceName(article.publisher ?? article.site, url).slice(0, 80);
   return { key: serverNewsKey(url, from === "releases" || isWire(url) ? "release" : "story"), published_at: new Date(time).toISOString(), source: VENDOR.test(source) ? "" : source, title, url };

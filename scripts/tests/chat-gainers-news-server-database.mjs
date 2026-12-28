@@ -18,6 +18,8 @@ const one=async(sql,args=[])=>(await db.query(sql,args)).rows[0];
 let checks=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);checks++;};
 const up=await readFile(`${root}supabase/migrations/20270208120000_chat_gainers_news_server.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/20270208120000_chat_gainers_news_server.down.sql`,'utf8');
+const minuteUp=await readFile(`${root}supabase/migrations/20270220120000_chat_gainers_news_same_minute.sql`,'utf8');
+const minuteDown=await readFile(`${root}supabase/rollbacks/20270220120000_chat_gainers_news_same_minute.down.sql`,'utf8');
 const DAY='2026-11-09';
 const at=h=>new Date(Date.now()-h*3_600_000).toISOString();
 const srv=(id,h,title,source='GlobeNewswire')=>({key:`srv:${id.padEnd(16,'0')}`,published_at:typeof h==='string'?h:at(h),source,title,url:`https://wire.example.test/${id}`});
@@ -97,6 +99,72 @@ eq(await drop('EEE'),1,'the server copy of the release the desktop has is droppe
 eq((await rows('EEE')).map(r=>r[0]),['dt:eeee1111','srv:e200000000000000'],'the desktop row, and the release only the server found');
 eq(await drop('EEE'),0,'dropping again changes nothing');
 
+// The same release worded differently by the two sources, at the same minute: one row, the desktop's.
+const t6=at(8),near=new Date(Date.parse(t6)+45_000).toISOString(),later=new Date(Date.parse(t6)+61_000).toISOString();
+const reworded=[{key:'dt:pr_666600006666000066660000',published_at:t6,source:'',title:'Announces Board and Management Changes',url:''}];
+await desktop('SMA',reworded);
+eq((await server('SMA',[srv('61a',near,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')])).rows[0].n,0,'desktop first: the reworded server copy is not added');
+// Server first: both stay. The clean-up goes by headline alone, so it can never take the wrong one.
+await server('SMB',[srv('61b',near,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')]);
+await desktop('SMB',reworded);
+eq(await drop('SMB'),0,'server first: the clean-up does not guess');
+// More than a minute apart and worded differently: two releases. A story is still compared by headline only.
+eq((await server('SMA',[srv('62a',later,'Sigma Holdings Limited Prices Offering')])).rows[0].n,1,'61 seconds apart: another release');
+eq(await drop('SMA'),0,'and it stays');
+eq((await server('SMA',[{key:'srvn:63a0000000000000',published_at:t6,source:'Benzinga',title:'Why Sigma Is Up',url:'https://stories.example.test/63a'}])).rows[0].n,1,'a story at the same minute is not a release');
+eq(await drop('SMA'),0,'and the clean-up leaves it');
+// Two different releases in one minute (common at 8:00 AM) are never taken for one.
+const results='Sigma Reports Third Quarter Results',offering='Sigma Announces $20 Million Registered Direct Offering';
+const deskRow=(id,title,url='')=>({key:url?`dt:${id}`:`dt:pr_${id.padEnd(24,'0')}`,published_at:t6,source:'',title,url});
+eq((await server('SMC',[srv('64a',t6,results),srv('64b',t6,offering)])).rows[0].n,2,'two server releases at one minute stay two');
+// The desktop has one of the two: the other is still added, whichever comes first.
+await desktop('SME',[deskRow('66a',results)]);
+eq((await server('SME',[srv('66a',t6,results),srv('66b',t6,offering)])).rows[0].n,1,'the release only the server found is added');
+eq((await rows('SME')).map(r=>r[1]).sort(),[offering,results],'both releases, each once');
+eq((await server('SME',[srv('66a',t6,results),srv('66b',t6,offering)])).rows[0].n,0,'and the next read changes nothing');
+// Whatever order the two sources report in, and however often, every release either of them reported is
+// there afterwards. The desktop's clean-up runs after each of its reads, as the facts route does it.
+{
+ const both=[srv('70a',t6,results),srv('70b',t6,offering)];
+ const steps={
+  s2:t=>server(t,both),
+  s1:t=>server(t,[both[0]]),
+  l1:t=>desktop(t,[deskRow('70c',results)]),
+  l2:t=>desktop(t,[deskRow('70c',results),deskRow('70d',offering)]),
+  d1:t=>desktop(t,[deskRow('70e',results,'https://dilution.news/70e')]),
+ };
+ const reports={s2:[results,offering],s1:[results],l1:[results],l2:[results,offering],d1:[results]};
+ const names=Object.keys(steps),lost=[];
+ let count=0;
+ for(let code=0;code<names.length**4;code++){
+  const order=[0,1,2,3].map(i=>names[Math.floor(code/names.length**i)%names.length]);
+  const ticker=`Q${[2,1,0].map(i=>String.fromCharCode(65+Math.floor(count/26**i)%26)).join('')}`;
+  count++;
+  for(const step of order){await steps[step](ticker);if(!step.startsWith('s')) await drop(ticker);}
+  const have=(await rows(ticker)).map(r=>r[1]);
+  const want=[...new Set(order.flatMap(step=>reports[step]))];
+  if(want.some(title=>!have.includes(title))) lost.push(order.join(' > '));
+ }
+ eq([count,lost],[625,[]],'no order of reads loses a release');
+}
+// The desktop has two, the server one of neither headline: which one it is can't be told, so it stays.
+await desktop('SMH',[deskRow('69a',results),deskRow('69b','Announces Board and Management Changes')]);
+eq((await server('SMH',[srv('69c',t6,'Sigma Holdings Limited Announces Appointment of Chief Executive Officer')])).rows[0].n,1,'unclear: kept');
+// Its own rollback brings the headline-only save back. Applying it again removes a double of the first
+// evening, and leaves any later one.
+await db.exec(minuteDown);
+const ceo='Sigma Holdings Limited Announces Appointment of Chief Executive Officer';
+for(const [ticker,saved] of [['SMI','2026-12-28 23:20:00+00'],['SMJ','2026-12-28 23:25:00+00']]){
+ await desktop(ticker,reworded);
+ eq((await server(ticker,[srv('65a',t6,ceo)])).rows[0].n,1,'rolled back: added beside it, as before');
+ await db.query(`update chat_gainers_news set created_at=$2 where ticker=$1 and item_key like 'srv:%'`,[ticker,saved]);
+}
+// (The fixture skips SQL it has already run, so a re-run needs a comment of its own.)
+await db.exec(minuteUp+'\n-- again');
+eq((await rows('SMI')).map(r=>r[1]),[reworded[0].title],"applied: the first evening's double goes");
+eq((await rows('SMJ')).length,2,'a later one is left alone');
+await db.exec(minuteUp+'\n-- and again');
+
 // A news story ('srvn:'): saved, replaced by the press release with the same headline, dropped when
 // the desktop brings the release, and never the headline under an alert.
 const story=(id,h,title)=>({key:`srvn:${id.padEnd(16,'0')}`,published_at:typeof h==='string'?h:at(h),source:'Benzinga',title,url:`https://stories.example.test/${id}`});
@@ -151,9 +219,12 @@ await assert.rejects(db.query(`insert into chat_gainers_lookup_work(day,kind,tic
 await db.exec(`set role authenticated`);
 await assert.rejects(server('AAA',[]),/permission denied/);checks++;
 await assert.rejects(drop('AAA'),/permission denied/);checks++;
+await assert.rejects(db.query(`select * from public.chat_gainers_news_reworded('AAA')`),/permission denied/);checks++;
 await db.exec(`reset role`);
 
-// Rollback, then the migration again (twice: it is safe to run twice).
+// Rollback (the newer migration first), then the migration again (twice: it is safe to run twice).
+await db.exec(minuteDown+'\n-- again');
+eq((await one(`select to_regprocedure('public.chat_gainers_news_reworded(text,jsonb)') a`)).a,null,'the helper goes with its rollback');
 await db.exec(down);
 eq((await one(`select to_regproc('public.save_chat_gainers_news_server(text,jsonb)') a,to_regproc('public.chat_gainers_news_drop_server_copies(text)') b`)),{a:null,b:null},'rolled back');
 await assert.rejects(db.query(`insert into chat_gainers_lookup_work(day,kind,ticker) values($1,'news','ZZZ')`,[DAY]),/check/);checks++;
