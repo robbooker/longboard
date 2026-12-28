@@ -9,7 +9,7 @@
 
 import { alertNewsTime } from "@/lib/chatGainersAlertNews";
 import { sameNewsRelease } from "@/lib/chatNews";
-import { isLawFirmNotice } from "@/lib/lawFirmNotice";
+import { isLawFirmRelease } from "@/lib/lawFirmNotice";
 
 /** How far back a row's panel goes. */
 export const ROW_NEWS_DAYS = 30;
@@ -62,7 +62,7 @@ export function rowNewsItems(rows: unknown, ticker: string, now = Date.now()): G
     const url = optionalHttpUrl(row.url);
     const at = typeof row.published_at === "string" ? Date.parse(row.published_at) : NaN;
     const key = typeof row.item_key === "string" && row.item_key ? row.item_key : url || "";
-    if (!title || url === null || !key || !Number.isFinite(at) || at < since || isLawFirmNotice(title)) continue;
+    if (!title || url === null || !key || !Number.isFinite(at) || at < since || isLawFirmRelease(title)) continue;
     parsed.push({
       key,
       title,

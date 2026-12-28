@@ -3,13 +3,13 @@ import { parseGainersNews } from "../chatGainersNews";
 import { withGainersAlertNews } from "../chatGainersAlertNews";
 import { rowNewsItems } from "../chatGainersRowNews";
 import { mergeNewsFeed } from "../chatNews";
-import { isLawFirmNotice } from "../lawFirmNotice";
+import { isLawFirmNotice, isLawFirmRelease } from "../lawFirmNotice";
 import { gainerHeadlines } from "../producerFeed";
 
 const AD = "Freight Investor News: If You Have Suffered Losses in Freight Holdings (NASDAQ: FRGT), You Are Encouraged to Contact The Rosen Law Firm About Your Rights";
 const REAL = "Freight Files Lawsuit Against Competitor Seeking Recovery of 837 Bitcoin";
 
-describe("isLawFirmNotice", () => {
+describe("isLawFirmRelease: a stock's own press releases", () => {
   it.each([
   "Freight Investor News: If You Have Suffered Losses in Freight Holdings (NASDAQ: FRGT), You Are Encouraged to Contact The Rosen Law Firm About Your Rights",
   "BRODSKY & SMITH SHAREHOLDER UPDATE: Notifying Investors of the Following Investigations",
@@ -26,7 +26,7 @@ describe("isLawFirmNotice", () => {
   "The Law Offices of Frank R. Cruz Continues Its Investigation of Freight Inc. (FRGT)",
   "Freight Inc. Appoints New CFO Amid Accounting Probe: Pomerantz Law Firm Investigates Claims",
   "Freight Retains Auditor: Pomerantz LLP Investigates Claims",
-  ])("is an ad: %s", (title) => expect(isLawFirmNotice(title)).toBe(true));
+  ])("is an ad: %s", (title) => expect(isLawFirmRelease(title)).toBe(true));
   it.each([
   "Freight Files Lawsuit Against Competitor Seeking Recovery of 837 Bitcoin",
   "Freight Engages Law Firm to Investigate Possible Market Manipulation",
@@ -44,9 +44,41 @@ describe("isLawFirmNotice", () => {
   "Freight Provides Shareholder Update Regarding Broker-Assisted Trading",
   "Freight Receives FDA Clearance of Investigational New Drug Application",
   "Freight Investors Have Opportunity to Join Results Webcast",
-  ])("is the company's own news: %s", (title) => expect(isLawFirmNotice(title)).toBe(false));
+  ])("is the company's own news: %s", (title) => expect(isLawFirmRelease(title)).toBe(false));
   it("answers the same when asked twice", () => {
-    expect([isLawFirmNotice(AD), isLawFirmNotice(AD), isLawFirmNotice(REAL), isLawFirmNotice(REAL)]).toEqual([true, true, false, false]);
+    expect([AD, AD, REAL, REAL].map(isLawFirmRelease)).toEqual([true, true, false, false]);
+    expect([AD, AD, REAL, REAL].map(isLawFirmNotice)).toEqual([true, true, false, false]);
+  });
+  it.each([
+    "Freight Selects Kaplan Fox to Investigate Potential Stock Manipulation",
+    "Freight Taps Pomerantz LLP for Shareholder Litigation",
+    "Freight Announces the Retention of Kaplan Fox to Review Trading Activity",
+  ])("keeps a company's news of a firm it hired: %s", (title) => expect(isLawFirmRelease(title)).toBe(false));
+  it("knows an ad that names no firm", () => {
+    expect(isLawFirmRelease("Did Freight Medical Concepts, Inc. Insiders Breach their Fiduciary Duties to Shareholders?")).toBe(true);
+  });
+});
+
+describe("isLawFirmNotice: any headline", () => {
+  it.each([
+    "Securities Fraud Lawsuit Filed Against Freight Energy Company: The Law Offices of Frank R. Cruz Outlines Lead Plaintiff Deadline",
+    "Freight Corp. (FRGT) Shareholders Who Lost Money Have Opportunity to Lead Securities Fraud Lawsuit",
+    "If You Have Suffered Losses in Freight Holdings (NASDAQ: FRGT), You Are Encouraged to Contact Us About Your Rights",
+  ])("is an ad: %s", (title) => expect(isLawFirmNotice(title)).toBe(true));
+  it.each([
+    "Coinbase Sued for Securities Violations by SEC",
+    "Hedge Funds Lost Money on Nvidia Short Bets",
+    "Warren Buffett Has Lost Money on Kraft Heinz. Should You Buy?",
+    "Banks Have Suffered Losses on Commercial Real Estate Loans, Fed Says",
+    "Investors With Big Losses Should Consider Tax-Loss Harvesting",
+    "Judge Appoints Pension Fund as Lead Plaintiff in Tesla Shareholder Suit",
+  ])("keeps a market story: %s", (title) => {
+    expect(isLawFirmNotice(title)).toBe(false);
+    const story = { id: "s", title, article_url: "https://news.example/s", published_utc: "2026-11-06T14:00:00Z", tickers: [], publisher: { name: "Wire" }, description: "" };
+    const fmp = { symbol: "", title, url: "https://fmp.example/s", publishedDate: "2026-11-06 09:00:00", publisher: "Wire", site: "" };
+    const now = Date.parse("2026-11-06T15:00:00Z");
+    expect(mergeNewsFeed({ marketArticles: [story], gainers: [], now })).toHaveLength(1);
+    expect(mergeNewsFeed({ fmpArticles: [fmp], gainers: [], now })).toHaveLength(1);
   });
 });
 

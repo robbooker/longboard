@@ -45,7 +45,7 @@
 import { createHash } from "node:crypto";
 import { easternWallToUtc, fmpTime, sameNewsRelease, sourceName, type FmpArticle } from "@/lib/chatNews";
 import type { GainersNewsItemInput } from "@/lib/chatGainersNews";
-import { isLawFirmNotice } from "@/lib/lawFirmNotice";
+import { isLawFirmRelease } from "@/lib/lawFirmNotice";
 import type { GainersLookupLists } from "@/lib/chatGainersLookup";
 import type { LookupStore, LookupWork } from "@/lib/gainersLookupStore";
 
@@ -131,7 +131,7 @@ export function fmpNewsItem(article: FmpArticle, ticker: string, now: number, ke
   const title = clean(article.title, 300);
   const url = httpUrl(article.url);
   const time = fmpTime(article.publishedDate);
-  if (!title || !url || !Number.isFinite(time) || LOW_VALUE.test(title) || isLawFirmNotice(title)) return null;
+  if (!title || !url || !Number.isFinite(time) || LOW_VALUE.test(title) || isLawFirmRelease(title)) return null;
   if (time > now + 3_600_000 || time < now - keepDays * DAY_MS) return null;
   const source = sourceName(article.publisher ?? article.site, url).slice(0, 80);
   return { key: serverNewsKey(url, from === "releases" || isWire(url) ? "release" : "story"), published_at: new Date(time).toISOString(), source: VENDOR.test(source) ? "" : source, title, url };

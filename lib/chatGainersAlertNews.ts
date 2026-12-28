@@ -5,7 +5,7 @@
 // (withGainersAlertNews) and the room shows it under the alert's text (GainersAlertNews.tsx).
 // DilutionTracker releases only: nothing here ever reads another news source.
 
-import { isLawFirmNotice } from "@/lib/lawFirmNotice";
+import { isLawFirmRelease } from "@/lib/lawFirmNotice";
 
 /** One posted headline, as it rides on its alert. */
 export type GainersAlertNews = { title: string; url: string; source: string; published_at: string };
@@ -85,7 +85,7 @@ export async function withGainersAlertNews<T extends { id: string; removed?: boo
         typeof row.alert_message_id !== "string" ||
         typeof row.title !== "string" ||
         !row.title.trim() ||
-        isLawFirmNotice(row.title) ||
+        isLawFirmRelease(row.title) ||
         url === null
       )
         continue;

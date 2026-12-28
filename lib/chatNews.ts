@@ -7,7 +7,7 @@
 // the lookup program; every release with its wire's name), Polygon (the gainers' and the market's)
 // and FMP (market headlines only). The same story from two sources shows once. Law firms' ads to
 // investors are left out, whichever source they come from (lib/lawFirmNotice.ts).
-import { isLawFirmNotice } from "@/lib/lawFirmNotice";
+import { isLawFirmNotice, isLawFirmRelease } from "@/lib/lawFirmNotice";
 
 export type NewsOrigin = "dt" | "polygon" | "fmp";
 
@@ -250,7 +250,7 @@ export function dtItem(row: DtNewsRow, now = Date.now()): NewsItem | null {
   const title = clean(row.title, MAX_TITLE);
   const url = row.url === "" || row.url === null || row.url === undefined ? "" : safeUrl(row.url);
   const time = typeof row.published_at === "string" ? Date.parse(row.published_at) : NaN;
-  if (!ticker || !key || !title || url === null || Number.isNaN(time) || time < now - DT_KEEP_DAYS * DAY_MS || isLawFirmNotice(title)) return null;
+  if (!ticker || !key || !title || url === null || Number.isNaN(time) || time < now - DT_KEEP_DAYS * DAY_MS || isLawFirmRelease(title)) return null;
   return {
     id: `dt-${ticker}-${shortHash(key)}`,
     publishedAt: new Date(time).toISOString(),

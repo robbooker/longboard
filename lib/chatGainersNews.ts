@@ -2,7 +2,7 @@
 // /api/chat/gainers/facts (kind "news"), checked on the way in; and which of today's tickers still
 // need their once-a-day read. Pure; the route does the saving (public.save_chat_gainers_news).
 
-import { isLawFirmNotice } from "@/lib/lawFirmNotice";
+import { isLawFirmRelease } from "@/lib/lawFirmNotice";
 
 /** The most releases one read may carry (the lookup sends at most 50, the last 30 days). */
 export const NEWS_POST_MAX = 60;
@@ -51,7 +51,7 @@ export function parseGainersNews(value: unknown, now = Date.now()): GainersNewsI
     if (id !== null && (typeof id !== "string" || !/^[A-Za-z0-9_-]{4,64}$/.test(id))) return null;
     if (!url && !id) return null;
     const key = id ? `dt:${id}` : url.slice(0, 300);
-    if (seen.has(key) || isLawFirmNotice(title)) continue;
+    if (seen.has(key) || isLawFirmRelease(title)) continue;
     seen.add(key);
     items.push({ key, published_at: new Date(time).toISOString(), source, title, url });
   }
