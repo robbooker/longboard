@@ -9,6 +9,7 @@ export type StockClubJournalDay = { day: string; label: string; alerts: StockClu
 type Props = {
   /** The line above the title (where the page sits). */
   crumbs: ReactNode;
+  reportLink?: ReactNode;
   title: string;
   sub: string;
   /** null: the alerts could not be read. */
@@ -23,13 +24,14 @@ type Props = {
  * (/chat/club-journal); each page does its own access check and hands in its own rows. "by hand"
  * shows only where a row carries it, and the members' rows never do.
  */
-export default function StockClubJournal({ crumbs, title, sub, days, unavailable, empty }: Props) {
+export default function StockClubJournal({ crumbs, reportLink, title, sub, days, unavailable, empty }: Props) {
   return (
     <main className={`${styles.page} ${gainersHead.variable} ${gainersBody.variable}`}>
       <header className={styles.header}>
         <p className={styles.crumbs}>{crumbs}</p>
         <h1>{title}</h1>
         <p className={styles.sub}>{sub}</p>
+        {reportLink && <p className={styles.crumbs}>{reportLink}</p>}
       </header>
       {!days ? (
         <p className={styles.note} data-testid="club-alerts-unavailable">
