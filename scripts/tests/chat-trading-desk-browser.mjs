@@ -121,6 +121,7 @@ let connectedDeskOverride = null;
 let gainersTableOverride = null;
 let gainersReads = 0;
 let deskLocateMock = false;
+let mockCancelAll = false;
 const deskTradeZeroRequests = [];
 const deskReads = [];
 // Everything the page asked TradeZero to DO (the routes list, Your locates and an offer's status are reads).
@@ -143,6 +144,9 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/api/trading-desk/tradezero/')) {
     deskTradeZeroRequests.push({ path: url.pathname, method: req.method });
+    if (mockCancelAll && req.method === 'POST' && url.pathname === '/api/trading-desk/tradezero/orders/cancel-all') {
+      return send({ ok: true, message: 'Cancel request submitted.' });
+    }
     if (url.pathname === '/api/trading-desk/tradezero/routes') {
       return send({
         ok: true,
@@ -510,13 +514,16 @@ try {
   // 9. Desk Gainers list (click to fill both locate & order ticket symbol boxes, no quote/order sent,
   //    collapsed by default under 700px, hidden without error when member has no gainers access).
   {
-    const makeConnectedLiveDesk = ({ canReadGainers }) => {
-      const nowIso = new Date().toISOString();
+    const makeConnectedLiveDesk = ({ canReadGainers, oldestMs = 600 }) => {
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const at = (offset) => new Date(now - oldestMs + offset).toISOString();
       return {
         desk: {
           sample: false,
           accountType: 'Live',
-          updatedAt: nowIso,
+          updatedAt: at(0),
+          readAt: { account: at(0), positions: at(180), orders: at(360), pnl: at(550) },
           source: 'TradeZero',
           automation: 'off',
           staleAfterMs: 30000,
@@ -605,6 +612,90 @@ try {
     const DESK_GAINERS_STORAGE_KEY = 'longboard-desk-gainers-collapsed-v1';
     try {
       globalThis.__deskTest.auth = ROB;
+      // Connected cold outage, independent partial results, and recovery on the same page.
+      for (const phone of [false, true]) {
+        await p.setViewport(phone
+          ? { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+          : { width: 1440, height: 900, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+        connectedDeskOverride = makeConnectedLiveDesk({ canReadGainers: false });
+        const { desk, serverNow } = connectedDeskOverride;
+        desk.readAt = { account: null, pnl: null, positions: null, orders: null };
+        desk.updatedAt = null;
+        desk.feedErrors = ["TradeZero isn't answering right now"];
+        Object.assign(desk.account, { dayPnl: null, dayRealized: null, dayUnrealized: null, openPnl: null, equity: null, buyingPower: null });
+        await p.goto(`${base}/chat?page=trading-desk`, { waitUntil: 'domcontentloaded' });
+        await p.waitForSelector('[data-desk-unavailable="orders"]');
+        for (const section of ['positions', 'orders']) {
+          const panel = `[data-desk-unavailable="${section}"]`;
+          assert.equal(await p.$eval(panel + ' p', (e) => e.textContent.trim()),
+            `TradeZero isn't answering. Your ${section} can't be shown right now. Check them in TradeZero.`);
+          assert.doesNotMatch(await p.$eval(panel, (e) => e.textContent), /0/);
+          assert.equal(await p.$(panel + ' table'), null);
+        }
+        assert.equal(await p.$('[data-desk-updated], [data-desk-totals], [data-desk-section="done-orders"]'), null);
+        assert.doesNotMatch(await p.$eval('[data-desk-section="account"]', (e) => e.textContent), /0 positions|\$/);
+        assert.equal((await p.$$('[data-desk-section="account"] [data-desk-missing]')).length, 7);
+        assert.ok(await noSideScroll(p), 'outage messages fit the screen');
+        const poll = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        desk.updatedAt = serverNow;
+        desk.readAt.positions = serverNow;
+        await poll();
+        await p.waitForSelector('[data-desk-totals]');
+        assert.ok(await p.$('[data-desk-unavailable="orders"]'));
+        desk.readAt.positions = null;
+        desk.readAt.orders = serverNow;
+        await poll();
+        await p.waitForSelector('[data-desk-section="done-orders"]');
+        assert.ok(await p.$('[data-desk-unavailable="positions"]'));
+        assert.equal(await p.$('[data-desk-totals]'), null);
+        connectedDeskOverride = makeConnectedLiveDesk({ canReadGainers: false });
+        await poll();
+        await p.waitForSelector('[data-desk-totals]');
+        assert.ok(await p.$('[data-desk-updated]'));
+        assert.equal(await p.$('[data-desk-unavailable], [data-desk-feed-error]'), null);
+        const healthyLayout = () => p.evaluate(async () => {
+          await document.fonts.ready;
+          const account = document.querySelector('[data-desk-section="account"]');
+          return {
+            labels: document.querySelectorAll('[data-desk-updated]').length,
+            inHeader: Boolean(document.querySelector('header [data-desk-updated]')),
+            ticketTop: document.querySelector('[data-desk-section="ticket"]').getBoundingClientRect().top,
+            flat: account.textContent.includes('Long $0') && account.textContent.includes('Short $0'),
+          };
+        });
+        const before = await healthyLayout();
+        assert.equal(before.labels, 1);
+        assert.ok(before.inHeader && before.flat, 'healthy flat desk has one header age and the exposure split');
+        // Cross a displayed second between responses. Wait for a changed figure to prove the poll rendered.
+        connectedDeskOverride = makeConnectedLiveDesk({ canReadGainers: false, oldestMs: 1200 });
+        connectedDeskOverride.desk.account.equity = 51000;
+        await poll();
+        await p.waitForFunction(() => document.querySelector('[data-desk-section="account"]').textContent.includes('51,000'));
+        assert.deepEqual(await healthyLayout(), before, 'ordinary skew keeps one header age and the ticket in place');
+
+        connectedDeskOverride.desk.orders = [{
+          id: 'test-open', symbol: 'ABCD', side: 'Buy', type: 'Limit', tif: 'Day', qty: 10, filled: 0, remaining: 10,
+          price: '1.50', route: 'SMART', status: 'Working', placedAt: serverNow, placedBy: 'You',
+        }];
+        await poll();
+        await p.waitForSelector('[data-desk-cancel-all]');
+        await p.click('[data-desk-cancel-all]');
+        await p.waitForSelector('[data-desk-cancel-all-confirm]');
+        connectedDeskOverride.desk.orders = [];
+        connectedDeskOverride.desk.readAt.orders = null;
+        await poll();
+        await p.waitForSelector('[data-desk-unavailable="orders"]');
+        assert.ok(await p.$('[data-desk-cancel-all-confirm]'), 'a bound confirmation survives the outage');
+        mockCancelAll = true;
+        try {
+          await p.click('[data-desk-cancel-all-confirm]');
+          await p.waitForFunction(() => document.querySelector('[data-desk-unavailable="orders"]')?.textContent.includes('Cancel request submitted.'));
+          const message = await p.$eval('[data-desk-unavailable="orders"]', (el) => el.textContent);
+          assert.ok(message.indexOf('Cancel request submitted.') < message.indexOf("Your orders can't be shown"));
+        } finally {
+          mockCancelAll = false;
+        }
+      }
       connectedDeskOverride = makeConnectedLiveDesk({ canReadGainers: true });
       gainersTableOverride = { status: 200, body: { day: '2026-12-15', rows: gainerRows } };
       deskTradeZeroRequests.length = 0;

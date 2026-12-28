@@ -28,6 +28,7 @@ export type DeskPosition = {
   avgPrice: number;
   /** Not sent by TradeZero (it has no quotes): worked back from the open P&L. */
   last: number;
+  missingPnl?: boolean;
   openPnl: number;
   /** Open P&L as a share of what the position cost, in percent (positive is a gain either way). */
   openPnlPct: number;
@@ -107,7 +108,9 @@ export type DeskView = {
   sample: boolean;
   /** #469: Paper or Live, from TradeZero's account (null when it doesn't say, and in the sample). */
   accountType: "Paper" | "Live" | null;
-  updatedAt: string;
+  updatedAt: string | null;
+  /** Connected desk only. Null means this section has never been read for this account. */
+  readAt?: Record<"positions" | "orders" | "account" | "pnl", string | null>;
   source: string;
   automation: "running" | "paused" | "off";
   /** #469: age at which the numbers are drawn amber (see deskStaleAfterMs). */
@@ -122,6 +125,7 @@ export type DeskView = {
     dayRealized: number | null;
     dayUnrealized: number | null;
     openPnl: number | null;
+    reportedExposure?: number | null;
     exposure: { gross: number; long: number; short: number };
   };
   positions: DeskPosition[];
@@ -218,7 +222,7 @@ export function placedBy(clientOrderId: string): DeskBy {
 }
 
 /** TradeZero's feed as the desk's rows: positions with their P&L, totals, working orders, the activity newest first. */
-export function deskFromTradeZero(feed: TradeZeroFeed): DeskView {
+export function deskFromTradeZero(feed: TradeZeroFeed): DeskView & { updatedAt: string } {
   const pnlById = new Map(feed.pnl.pnl.map((row) => [row.positionId, row]));
   const positions: DeskPosition[] = feed.positions.map((p) => {
     const pnl = pnlById.get(p.positionId);
@@ -235,6 +239,7 @@ export function deskFromTradeZero(feed: TradeZeroFeed): DeskView {
       shares,
       avgPrice,
       last: Math.round(last * 10_000) / 10_000,
+      ...(!pnl || pnl.unrealizedPnL === null ? { missingPnl: true } : {}),
       openPnl,
       openPnlPct: pnlPercent(openPnl, avgPrice * shares),
       dayPnl: maybe(pnl?.dayPnl),
@@ -244,13 +249,13 @@ export function deskFromTradeZero(feed: TradeZeroFeed): DeskView {
     };
   });
   const sum = (pick: (p: DeskPosition) => number, rows = positions) => round2(rows.reduce((total, p) => total + pick(p), 0));
-  const dayKnown = positions.filter((p) => p.dayPnl !== null);
+  const dayKnown = positions.every((p) => p.dayPnl !== null);
   const openPnl = sum((p) => p.openPnl);
   const totals: DeskPositionTotals = {
     count: positions.length,
     openPnl,
     openPnlPct: pnlPercent(openPnl, positions.reduce((total, p) => total + p.avgPrice * p.shares, 0)),
-    dayPnl: positions.length && !dayKnown.length ? null : sum((p) => p.dayPnl ?? 0, dayKnown),
+    dayPnl: dayKnown ? sum((p) => p.dayPnl ?? 0) : null,
     exposure: sum((p) => p.exposure),
   };
   const long = sum((p) => p.exposure, positions.filter((p) => p.side === "Long"));
@@ -393,6 +398,13 @@ export function deskOrderTime(iso: string | null): string {
       hour12: true,
     })
     .replace(/[\u202f\u00a0]/g, " ");
+}
+
+/** Normal polling skew should never move the order ticket as the clock ticks. */
+export function splitDeskAges(readAt: DeskView["readAt"]): boolean {
+  if (!readAt) return false;
+  const times = Object.values(readAt).map((at) => at === null ? NaN : Date.parse(at));
+  return times.some(Number.isNaN) || Math.max(...times) - Math.min(...times) > 5_000;
 }
 
 /** How fresh the data is: "Updated 3s ago from home computer", amber past `staleAfterMs` (DESK_STALE_AFTER_MS by default). */

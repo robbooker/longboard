@@ -2979,6 +2979,7 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
     });
     expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel", "place"]);
     expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
+    expect(tradeRelayMock.mock.calls[0][0]).toMatchObject({ action: "cancel", forReplace: true });
     expect(orderLogState.rows[0].resultStatus).toBe("replaced");
     expect(orderLogState.rows[1].resultStatus).toBe("Rejected");
 

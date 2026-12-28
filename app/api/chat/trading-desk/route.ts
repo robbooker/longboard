@@ -76,7 +76,7 @@ export async function GET() {
         };
         return json({
           desk: loaded.desk,
-          serverNow: now.toISOString(),
+          serverNow: new Date().toISOString(),
           owner,
           canReadGainers,
           tradezero,

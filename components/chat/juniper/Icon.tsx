@@ -13,6 +13,7 @@ const paths: Record<string, string> = {
   "lb-review": "M3 3v18h18M7 16v-4m5 4V6m5 10V9",
   "runner-watch": "M2 12h5l3-8 4 16 3-8h5",
   "ic-chat": "M3 6l6 6 4-4 8 9m-7 0h7v-7",
+  "sol-alerts": "M3 12h4l3-8 4 16 3-8h4",
   "options-alerts": "M2 12h4m1-6h10v12H7zM18 12h4M12 2v4m0 12v4",
   "short-selling-news": "M3 4h15v16H5a2 2 0 0 1-2-2ZM18 9h4v9q0 2-2 2h-2M7 8h7m-7 4h7m-7 4h4",
   "whats-new": "M12 2v5m0 10v5M2 12h5m10 0h5M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3",

@@ -14,8 +14,9 @@ export const ANNOUNCEMENT_MAX_LENGTH = 4000;
  * What "all" covers: every chat room except Gainers. Every post in Gainers is read as a stock alert
  * (the nightly gainers page and the gainers table), and its own database guard refuses anything else.
  * Nor the private Mgmt chat room: announcements and copied live-video notices (stageCopyRooms) stay out.
+ * Nor SOL Alerts: like Gainers it is a feed of alerts only, and its database guard refuses any other post.
  */
-export const ANNOUNCE_EXCLUDED_ROOMS: readonly ChatRoom[] = ["gainers", "mgmt"];
+export const ANNOUNCE_EXCLUDED_ROOMS: readonly ChatRoom[] = ["gainers", "mgmt", "sol-alerts"];
 export const ANNOUNCE_ROOMS: readonly ChatRoom[] = CHAT_ROOMS.map((room) => room.slug).filter(
   (slug) => !ANNOUNCE_EXCLUDED_ROOMS.includes(slug),
 );
