@@ -109,7 +109,7 @@ function DmInboxCardBody({ dms, visible, active, chat, allowedRooms, onSkipLates
  * The Gainers Table through its own public component, untouched: it reads and refreshes itself.
  * The chat theme's colours come from the chat page class; the card only makes it smaller.
  */
-function GainersTableCardBody({ visible }: Pick<CardBodyProps, "visible">) {
+export function GainersTableCardBody({ visible }: Pick<CardBodyProps, "visible">) {
   const { theme, palette } = useChatTheme();
   useEffect(() => { if (visible) noteFeature("gainers-table"); }, [visible]);
   return (

@@ -15,10 +15,15 @@ export type QuadChoice = {
   video?: ChatRoom;
   /** #660: the member's whole Direct messages list, keyed "dms". */
   dms?: true;
+  /** The Gainers Table, keyed "gainers-table", as Six has it. */
+  gainersTable?: true;
 };
 /** #660: the Direct messages list on a pane or card. */
 export const DMS_QUAD_KEY = "dms";
 export const DMS_CARD_LABEL = "Direct messages";
+/** The Gainers Table on a pane. */
+export const GAINERS_TABLE_QUAD_KEY = "gainers-table";
+export const GAINERS_TABLE_LABEL = "Gainers Table";
 /**
  * A conversation the Direct messages card lists and can open: not blocked, gone or declined. The
  * room summaries thread is one of them (it carries unread of its own, counted by the Unread DMs button).
@@ -44,6 +49,8 @@ export function quadChoices(
       room: r.slug,
     })),
     ...(dms ? [{ key: DMS_QUAD_KEY, label: DMS_CARD_LABEL, dms: true as const }] : []),
+    // Whoever can open the Gainers room: the rule of the table's own route and of Six's card.
+    ...(rooms.includes("gainers") ? [{ key: GAINERS_TABLE_QUAD_KEY, label: GAINERS_TABLE_LABEL, gainersTable: true as const }] : []),
     ...conversations
       .filter(dmOpensInPane)
       .map((c) => ({ key: `dm:${c.id}`, label: c.otherName, conversationId: c.id, otherId: c.otherId })),

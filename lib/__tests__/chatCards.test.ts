@@ -167,6 +167,7 @@ describe("#660 the Direct messages card", () => {
     const old = [{ type: "room", source: "main" }, { type: "dm", source: dm.id }, { type: "gainers-table", source: "" }];
     expect(validateCardLayout(old, withDms).slice(0, 3)).toEqual(old);
     expect(quadKeyToCard("dms")).toEqual({ type: "dms", source: "" });
+    expect(quadKeyToCard("gainers-table")).toEqual({ type: "gainers-table", source: "" });
     expect(defaultSixLayout(["dms", "room:main", "dms"], withDms).slice(0, 3)).toEqual([{ type: "dms", source: "" }, { type: "room", source: "main" }, { type: "dms", source: "" }]);
   });
 });
