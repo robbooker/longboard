@@ -5,6 +5,7 @@ import { BUSY_MSG, postYourAi } from "./request";
 import styles from "./YourAiReplies.module.css";
 
 type Props = {
+  botId?: string | null;
   botName: string;
   onStatus: (next: YourAiStatus) => void;
   onUnauthorized: (message: string) => void;
@@ -12,7 +13,7 @@ type Props = {
 };
 
 /** The name members see on a connected AI's replies, and the way to change it. */
-export default function YourAiNameCard({ botName, onStatus, onUnauthorized, onUnavailable }: Props) {
+export default function YourAiNameCard({ botId, botName, onStatus, onUnauthorized, onUnavailable }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,7 +38,7 @@ export default function YourAiNameCard({ botName, onStatus, onUnauthorized, onUn
     if (name.length < 2 || name.length > 28) return setError("Choose a name between 2 and 28 characters.");
     setBusy(true);
     setError("");
-    const res = await postYourAi<YourAiStatus>("/api/ai/settings", { name });
+    const res = await postYourAi<YourAiStatus>("/api/ai/settings", { botId: botId ?? undefined, name });
     setBusy(false);
     if (res.kind === "ok") {
       setEditing(false);

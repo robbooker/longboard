@@ -506,8 +506,10 @@ try{
   await page.setViewport(desktop);
   await signIn(page,base,'alice@example.test',{next:'/chat?room=main'});
   await page.waitForFunction(t=>document.querySelector('main[data-theme]')?.dataset.theme===t,{timeout:30000},L.from);
-  await page.waitForFunction(()=>{const b=document.querySelector('header[data-dm] button[aria-label^="Chat settings"]');return b&&Object.keys(b).some(k=>k.startsWith('__reactProps$'));},{timeout:60000});
-  await page.click('header[data-dm] button[aria-label^="Chat settings"]');
+  // In Juniper the button moves from the room's header to the top bar once the bar has loaded: use that one.
+  const settings=(L.from==='juniper'?'[data-juniper-bar]':'header[data-dm]')+' button[aria-label^="Chat settings"]';
+  await page.waitForFunction(q=>{const b=document.querySelector(q);return b&&Object.keys(b).some(k=>k.startsWith('__reactProps$'));},{timeout:60000},settings);
+  await page.click(settings);
   await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours'),{timeout:30000});
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   const button=`dialog[open] button[data-look="${L.id}"]`;

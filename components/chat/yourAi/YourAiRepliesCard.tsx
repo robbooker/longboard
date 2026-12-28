@@ -10,6 +10,8 @@ import { BUSY_MSG, postYourAi } from "./request";
 import styles from "./YourAiReplies.module.css";
 
 type Props = {
+  botId?: string | null;
+  hasSibling?: boolean;
   botName: string;
   replies: YourAiReplyMode;
   disabled: boolean;
@@ -19,6 +21,8 @@ type Props = {
 };
 
 export default function YourAiRepliesCard({
+  botId,
+  hasSibling,
   botName,
   replies,
   disabled,
@@ -39,7 +43,7 @@ export default function YourAiRepliesCard({
     if (isReplyModeDisabled(nextMode, current, disabled, busy) || nextMode === current) return;
     setBusy(true);
     setNote("");
-    const res = await postYourAi<YourAiStatus>("/api/ai/settings", { replies: nextMode });
+    const res = await postYourAi<YourAiStatus>("/api/ai/settings", { botId: botId ?? undefined, replies: nextMode });
     setBusy(false);
     if (res.kind === "ok") {
       setRefusedName(null);
@@ -69,7 +73,7 @@ export default function YourAiRepliesCard({
     }
     setBusy(true);
     setNote("");
-    const res = await postYourAi<YourAiStatus>("/api/ai/settings", { name: trimmed });
+    const res = await postYourAi<YourAiStatus>("/api/ai/settings", { botId: botId ?? undefined, name: trimmed });
     setBusy(false);
     if (res.kind === "ok") {
       setRefusedName(null);
@@ -109,11 +113,14 @@ export default function YourAiRepliesCard({
   return (
     <section
       className={`${styles.repliesCard} ${disabled ? styles.repliesCardDimmed : ""}`}
-      data-your-ai-replies=""
+      id="replies" data-your-ai-replies=""
     >
       <div>
         <h3 className={styles.repliesTitle}>Replies under your posts</h3>
         <p className={styles.repliesSub}>{botName} can only answer under posts you start.</p>
+        {hasSibling && (
+          <p className={styles.repliesSub}>If your other bot already answered, ask @{botName} in the thread to hear from both.</p>
+        )}
       </div>
 
       <div className={styles.choiceList} role="radiogroup" aria-label="Replies under your posts">

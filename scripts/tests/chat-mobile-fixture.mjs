@@ -89,6 +89,7 @@ const {readdir}=await import('node:fs/promises');
 // CHAT_FIXTURE_DEFER_MIGRATIONS: comma-separated migration files a test applies itself later
 // (after seeding rows the way production had them), through /test/exec.
 const productionOnly=['20261002203642_chat_jammie_administrator.sql','20270204120000_broker_key_secret_ownership.sql','20270204120100_app_settings_no_member_writes.sql','20270205120000_essays_scheduled_admin_only.sql','20270205120100_boardroom_member_writes.sql',...(process.env.CHAT_FIXTURE_DEFER_MIGRATIONS||'').split(',').filter(Boolean)];
+if(productionOnly.includes('20270214120000_chat_ai_replies.sql'))productionOnly.push('20270217120000_chat_two_bots.sql');
 for(const file of (await readdir(`${root}/supabase/migrations`)).filter(f=>f>'20260917202524_'&&!productionOnly.includes(f)).sort()){
  const sql=await readFile(`${root}/supabase/migrations/${file}`,'utf8');
  if(!ran.has(sql))try{await db.exec(sql);}catch(e){throw Error(`${file}: ${e.message}`);}

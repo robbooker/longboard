@@ -24,6 +24,7 @@ try {
 
 // Restore the definition this historical migration checks before its rollback and replay.
 await db.exec(await readFile(`${root}supabase/rollbacks/20270216120000_chat_big_news.down.sql`, "utf8"));
+await db.exec(await readFile(`${root}supabase/rollbacks/20270217120000_chat_two_bots.down.sql`, "utf8"));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270214120000_chat_ai_replies.down.sql`, "utf8"));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270213120000_chat_ai_private.down.sql`, "utf8"));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270212120000_chat_personal_ai.down.sql`, "utf8"));

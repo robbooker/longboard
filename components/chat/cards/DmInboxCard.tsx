@@ -8,11 +8,12 @@ import dynamic from "next/dynamic";
 import type { DirectConversation } from "@/lib/chatDirectMessages";
 import type { ChatRoom } from "@/lib/publicChat";
 import { OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
-import { YOUR_AI_PAGE } from "@/lib/bringAi/yourAiState";
+import { isBotPage } from "@/lib/bringAi/yourAiState";
 import PublicChat, { type PublicChatProps } from "../PublicChat";
 import PanelErrorBoundary from "../PanelErrorBoundary";
 import DirectConversationList from "../DirectConversationList";
-import DirectAiRow, { useDirectAi } from "../DirectAiRow";
+import DirectAiRow from "../DirectAiRow";
+import { useDirectAi } from "../yourAi/useDirectBots";
 import styles from "./DmInboxCard.module.css";
 
 const DirectAiChat = dynamic(() => import("../DirectAiChat"), { ssr: false });
@@ -35,9 +36,9 @@ export type DmInboxCardProps = {
 
 export default function DmInboxCard({ conversations, openId, onOpen, onBack, visible, active, chat, allowedRooms, onSkipLatest, onPrivateMessage }: DmInboxCardProps) {
   const conversation = openId ? conversations.find((c) => c.id === openId) : undefined;
-  const aiName = useDirectAi(chat.showYourAi ? chat.accountId : null)?.name ?? "Your Bot";
+  const aiName = useDirectAi(chat.showYourAi ? chat.accountId : null, openId)?.name ?? "Your Bot";
   const member = chat.bootstrap?.member;
-  if (openId === YOUR_AI_PAGE && chat.showYourAi && chat.accountId && member)
+  if (openId && isBotPage(openId) && chat.showYourAi && chat.accountId && member)
     return (
       <div className={styles.card} data-dm-card="your-ai">
         <div className={styles.bar}>
@@ -48,7 +49,7 @@ export default function DmInboxCard({ conversations, openId, onOpen, onBack, vis
         </div>
         <div className={styles.conversation}>
           <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Your Bot card">
-            <DirectAiChat accountId={chat.accountId} member={member} visible={visible} />
+            <DirectAiChat page={openId} key={openId} accountId={chat.accountId} member={member} visible={visible} />
           </PanelErrorBoundary>
         </div>
       </div>
@@ -56,7 +57,7 @@ export default function DmInboxCard({ conversations, openId, onOpen, onBack, vis
   if (!conversation)
     return (
       <div className={styles.list} data-dm-card="list" aria-label="Your direct messages">
-        {chat.showYourAi && <DirectAiRow accountId={chat.accountId} onOpen={member ? () => onOpen(YOUR_AI_PAGE) : undefined} />}
+        {chat.showYourAi && <DirectAiRow accountId={chat.accountId} onOpen={member ? onOpen : undefined} />}
         {conversations.length ? (
           <DirectConversationList conversations={conversations} onOpen={(c) => onOpen(c.id)} />
         ) : (

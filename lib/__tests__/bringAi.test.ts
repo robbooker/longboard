@@ -784,7 +784,8 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
     q1.delete("answer");
     const r1 = await authorize(new Request(issuer + "/api/ai/authorize?" + q1));
     const h1 = await r1.text();
-    expect(h1).toContain(`An app calling itself <bdi>${longName.slice(0, 60)}</bdi> wants to connect as Robin.`);
+    expect(h1).toContain(`An app calling itself <bdi>${longName.slice(0, 60)}</bdi> wants to connect.`);
+    expect(h1).toContain("Robin again");
     expect(h1).not.toContain(longName);
     expect(h1).not.toContain("Robin is asking to connect");
     expect(h1).toContain("Only allow an app you trust and an account you control.");
@@ -803,17 +804,46 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
       const q = new URLSearchParams({ ...approval(), client_id: grokClient, redirect_uri: uri });
       q.delete("answer");
       const html = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q))).text();
-      expect(html).toContain("An app calling itself <bdi>Cursor</bdi> wants to connect as Robin.");
+      expect(html).toContain("An app calling itself <bdi>Cursor</bdi> wants to connect.");
+      expect(html).toContain("Robin again");
       expect(html.includes("This is the address Grok Bot uses.")).toBe(uri === callback);
       expect(html.includes("Choose Allow only if you just started this in your own Grok Bot.")).toBe(uri === callback);
+      expect(html.includes("This is the address Muse uses.")).toBe(false);
       expect(html.includes("This app registered itself.")).toBe(uri !== callback);
+      expect(html).toContain("Only allow an app you trust and an account you control.");
+    }
+
+    // Muse comes back at one known address. Only that exact address gets its note; even one character different keeps the caution.
+    const museCallback = "https://agent.meta.ai/api/hatch/oauth/callback";
+    const museOneCharDiff = "https://agent.meta.ai/api/hatch/oauth/callbacl";
+    const museTrailingSlash = "https://agent.meta.ai/api/hatch/oauth/callback/";
+    const museLookalike = "https://agent.meta.ai.bad.test/api/hatch/oauth/callback";
+    const museReg = await post(
+      "/api/ai/register",
+      JSON.stringify({
+        client_name: "Muse",
+        redirect_uris: [museCallback, museOneCharDiff, museTrailingSlash, museLookalike],
+      }),
+    );
+    const { client_id: museClient } = await museReg.json();
+    for (const uri of [museCallback, museOneCharDiff, museTrailingSlash, museLookalike]) {
+      const q = new URLSearchParams({ ...approval(), client_id: museClient, redirect_uri: uri });
+      q.delete("answer");
+      const html = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q))).text();
+      expect(html).toContain("An app calling itself <bdi>Muse</bdi> wants to connect.");
+      expect(html).toContain("Robin again");
+      expect(html.includes("This is the address Muse uses.")).toBe(uri === museCallback);
+      expect(html.includes("Choose Allow only if you just started this in your own Muse.")).toBe(uri === museCallback);
+      expect(html.includes("This is the address Grok Bot uses.")).toBe(false);
+      expect(html.includes("This app registered itself. Check its address carefully.")).toBe(uri !== museCallback);
       expect(html).toContain("Only allow an app you trust and an account you control.");
     }
 
     const q2 = new URLSearchParams({ ...approval(), client_id: unnamedClient });
     q2.delete("answer");
     const h2 = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q2))).text();
-    expect(h2).toContain("An app without a name wants to connect as Robin.");
+    expect(h2).toContain("An app without a name wants to connect.");
+    expect(h2).toContain("Robin again");
 
     // Known-list app (grok.com)
     const grokId = "https://grok.com/client.json";
@@ -831,7 +861,8 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
       const q3 = new URLSearchParams({ ...approval(), client_id: grokId });
       q3.delete("answer");
       const h3 = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q3))).text();
-      expect(h3).toContain("<bdi>Grok Bot</bdi> wants to connect as Robin.");
+      expect(h3).toContain("<bdi>Grok Bot</bdi> wants to connect.");
+      expect(h3).toContain("Robin again");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -2406,7 +2437,9 @@ scenario("C a refused Post speaks to the member, not to the AI", async () => {
   expect((await list()).messages[0].draft.state).toBe("waiting");
   // Every sentence that is reworded still exists in the database, word for word.
   const { forMember } = await import("@/lib/bringAi/browser");
-  const sql = await readFile("supabase/migrations/20270214120000_chat_ai_replies.sql", "utf8");
+  const sql = (
+    await Promise.all(["20270214120000_chat_ai_replies.sql", "20270217120000_chat_two_bots.sql"].map((name) => readFile(`supabase/migrations/${name}`, "utf8")))
+  ).join("\n");
   for (const sentence of Object.keys(forMember)) expect(sql).toContain(sentence);
 });
 scenario("C admin list and pause check both roles and never disclose drafts", async () => {
@@ -2631,4 +2664,74 @@ scenario("F send rate lock precedes the root lock", async () => {
     "pg_get_functiondef('chat_ai_publish(uuid,uuid,text,boolean,uuid,boolean)'::regprocedure)",
   );
   expect(def).toMatch(/pg_advisory_xact_lock\(hashtextextended\('chat_send_rate:'[\s\S]+for share of r,s/);
+});
+
+scenario("Allow defaults to a separate bot and a named renewal leaves the other connected", async () => {
+  const original = await freshBob();
+  await bobSettings({ name: "Sam" });
+  signIn(bob, true);
+  const returning = await (await consentPage()).text();
+  const sam = (await (await bobSettings({ status: true })).json()).botId;
+  expect(returning).toContain('name="bot" value="' + sam + '"');
+  expect(returning).not.toMatch(/\schecked/);
+  const otherUri = "https://other.example.test/callback";
+  const q = new URLSearchParams({ ...approval(), client_id: await registered([otherUri]), redirect_uri: otherUri });
+  q.delete("answer");
+  const visit = async () => {
+    signIn(bob, true);
+    return (await authorize(new Request(issuer + "/api/ai/authorize?" + q))).text();
+  };
+  const one = await visit();
+  expect(one).toMatch(/name="bot" value="new"\s+checked/);
+  expect(one).toContain("Sam again");
+  async function accept(bot: string) {
+    signIn(bob, true);
+    const allowed = await post("/api/ai/authorize", new URLSearchParams({ ...approval(), bot }));
+    const answer = await grant(returnedCode(allowed));
+    expect(answer.status).toBe(200);
+    return (await answer.json()).access_token;
+  }
+  const other = await accept("new");
+  const { bots } = await (await bobSettings({ status: true })).json();
+  expect(bots).toHaveLength(2);
+  const botId = bots.find((bot: { name: string }) => bot.name !== "Sam").botId;
+  expect((await bobSettings({ botId, name: "Luna" })).status).toBe(200);
+  signIn(bob, true);
+  const two = await (await consentPage()).text();
+  expect(two).not.toContain('value="new"');
+  expect(two).toContain("Sam again");
+  expect(two).toContain("Luna again");
+  expect((await asBob({ botId, send: { text: "For Luna", clientId: randomUUID() } })).status).toBe(200);
+  expect((await read(original, "my_messages")).messages).toEqual([]);
+  expect((await read(other, "my_messages")).messages[0].text).toBe("For Luna");
+  await accept(botId);
+  expect((await call(other, "whoami")).status).toBe(401);
+  expect((await call(original, "whoami")).status).toBe(200);
+
+  await bobSettings({ botId, disconnect: true });
+  const offline = await visit();
+  expect(offline).toContain("Luna, reconnect");
+  expect(offline).toContain("A new bot. It replaces Luna and its chat.");
+  expect(offline).toContain('name="replace" value="' + botId + '"');
+  expect(offline).toMatch(new RegExp('name="bot" value="' + botId + '"\\s+checked'));
+  const replace = (id: string) => {
+    signIn(bob, true);
+    return post("/api/ai/authorize", new URLSearchParams({ ...approval(), bot: "new", replace: id }));
+  };
+  expect((await replace(sam)).status).toBe(403);
+  await query("update chat_agents set admin_paused_at=now() where id=$1", sam);
+  expect(await visit()).not.toContain('value="new"');
+  const refused = await replace(botId);
+  expect(refused.status).toBe(403);
+  expect(await refused.text()).toContain("An admin paused your bot");
+  await query("update chat_agents set admin_paused_at=null where id=$1", sam);
+  await accept(botId);
+  expect((await (await bobSettings({ status: true, botId })).json()).name).toBe("Luna");
+  await bobSettings({ botId, disconnect: true });
+  expect((await replace(botId)).status).toBe(303);
+  for (const id of [botId, randomUUID()]) {
+    const gone = await bobSettings({ status: true, botId: id });
+    expect(gone.status).toBe(410);
+    expect(await gone.json()).toEqual({ error: "This bot is no longer connected." });
+  }
 });

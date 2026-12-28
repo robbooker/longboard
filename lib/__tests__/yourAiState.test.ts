@@ -142,6 +142,31 @@ describe("Review C point 10 & Second review point 5: formatConnectedApp and clea
     for (const raw of ["Cursor (evil.test)", "Cursor (evil.test, www.cursor.com)", "Cursor (www.cursor.com.evil.test)"])
       expect(fn!(raw)).toBe(raw);
     expect(fn!("Cursor Pro")).toBe("Cursor Pro");
+    // Muse: only Muse's own address becomes "Muse"; any other address stays next to its name.
+    expect(stateMod.MUSE_CALLBACK).toBe("https://agent.meta.ai/api/hatch/oauth/callback");
+    for (const raw of ["Muse", "Muse (agent.meta.ai)"]) expect(fn!(raw)).toBe("Muse");
+    for (const raw of [
+      "Muse (evil.test)",
+      "Muse (evil.test, agent.meta.ai)",
+      "Muse (agent.meta.ai, evil.test)",
+      "Muse (agent.meta.ai.evil.test)",
+      "Muse (localhost:8787, agent.meta.ai)",
+      "Muse Pro",
+    ])
+      expect(fn!(raw)).toBe(raw);
+    expect(stateMod.isMuseConnectedApp("Muse (agent.meta.ai)")).toBe(true);
+    expect(stateMod.isMuseConnectedApp("Muse")).toBe(true);
+    expect(stateMod.isMuseConnectedApp("Muse (evil.test)")).toBe(false);
+    expect(stateMod.isMuseConnectedApp("Cursor (www.cursor.com)")).toBe(false);
+    expect(stateMod.isMuseConnectedApp(null)).toBe(false);
+    expect(stateMod.noWakeWaitingLine("Robin", "Muse (agent.meta.ai)")).toBe("Muse checks every 15 minutes or so.");
+    expect(stateMod.noWakeWaitingLine("Robin", "Muse")).toBe("Muse checks every 15 minutes or so.");
+    expect(stateMod.noWakeWaitingLine("Robin", "Muse (evil.test)")).toBe(
+      "Robin will see this the next time it checks the Booker App.",
+    );
+    expect(stateMod.noWakeWaitingLine("Robin", "Grok Bot")).toBe(
+      "Robin will see this the next time it checks the Booker App.",
+    );
     expect(fn!("ai_FvXp1234567890 (example.test)")).toBe("an app at example.test");
     expect(fn!("ai_FvXp1234567890")).toBeNull();
     expect(fn!(null)).toBeNull();
@@ -911,7 +936,7 @@ describe("The member's bot in the direct messages list", () => {
   it("opens inside the chat screen, under the name the chat screen knows", async () => {
     expect(stateMod.YOUR_AI_CHAT_HREF).toBe("/chat?page=your-bot");
     const chat = await readFile("components/chat/PublicChat.tsx", "utf8");
-    expect(chat).toContain("id === YOUR_AI_PAGE || id === GROK_BOT_GUIDE_PAGE ? yourAiAllowed");
+    expect(chat).toContain("isBotPage(id) || id === GROK_BOT_GUIDE_PAGE ? yourAiAllowed");
   });
 });
 
@@ -922,5 +947,60 @@ describe("the wake-up key", () => {
     }
     expect(stateMod.cleanWakeKey("bearer48f9")).toBe("bearer48f9");
     expect(stateMod.cleanWakeKey("Authorization: Bearer ")).toBe("");
+  });
+});
+
+describe("Two personal bots", () => {
+  const sam = baseStatus({ botId: "00000000-0000-4000-8000-000000000001", connected: true, name: "Sam", unread: 1 });
+  const luna = baseStatus({ botId: "00000000-0000-4000-8000-000000000002", connected: true, name: "Luna", unread: 9, picture: "🌙" });
+  it("keeps the first slot first across unread changes, and omits disconnected bots", () => {
+    const rows = stateMod.botRows(baseStatus({ bots: [sam, luna] }));
+    expect(rows.map((row) => [row.name, row.unread])).toEqual([["Sam", 1], ["Luna", 9]]);
+    expect(rows[1].picture).toBe("🌙");
+    expect(stateMod.botRows(baseStatus({ bots: [{ ...sam, connected: false }, luna] }))).toEqual([rows[1]]);
+    expect(stateMod.botRows(sam)).toEqual([rows[0]]);
+  });
+  it("keeps both old addresses and scopes settings and history to the selected bot", () => {
+    for (const page of ["your-ai", "your-bot"]) expect(stateMod.isBotPage(page)).toBe(true);
+    expect(stateMod.isBotPage("your-bot-invalid")).toBe(false);
+    expect(stateMod.pageBotId(stateMod.botPage(luna.botId))).toBe(luna.botId);
+    expect(stateMod.botSettingsHref(luna.botId, true)).toBe("/chat/your-bot?bot=" + luna.botId + "&wake=1");
+  });
+  it("offers new first when there is room and only renewals at capacity", () => {
+    const choices = (...bots: YourAiStatus[]) => stateMod.allowChoices(baseStatus({ bots }));
+    expect(choices()).toEqual([]);
+    expect(choices(sam).map((c) => c.label)).toEqual(["A new bot", "Sam again"]);
+    expect(choices(sam, luna).map((c) => c.value)).toEqual([sam.botId, luna.botId]);
+    expect(choices({ ...sam, paused: true }, luna)[0].disabled).toBe(true);
+  });
+  it("notices the bot that connected while a setup page waited", () => {
+    const status = baseStatus({ bots: [sam, luna] });
+    expect(stateMod.arrivedBot(status, new Set([sam.botId!]))?.name).toBe("Luna");
+    expect(stateMod.arrivedBot(status, new Set([sam.botId!, luna.botId!]))).toBeUndefined();
+    expect(stateMod.arrivedBot(baseStatus({ bots: [{ ...luna, connected: false }] }), new Set())).toBeUndefined();
+  });
+  it("selects by host and never defaults to losing a chat or cutting off an app", () => {
+    const a = { ...sam, lastHost: "a.test" };
+    const b = { ...luna, lastHost: "b.test", connected: false };
+    const selected = (status: YourAiStatus, host: string) => stateMod.allowChoices(status, host).filter(c => c.selected).map(c => c.label);
+    const pair = baseStatus({ bots: [a], disconnected: [b], replacementId: b.botId });
+    expect(selected(pair, "A.test")).toEqual(["Luna, reconnect"]);
+    expect(selected(pair, "b.test")).toEqual(["Luna, reconnect"]);
+    expect(selected(pair, "other.test")).toEqual(["Luna, reconnect"]);
+    expect(stateMod.botRows(pair).map(b => b.name)).toEqual(["Sam"]);
+    expect(selected(baseStatus({ bots: [a] }), "other.test")).toEqual(["A new bot"]);
+    expect(selected(baseStatus({ bots: [a, luna] }), "other.test")).toEqual([]);
+    // The same app again: renewing Sam cuts off the app he uses now, so the member chooses.
+    expect(selected(baseStatus({ bots: [a] }), "a.test")).toEqual([]);
+    // The only bot is disconnected: another app picks it up again, with its chat.
+    expect(selected(baseStatus({ bots: [], disconnected: [{ ...b, wasConnected: true }] }), "other.test")).toEqual(["Luna, reconnect"]);
+    // A paused bot is never passed over for a new one.
+    expect(selected(baseStatus({ bots: [{ ...a, paused: true }] }), "other.test")).toEqual([]);
+    const labels = (status: YourAiStatus, host: string) => stateMod.allowChoices(status, host).map(c => c.label);
+    expect(labels(pair, "b.test")).toEqual(["Luna, reconnect", "Sam again", "A new bot. It replaces Luna and its chat."]);
+    expect(labels(pair, "A.test")).toEqual(["Luna, reconnect", "Sam again", "A new bot. It replaces Luna and its chat."]);
+    expect(labels(baseStatus({ bots: [a] }), "a.test")).toEqual(["A new bot", "Sam again"]);
+    expect(stateMod.allowChoices({ ...pair, adminHold: true }).some(c => c.value === "new")).toBe(false);
+    expect(stateMod.allowChoices(baseStatus({ bots: [], disconnected: [{ ...b, wasConnected: false }] }))).toEqual([]);
   });
 });

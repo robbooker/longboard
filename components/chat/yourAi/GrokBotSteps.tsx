@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
 import { GROK_BOT_GUIDE_HREF } from "@/lib/bringAi/yourAiState";
+import CopyMessageBox from "./CopyMessageBox";
 import styles from "./YourAi.module.css";
 
 /** What a member says to Grok Bot to get a wake-up address and key. */
@@ -40,40 +40,13 @@ export function GrokBotConnectSteps() {
 
 /** How to get the wake-up address and key out of Grok Bot, with the words to send it. */
 export function GrokBotWakeSteps() {
-  const [note, setNote] = useState("");
-  const words = useRef<HTMLDivElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  async function copy() {
-    clearTimeout(timer.current);
-    try {
-      await navigator.clipboard.writeText(GROK_BOT_WAKE_REQUEST);
-      setNote("Copied.");
-      timer.current = setTimeout(() => setNote(""), 2500);
-    } catch {
-      if (words.current) window.getSelection()?.selectAllChildren(words.current);
-      setNote("Text selected. Press Copy on your device.");
-    }
-  }
-
   return (
     <div className={`${styles.card} ${styles.cardRaised}`} data-grok-bot-wake="">
       <h3>With Grok Bot</h3>
       <ol className={styles.steps}>
         <li>Send Grok Bot this message.</li>
       </ol>
-      <div className={styles.copyRow}>
-        <div ref={words} className={styles.wordsBox}>
-          {GROK_BOT_WAKE_REQUEST}
-        </div>
-        <button type="button" className={`${styles.btn} ${styles.btnSoft}`} onClick={copy}>
-          Copy message
-        </button>
-      </div>
-      <p className={`${styles.feedbackSlot} ${styles.feedbackStatus}`} role="status">
-        {note}
-      </p>
+      <CopyMessageBox text={GROK_BOT_WAKE_REQUEST} dataName="grok-wake" />
       <ol className={styles.steps} start={2}>
         <li>
           Open the new routine and find <strong>Webhook</strong>.
