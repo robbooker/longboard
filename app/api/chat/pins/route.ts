@@ -1,30 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
-import { CHAT_UUID } from "@/lib/chatMembers";
-import { parseChatRoom } from "@/lib/publicChat";
-import { hiddenPinPages, parsePinnableChatPage, pinAllowed, pinLabel, pinnedAppId, type ChatPin, type PinTarget } from "@/lib/chatFavorite";
+import { hiddenPinPages, pinAllowed, pinnedAppId, type PinTarget } from "@/lib/chatFavorite";
+import { parsePinTarget, visiblePins } from "@/lib/chatPinsServer";
 import { chatAppsFor } from "@/lib/chatApps.server";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
-function parseTarget(value: unknown): PinTarget | null {
-  if (!value || typeof value !== "object") return null;
-  const target = value as Record<string, unknown>;
-  if (target.kind === "room" && typeof target.room === "string") {
-    const room = parseChatRoom(target.room);
-    return room ? { kind: "room", room } : null;
-  }
-  if (target.kind === "page" && typeof target.page === "string") {
-    const page = parsePinnableChatPage(target.page);
-    return page ? { kind: "page", page } : null;
-  }
-  return target.kind === "dm" &&
-    typeof target.conversationId === "string" &&
-    CHAT_UUID.test(target.conversationId)
-    ? { kind: "dm", conversationId: target.conversationId }
-    : null;
-}
 async function handle(req: NextRequest, write: boolean) {
   if (write && !requestOriginAllowed(req)) return json({ error: "origin_not_allowed" }, 403);
   const auth = await requireChatUser(req);
@@ -33,7 +15,7 @@ async function handle(req: NextRequest, write: boolean) {
     action = "get";
   if (write) {
     const payload = await req.json().catch(() => null);
-    target = parseTarget(payload?.target);
+    target = parsePinTarget(payload?.target);
     if (!target || !["pin", "unpin"].includes(payload?.action)) return json({ error: "invalid_pin" }, 400);
     action = payload.action;
   }
@@ -75,15 +57,7 @@ async function handle(req: NextRequest, write: boolean) {
         messages[error.message] ? 403 : 503,
       );
     }
-    const saved = (Array.isArray(data) ? data : []).map(parseTarget);
-    // A saved pin for an app the member cannot open now is left out (and is back if access returns).
-    const open = saved.some((identity) => identity && pinnedAppId(identity)) ? await apps() : [];
-    const pins = (Array.isArray(data) ? data : []).flatMap<ChatPin>((value, i) => {
-      const identity = saved[i];
-      if (!identity || !pinAllowed(identity, open)) return [];
-      if (identity.kind === "room" || identity.kind === "page") return [{ ...identity, label: pinLabel(identity) }];
-      return typeof value.label === "string" ? [{ ...identity, label: value.label }] : [];
-    });
+    const pins = await visiblePins(data, apps);
     return json({ pins });
   } catch {
     return json({ error: "Pins are unavailable. Please try again." }, 503);

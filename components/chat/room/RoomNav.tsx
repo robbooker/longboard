@@ -27,6 +27,7 @@ import {
 } from "../SidebarFold";
 import SidebarArrange, { ArrangeButton } from "../SidebarArrange";
 import type { ChatPage, ChatPageSuggestion } from "@/lib/chatPages";
+import type { SidebarPins } from "@/lib/chatFavorite";
 import { isResearchPage, RESEARCH_PAGE } from "@/lib/club/reports";
 import {
   FAQ_CHAT_PAGE,
@@ -117,6 +118,8 @@ export type RoomNavProps = {
   studioMemberRooms?: readonly ChatRoom[];
   /** Admin-only real webinar schedule for the sidebar Go live list; undefined for members or on DB fallback. */
   goLiveSchedule?: GoLiveScheduleInput;
+  /** The member's pins as the server read them for the first drawing (the first chat page only). */
+  initialPins?: SidebarPins;
   canLinkShortScout: boolean;
   hasShortScoutSignIn?: boolean;
   roomCounts: Partial<Record<ChatRoom, number>> | undefined;
@@ -210,6 +213,7 @@ function RoomNav({
   studioHost = false,
   studioMemberRooms,
   goLiveSchedule,
+  initialPins,
   canLinkShortScout,
   hasShortScoutSignIn = false,
   roomCounts,
@@ -454,6 +458,7 @@ function RoomNav({
         <ChatPins
           key={`pins:${member.id}`}
           memberId={member.id}
+          initial={initialPins}
           onShown={setPinsShown}
           onNavigate={(pin) => {
             if (pin.kind === "page") {
