@@ -67,7 +67,7 @@ export default function FindBox({ items, onFindSearch, onAsk }: FindActions & { 
         placeholder="Find a room or ask a question"
         aria-autocomplete="list"
         aria-expanded={open}
-        aria-controls={id}
+        aria-controls={open ? id : undefined}
         aria-activedescendant={open ? `${id}-${active}` : undefined}
         autoComplete="off"
         maxLength={200}
@@ -90,8 +90,10 @@ export default function FindBox({ items, onFindSearch, onAsk }: FindActions & { 
           }
         }}
       />
-      <div ref={list} id={id} role="listbox" aria-label="Find results" hidden={!open} className={styles.findResults}>
-        {open && options.map((option, i) => (
+      {/* Drawn only while open: a closed, empty list would still be the page's first listbox, ahead of
+          the composer's mention list, for assistive technology and for anything that looks one up. */}
+      {open && <div ref={list} id={id} role="listbox" aria-label="Find results" className={styles.findResults}>
+        {options.map((option, i) => (
           <div
             key={i}
             id={`${id}-${i}`}
@@ -108,7 +110,7 @@ export default function FindBox({ items, onFindSearch, onAsk }: FindActions & { 
             )}
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
