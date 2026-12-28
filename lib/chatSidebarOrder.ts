@@ -24,10 +24,35 @@ export const SIDEBAR_SECTIONS = [
   "admin",
   "apps",
   "pages",
-  "search",
+  "more",
   "dms",
 ] as const;
 export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number];
+
+export const SIDEBAR_ZONES = {
+  golive: "top",
+  pinned: "top",
+  top: "top",
+  lb: "membership",
+  ss: "membership",
+  ic: "membership",
+  club: "membership",
+  rockwell: "membership",
+  options: "membership",
+  gainers: "general",
+  community: "general",
+  free: "general",
+  admin: "general",
+  apps: "general",
+  pages: "general",
+  more: "more",
+  dms: "dms",
+} as const satisfies Record<SidebarSection, "top" | "membership" | "general" | "more" | "dms">;
+
+/** Only transitions between visible sections get a divider, including after a custom move. */
+export function sidebarZoneStarts(shown: readonly SidebarSection[]) {
+  return shown.filter((id, index) => index > 0 && SIDEBAR_ZONES[id] !== SIDEBAR_ZONES[shown[index - 1]]);
+}
 
 export const SIDEBAR_ORDER_PREFIX = "longboard-chat-sidebar-order:v1:";
 

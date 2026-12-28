@@ -142,14 +142,19 @@ try {
       const el = nav?.querySelector(`[data-sidebar-fold="${key}"]`);
       return el ? { present: true, locked: el.getAttribute('data-locked') === 'true' } : { present: false, locked: false };
     };
+    const lockedProduct = (key) => ({
+      heading: foldState(key).present,
+      locked: nav.querySelectorAll('a[href="/chat/access?product=' + key + '"][data-locked="true"]').length,
+    });
     return {
+      more: foldState('more'),
       ic: foldState('ic'),
       gainers: foldState('gainers'),
-      club: foldState('club'),
-      lb: foldState('lb'),
-      ss: foldState('ss'),
-      rockwell: foldState('rockwell'),
-      options: foldState('options'),
+      club: lockedProduct('club'),
+      lb: lockedProduct('lb'),
+      ss: lockedProduct('ss'),
+      rockwell: lockedProduct('rockwell'),
+      options: lockedProduct('options'),
       apps: foldState('apps'),
       hasGainersRow: !!nav?.querySelector('a[href="/chat?room=gainers"]:not([data-locked="true"])'),
       hasGainersTableRow: !!nav?.querySelector('[data-chat-gainers-table]'),
@@ -160,14 +165,15 @@ try {
       hasOpenSsRow: !!nav?.querySelector('a[href="/chat?room=shortscout"]'),
     };
   });
+  assert.deepEqual(navInfo.more, { present: true, locked: false });
   assert.deepEqual(navInfo.ic, { present: true, locked: false }, 'IC group open');
   assert.deepEqual(navInfo.gainers, { present: true, locked: false }, 'Gainers group open');
   assert.deepEqual(navInfo.apps, { present: true, locked: false }, 'Apps section open');
-  assert.deepEqual(navInfo.club, { present: true, locked: true }, 'Booker Stock Club locked');
-  assert.deepEqual(navInfo.lb, { present: true, locked: true }, 'LB Boardroom locked');
-  assert.deepEqual(navInfo.ss, { present: true, locked: true }, 'SS Mastermind locked');
-  assert.deepEqual(navInfo.rockwell, { present: true, locked: true }, 'Rockwell Team locked');
-  assert.deepEqual(navInfo.options, { present: true, locked: true }, 'The Options Guy locked');
+  assert.deepEqual(navInfo.club, { heading: false, locked: 1 }, 'Booker Stock Club locked');
+  assert.deepEqual(navInfo.lb, { heading: false, locked: 1 }, 'LB Boardroom locked');
+  assert.deepEqual(navInfo.ss, { heading: false, locked: 1 }, 'SS Mastermind locked');
+  assert.deepEqual(navInfo.rockwell, { heading: false, locked: 1 }, 'Rockwell Team locked');
+  assert.deepEqual(navInfo.options, { heading: false, locked: 1 }, 'The Options Guy locked');
   assert.equal(navInfo.hasGainersRow, true, 'open Gainers Alerts row');
   assert.equal(navInfo.hasGainersTableRow, true, 'open Gainers Table row');
   assert.equal(navInfo.hasReaderApp, true, 'Reader app listed under Apps');
@@ -323,7 +329,7 @@ try {
         gainersTable: !!nav?.querySelector('[data-chat-gainers-table]'),
         reader: !!nav?.querySelector('[data-chat-app="reader"]'),
         balloons: !!nav?.querySelector('[data-chat-app="balloons"]'),
-        clubLocked: nav?.querySelector('[data-sidebar-fold="club"]')?.getAttribute('data-locked') === 'true',
+        clubLocked: !!nav?.querySelector('a[href="/chat/access?product=club"][data-locked="true"]'),
       };
     });
     assert.deepEqual(phoneNav, {

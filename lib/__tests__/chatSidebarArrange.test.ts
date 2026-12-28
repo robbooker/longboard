@@ -29,9 +29,9 @@ describe("fold choices", () => {
   it("keeps a list saved before the change exactly as it was left", () => {
     const before = parseSidebarFoldChoices("", '["ss","dms"]');
     expect(before.closed).toEqual(["ss", "dms"]);
-    expect([...foldedSidebarGroups(before)]).toEqual(["ss", "dms"]);
-    // Folded once and opened again: still a saved list, with everything open.
-    expect([...foldedSidebarGroups(parseSidebarFoldChoices(null, "[]"))]).toEqual([]);
+    expect([...foldedSidebarGroups(before)]).toEqual(["ss", "dms", "more"]);
+    // Folded once and opened again: still a saved list, with every original group open.
+    expect([...foldedSidebarGroups(parseSidebarFoldChoices(null, "[]"))]).toEqual(["more"]);
   });
   it("lets a saved choice win over the default both ways", () => {
     let raw = setSidebarFoldChoice(parseSidebarFoldChoices("", ""), "pages", false);
@@ -50,6 +50,7 @@ describe("fold choices", () => {
     const next = parseSidebarFoldChoices(raw, '["ss"]');
     expect(next.closed).toEqual(["ss", "apps"]);
     expect(next.open).toContain("lb");
+    expect(foldedSidebarGroups(next).has("more")).toBe(true);
   });
   it("reads junk as no choices and drops unknown groups", () => {
     for (const raw of ["not json", "[]", "42", "null", '"x"']) expect(parseSidebarFoldChoices(raw, "")).toEqual({ open: [], closed: [] });
@@ -67,7 +68,7 @@ describe("fold choices", () => {
 });
 
 describe("section order", () => {
-  const present: SidebarSection[] = ["pinned", "top", "lb", "community", "apps", "pages", "search", "dms"];
+  const present: SidebarSection[] = ["pinned", "top", "lb", "community", "apps", "pages", "more", "dms"];
   it("is the standard order when nothing is saved", () => {
     expect(orderSidebarSections([], present)).toEqual(present);
     expect(orderSidebarSections(parseSidebarOrder("junk"), present)).toEqual(present);
@@ -75,7 +76,7 @@ describe("section order", () => {
   });
   it("moves a section among those on screen and stores the whole list", () => {
     let raw = moveSidebarSection([], present, "dms", -1);
-    expect(orderSidebarSections(parseSidebarOrder(raw), present)).toEqual(["pinned", "top", "lb", "community", "apps", "pages", "dms", "search"]);
+    expect(orderSidebarSections(parseSidebarOrder(raw), present)).toEqual(["pinned", "top", "lb", "community", "apps", "pages", "dms", "more"]);
     for (let i = 0; i < 6; i++) raw = moveSidebarSection(parseSidebarOrder(raw), present, "dms", -1);
     expect(orderSidebarSections(parseSidebarOrder(raw), present)[0]).toBe("dms");
     expect(parseSidebarOrder(raw)).toHaveLength(SIDEBAR_SECTIONS.length);
@@ -89,8 +90,8 @@ describe("section order", () => {
   });
   it("puts a section missing from a saved order in its standard place", () => {
     // Saved before "apps" and "ic" existed: Apps lands after Community, IC after LB.
-    const saved: SidebarSection[] = ["dms", "pinned", "top", "lb", "community", "pages", "search"];
-    expect(orderSidebarSections(saved, [...present, "ic"])).toEqual(["dms", "pinned", "top", "lb", "ic", "community", "apps", "pages", "search"]);
+    const saved: SidebarSection[] = ["dms", "pinned", "top", "lb", "community", "pages", "more"];
+    expect(orderSidebarSections(saved, [...present, "ic"])).toEqual(["dms", "pinned", "top", "lb", "ic", "community", "apps", "pages", "more"]);
     // Nothing before it in the standard order is on screen: it goes first.
     expect(orderSidebarSections(["dms", "pages"], ["golive", "pages", "dms"])).toEqual(["golive", "dms", "pages"]);
   });

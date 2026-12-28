@@ -36,11 +36,13 @@ export default function ChatSearch({
   room,
   allowedRooms,
   request,
+  onRequestTaken,
   canUseSemanticSearch = true,
   onOpen,
   canOpen,
 }: {
-  request?: { query: string };
+  request?: { query: string; run?: boolean };
+  onRequestTaken: (request: { query: string }) => void;
   room: ChatRoom;
   allowedRooms: readonly ChatRoom[];
   /** #549: false for public-webinar-only sign-ins (keyword search only, no paid embeddings). */
@@ -54,12 +56,6 @@ export default function ChatSearch({
   const nameLabel = useChatNameLabel();
   const timeZone = useChatTimeZone();
   const [query, setQuery] = useState("");
-  useEffect(() => {
-    if (request) {
-      setQuery(request.query);
-      document.getElementById(queryId)?.focus();
-    }
-  }, [request, queryId]);
   const [scope, setScope] = useState<string>(
     options.some((option) => option.value === room) ? room : (options[0]?.value ?? "social"),
   );
@@ -163,6 +159,26 @@ export default function ChatSearch({
       if (!abort.signal.aborted) setBusy(false);
     }
   }
+  // The newest search(), for the effect below: it runs a query handed in from outside once, with
+  // the scope and mode on screen at that moment.
+  const runRequested = useRef<(q: string) => void>(() => {});
+  runRequested.current = (q: string) => {
+    void search(false, { q, room: scope, mode });
+  };
+  const consumed = useRef<typeof request>(undefined);
+  useEffect(() => {
+    if (!request || consumed.current === request) return;
+    setQuery(request.query);
+    document.getElementById(queryId)?.focus();
+    if (!request.run) return;
+    const timer = window.setTimeout(() => {
+      consumed.current = request;
+      runRequested.current(request.query);
+      onRequestTaken(request);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [request, queryId, onRequestTaken]);
+
   async function showContext(id: string) {
     contextController.current?.abort();
     const abort = new AbortController();

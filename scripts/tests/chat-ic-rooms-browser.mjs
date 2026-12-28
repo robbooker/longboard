@@ -349,16 +349,19 @@ try {
       ['short-selling-news', 'Short Selling News', null],
     ],
   }, 'IC Short Sellers group has heading and four rows in order for IC-only member');
-  assert.deepEqual(
-    groupOf(nav, 'rockwell'),
-    { heading: 'Rockwell Team', locked: 'true', rows: [['/chat/access?product=rockwell', 'Chat + Webinars', 'true']] },
-    'IC-only member sees Rockwell Team strictly as a locked product',
-  );
-  assert.deepEqual(
-    groupOf(nav, 'ss'),
-    { heading: 'SS Mastermind', locked: 'true', rows: [['/chat/access?product=ss', 'Chat + Webinars', 'true']] },
-    'IC-only member sees SS Mastermind strictly as a locked product',
-  );
+  assert.equal(groupOf(nav, 'rockwell'), null);
+  assert.equal(groupOf(nav, 'ss'), null);
+  assert.deepEqual(groupOf(nav, 'more'), {
+    heading: 'More memberships',
+    locked: null,
+    rows: [
+      ['/chat/access?product=lb', 'LB Boardroom', 'true'],
+      ['/chat/access?product=ss', 'SS Mastermind', 'true'],
+      ['/chat/access?product=club', 'Booker Stock Club', 'true'],
+      ['/chat/access?product=rockwell', 'Rockwell Team', 'true'],
+      ['/chat/access?product=options', 'The Options Guy', 'true'],
+    ],
+  });
 
   // Post in IC Chat and wait for the server-confirmed row (no longer pending).
   const IRIS_MSG = 'Checking borrow availability on ACME before the open.';

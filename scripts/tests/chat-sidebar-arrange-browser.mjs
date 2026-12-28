@@ -43,7 +43,7 @@ const sectionsOf=p=>p.evaluate(nav=>{
  if(top)marks.push(['top',top]);if(search)marks.push(['search',search]);
  return marks.filter(([,e])=>e.checkVisibility()).sort((a,b)=>a[1].getBoundingClientRect().top-b[1].getBoundingClientRect().top).map(([name])=>name);
 },nav);
-const STANDARD=['golive','pinned','top','lb','ss','ic','club','rockwell','options','gainers','community','free','admin','apps','pages','search','dms'];
+const STANDARD=['golive','pinned','top','lb','ss','ic','club','rockwell','options','gainers','community','free','admin','apps','pages','more','dms'];
 const arrangeList=p=>p.$$eval(`${nav} [data-sidebar-arrange] li`,es=>es.map(e=>e.getAttribute('data-arrange-section')));
 const moveButton=(id,dir)=>`${nav} [data-arrange-move="${id}:${dir}"]`;
 // The Pages heading arrives with the page list, a moment after the rooms: wait for it too.
@@ -62,7 +62,7 @@ try{
  for(const group of ['lb','community','dms'])assert(groups.includes(group),`a heading for ${group}: ${groups}`);
  const standard=await sectionsOf(page);
  assert.deepEqual(standard,STANDARD.filter(name=>standard.includes(name)),'the standard order');
- for(const name of ['top','lb','pages','search','dms'])assert(standard.includes(name),`${name} is a section: ${standard}`);
+ for(const name of ['top','lb','pages','more','dms'])assert(standard.includes(name),`${name} is a section: ${standard}`);
  assert.equal(standard.at(-1),'dms','Direct messages is last, as before');
  for(const key of [foldKey,oldKey,orderKey])assert.equal(await stored(page,key),null,`nothing stored yet under ${key}`);
 
@@ -133,7 +133,7 @@ try{
  // e. A list saved before this change is kept exactly: its folded groups folded, the rest open.
  await page.evaluate((key,value)=>localStorage.setItem(key,value),oldKey,JSON.stringify(['lb','pages']));
  await open(page,'/chat?room=main');
- for(const group of groups)assert.equal(await expanded(page,group),String(!['lb','pages'].includes(group)),`${group} as saved before the change`);
+ for(const group of groups)assert.equal(await expanded(page,group),String(!['lb','pages','more'].includes(group)),`${group} as saved before the change`);
  assert.equal(await visibleCount(page,roomRow('main')),0,'LB stays folded, as that person left it, even with its room on screen');
  assert.equal(await page.$eval(fold('lb'),e=>e.getAttribute('data-fold-current')),'true','the folded heading is marked as holding the room on screen');
  assert(await visibleCount(page,roomRow('social'))>0,'Community stays open, as that person left it');
@@ -163,10 +163,10 @@ try{
  assert.equal(await page.$eval(moveButton(listed[0],'up'),e=>e.getAttribute('aria-disabled')),'true');
  assert.equal(await page.$eval(moveButton('dms','down'),e=>e.getAttribute('aria-disabled')),'true');
  await shot(page,'5-arrange-panel');
- // Mouse: Direct messages up one place (above Search).
+ // Mouse: Direct messages up one place (above More memberships).
  await page.click(moveButton('dms','up'));
- await page.waitForFunction(sel=>document.querySelector(sel)?.getAttribute('aria-disabled')==='true',{},moveButton('search','down'));
- assert.deepEqual((await arrangeList(page)).slice(-2),['dms','search']);
+ await page.waitForFunction(sel=>document.querySelector(sel)?.getAttribute('aria-disabled')==='true',{},moveButton('more','down'));
+ assert.deepEqual((await arrangeList(page)).slice(-2),['dms','more']);
  assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-arrange-move')),'dms:up','the pressed button keeps the focus');
  // Keyboard: Enter on the same button until Direct messages is first.
  for(let i=0;i<listed.length&&(await arrangeList(page))[0]!=='dms';i++){await page.keyboard.press('Enter');await pause(120);}

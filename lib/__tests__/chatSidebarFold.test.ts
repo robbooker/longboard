@@ -6,6 +6,11 @@ import {
   SIDEBAR_FOLD_PREFIX,
   countOf,
   foldedRoomTotals,
+  foldedSidebarGroups,
+  foldAllSidebarGroups,
+  openAllSidebarGroups,
+  parseSidebarFoldChoices,
+  setSidebarFoldChoice,
   isSidebarFoldGroup,
   parseSidebarFolds,
   roomHasMention,
@@ -39,6 +44,7 @@ describe("fold state", () => {
       "admin",
       "apps",
       "pages",
+      "more",
       "dms",
     ]);
     expect(isSidebarFoldGroup("golive")).toBe(true);
@@ -171,5 +177,37 @@ describe("fold heading", () => {
     const unlocked = render({ group: "ss", label: "SS Mastermind", locked: false });
     expect(unlocked).not.toContain("data-locked");
     expect(unlocked).not.toContain(", locked");
+  });
+});
+
+describe("bulk sidebar choices", () => {
+  const shown = ["dms", "pinned", "lb", "golive", "more", "apps"] as const;
+  const previous = parseSidebarFoldChoices('{"open":["ss","lb"],"closed":["ic","dms"]}');
+
+  it("collapses current and previously visited groups, preserving hidden choices", () => {
+    const choices = parseSidebarFoldChoices(foldAllSidebarGroups(previous, shown));
+    expect(choices).toEqual({ open: ["ss"], closed: ["golive", "pinned", "lb", "ic", "apps", "more", "dms"] });
+    const folded = foldedSidebarGroups(choices, ["lb", "apps", "dms"]);
+    expect(shown.every((group) => folded.has(group))).toBe(true);
+  });
+
+  it("opens every shown group in one save without changing absent groups", () => {
+    const collapsed = parseSidebarFoldChoices(foldAllSidebarGroups(previous, shown));
+    const expanded = parseSidebarFoldChoices(openAllSidebarGroups(collapsed, shown));
+    expect(expanded).toEqual({ open: ["golive", "pinned", "lb", "ss", "apps", "more", "dms"], closed: ["ic"] });
+    expect(shown.some((group) => foldedSidebarGroups(expanded).has(group))).toBe(false);
+  });
+
+  it("stores exactly the same value as separate heading clicks, including legacy choices", () => {
+    const choices = parseSidebarFoldChoices(null, '["club","lb"]');
+    for (const collapse of [true, false]) {
+      let individual = choices;
+      for (const group of shown) {
+        individual = parseSidebarFoldChoices(setSidebarFoldChoice(individual, group, collapse));
+      }
+      const bulk = collapse ? foldAllSidebarGroups : openAllSidebarGroups;
+      expect(bulk(choices, shown)).toBe(JSON.stringify(individual));
+      expect(bulk(choices, [])).toBe(JSON.stringify(choices));
+    }
   });
 });

@@ -118,10 +118,10 @@ try {
       composer: 'textarea[aria-label="Message LB"]',
     });
     await page.waitForSelector('[data-sidebar-connect-shortscout="true"]', { visible: true, timeout: 60000 * scale });
-    // #663: this test runs with the real start. SS Mastermind is folded (heading and lock only, no room rows),
+    // #663: this test runs with the real start. More memberships is folded,
     // and the Connect box still shows under the folded heading: it is how a member fixes a ShortScout link.
-    assert.equal(await page.$eval('[data-sidebar-fold="ss"]', (el) => el.getAttribute('aria-expanded')), 'false', 'SS Mastermind starts folded');
-    assert.equal(await page.$('#chat-room-navigation a[href*="room=shortscout"][data-locked="true"]'), null, 'no locked SS row while folded');
+    assert.equal(await page.$eval('[data-sidebar-fold="more"]', (el) => el.getAttribute('aria-expanded')), 'false', 'More memberships starts folded');
+    assert.equal(await page.$('#chat-room-navigation a[href="/chat/access?product=ss"][data-locked="true"]'), null, 'no locked SS row while folded');
 
     const sidebarState = await page.evaluate(() => {
       const box = document.querySelector('[data-sidebar-connect-shortscout="true"]');
@@ -135,7 +135,7 @@ try {
         overflow: document.documentElement.scrollWidth > window.innerWidth,
       };
     });
-    assert.equal(sidebarState.copy, EXPECTED_COPY, 'sidebar locked SS row shows explanatory line');
+    assert.equal(sidebarState.copy, '', 'folded repair row has no explanatory line');
     assert.equal(sidebarState.text, 'Connect ShortScout', 'sidebar button says Connect ShortScout');
     assert.equal(sidebarState.href, EXPECTED_HREF, 'sidebar button points to connect link');
     assert(sidebarState.height >= 44, `sidebar button height >= 44px (got ${sidebarState.height})`);
@@ -149,7 +149,7 @@ try {
     phoneSidebar.on('pageerror', (e) => errors.push(e.message));
     await phoneSidebar.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
     await phoneSidebar.waitForSelector('[data-sidebar-connect-shortscout="true"]', { visible: true, timeout: 60000 * scale });
-    assert.equal(await phoneSidebar.$eval('[data-sidebar-fold="ss"]', (el) => el.getAttribute('aria-expanded')), 'false', 'phone: SS Mastermind starts folded, the Connect box shows anyway');
+    assert.equal(await phoneSidebar.$eval('[data-sidebar-fold="more"]', (el) => el.getAttribute('aria-expanded')), 'false', 'phone: More memberships starts folded, the Connect box shows anyway');
     const phoneSidebarMetrics = await phoneSidebar.evaluate(() => {
       const link = document.querySelector('[data-sidebar-connect-shortscout="true"] a[data-connect-shortscout-link="true"]');
       const r = link?.getBoundingClientRect();
@@ -163,6 +163,10 @@ try {
     assert(phoneSidebarMetrics.height >= 44, `phone sidebar button >= 44px (got ${phoneSidebarMetrics.height})`);
     assert.equal(phoneSidebarMetrics.overflow, false, 'phone sidebar has no sideways scroll at 390px');
     await phoneSidebar.close();
+    await page.click('[data-sidebar-fold="more"]');
+    await page.waitForSelector('[data-sidebar-connect-shortscout] p', { visible: true });
+    assert.equal(await page.$eval('[data-sidebar-connect-shortscout] p', (el) => el.textContent.trim()), EXPECTED_COPY);
+    await page.waitForSelector('a[href="/chat/access?product=ss"][data-locked="true"]', { visible: true });
 
     // /chat/access?product=ss on desktop.
     await page.goto(`${base}/chat/access?product=ss`, { waitUntil: 'domcontentloaded' });
@@ -225,7 +229,7 @@ try {
     const { context, page, errors } = await newPage(DESKTOP);
     await context.setCookie({ name: 'lb-chat-session', value: clubToken, url: base, httpOnly: true });
     await page.goto(`${base}/chat?room=club`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-sidebar-fold="ss"]', { visible: true, timeout: 60000 * scale });
+    await page.waitForSelector('[data-sidebar-fold="more"]', { visible: true, timeout: 60000 * scale });
     await sleep(300);
     assert.equal(
       await page.$('[data-sidebar-connect-shortscout="true"]'),

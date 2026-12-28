@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type FormEvent,
   type RefObject,
 } from "react";
 import {
@@ -83,12 +82,16 @@ export default function ChatHelper({
   open,
   onClose,
   triggerRef,
+  question,
+  onQuestionTaken,
   phone,
   context,
 }: {
   open: boolean;
   onClose: () => void;
-  triggerRef: RefObject<HTMLButtonElement | null>;
+  triggerRef: RefObject<HTMLElement | null>;
+  question?: { id: number; text: string };
+  onQuestionTaken?: (id: number) => void;
   phone: boolean;
   context: HelperActionContext;
 }) {
@@ -147,7 +150,9 @@ export default function ChatHelper({
 
   const closePanel = useCallback(() => {
     onClose();
-    triggerRef.current?.focus();
+    const trigger = triggerRef.current;
+    if (trigger instanceof HTMLInputElement && window.matchMedia("(pointer: coarse)").matches) return;
+    trigger?.focus();
   }, [onClose, triggerRef]);
 
   useEffect(() => {
@@ -175,9 +180,10 @@ export default function ChatHelper({
       }
       const rect = trigger.getBoundingClientRect();
       const top = Math.max(8, Math.round(rect.bottom + 8));
-      const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+      const right = Math.max(12, Math.min(window.innerWidth - 400, Math.round(window.innerWidth - rect.right)));
       const maxHeight = Math.max(200, Math.min(400, Math.round(window.innerHeight - top - 180)));
-      setDesktopStyle({ top, right, maxHeight });
+      // A tablet drawer sits above the normal header panel. Keep the answer above it.
+      setDesktopStyle({ top, right, maxHeight, zIndex: trigger instanceof HTMLInputElement ? 96 : undefined });
     };
     updateAnchor();
     window.addEventListener("resize", updateAnchor);
@@ -360,10 +366,9 @@ export default function ChatHelper({
     }
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function submitQuestion(value: string) {
     if (busy) return;
-    const text = draft.trim().slice(0, MAX_INPUT_LENGTH);
+    const text = value.trim().slice(0, MAX_INPUT_LENGTH);
     if (!text) return;
 
     const userTurnId = nextId.current++;
@@ -380,6 +385,25 @@ export default function ChatHelper({
 
     await sendHelperRequest(userTurnId, payloadMessages, false);
   }
+
+  const handled = useRef(0);
+  // The newest way to take a question, for the effect below (it must not send again when `busy` changes).
+  const receiveQuestion = useRef<(text: string) => void>(() => {});
+  receiveQuestion.current = (text: string) => {
+    inputRef.current?.focus();
+    if (busy) setDraft(text);
+    else void submitQuestion(text);
+  };
+  useEffect(() => {
+    if (!open || !question || handled.current === question.id) return;
+    // Defer until mount effects settle so a development replay cannot abort the only send.
+    const timer = window.setTimeout(() => {
+      handled.current = question.id;
+      onQuestionTaken?.(question.id);
+      receiveQuestion.current(question.text);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [open, question, onQuestionTaken]);
 
   async function handleRetry() {
     if (busy || !failedAttempt || !failedAttempt.retryable) return;
@@ -715,7 +739,7 @@ export default function ChatHelper({
           ) : null}
         </div>
 
-        <form className={styles.form} onSubmit={handleSubmit}>
+        <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void submitQuestion(draft); }}>
           <input
             ref={inputRef}
             type="text"
