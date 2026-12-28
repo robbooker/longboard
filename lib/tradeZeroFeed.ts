@@ -38,7 +38,7 @@ export type TzPosition = {
 /** One entry of /pnl's pnl[] (and /stream/pnl's per-position updates). */
 export type TzPositionPnl = {
   positionId: string;
-  unrealizedPnL: number;
+  unrealizedPnL: number | null;
   /** Market value of the position, always positive. */
   exposure: number;
   /** Assumed: today's P&L for the position (equal to unrealizedPnL for a position opened today). */

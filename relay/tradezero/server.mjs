@@ -490,15 +490,9 @@ export function createRelayServer({
       return sendJson(res, 400, { error: "invalid_sealed_token" });
     }
 
-    // Safety #2: paper only until TZ_LIVE_TRADING === "on". Reads (getOrder, routes) are unaffected.
-    const isOrderMutation =
-      req.action === "place" ||
-      req.action === "cancel" ||
-      req.action === "cancelAll" ||
-      req.action === "locateQuote" ||
-      req.action === "locateAccept" ||
-      req.action === "locateCancel";
-    if (isOrderMutation && tokens.env === "live" && !liveTradingEnabled) {
+    // A replacement must stop before cancelling the original. Standalone cancels remain available.
+    const requiresLiveTrading = req.action === "place" || req.forReplace || isLocateTradeAction(req.action);
+    if (requiresLiveTrading && tokens.env === "live" && !liveTradingEnabled) {
       logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: null, outcome: "live_trading_off", startedAt });
       return sendJson(res, 200, { status: 403, error: "live_trading_off" });
     }

@@ -2,7 +2,7 @@
 // judge the design. The tickers are invented (no listed stock uses them) so nobody takes this for real
 // holdings, and the page marks it "Sample data". Swapping in the home computer's feed later replaces
 // sampleTradeZeroFeed() and nothing else.
-import type { BridgeActivity, TradeZeroFeed, TzOrder, TzPosition, TzPositionPnl } from "./tradeZeroFeed";
+import type { BridgeActivity, TradeZeroFeed, TzOrder, TzPosition } from "./tradeZeroFeed";
 
 /** The home computer last heard from TradeZero this long before `now`. */
 export const SAMPLE_AGE_MS = 3_000;
@@ -94,7 +94,7 @@ export function sampleTradeZeroFeed(now: Date = new Date()): TradeZeroFeed {
     priceAvg: p.priceAvg,
   }));
   const direction = (p: SamplePosition) => (p.side === "Long" ? 1 : -1);
-  const perPosition: TzPositionPnl[] = POSITIONS.map((p, i) => {
+  const perPosition = POSITIONS.map((p, i) => {
     const unrealizedPnL = round2((p.last - p.priceAvg) * p.shares * direction(p));
     return {
       positionId: `pos-${i + 1}`,

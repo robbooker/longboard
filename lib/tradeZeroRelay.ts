@@ -74,7 +74,7 @@ export type TradeZeroLocateCancelPayload = {
 
 export type RelayOrderTradeParams =
   | { action: "place"; sealed: string; accountId: string; order: ValidatedTradeZeroOrder }
-  | { action: "cancel"; sealed: string; accountId: string; clientOrderId: string }
+  | { action: "cancel"; forReplace?: true; sealed: string; accountId: string; clientOrderId: string }
   | { action: "cancelAll"; sealed: string; accountId: string; symbol?: string }
   | { action: "getOrder"; sealed: string; accountId: string; clientOrderId: string }
   | { action: "routes"; sealed: string; accountId: string };
