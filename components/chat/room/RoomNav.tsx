@@ -10,7 +10,7 @@ import { CHAT_USAGE_LINK, showChatUsageLink } from "@/lib/chatUsageLink";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
-import { Fragment, memo, useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { foldedRoomTotals, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
 import { SIDEBAR_SECTIONS, orderSidebarSections, type SidebarSection } from "@/lib/chatSidebarOrder";
 import { SIDEBAR_TOP_ROOM, sidebarGroupsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
@@ -50,6 +50,8 @@ const WHATS_NEW_LABEL = CHAT_ROOMS.find((option) => option.slug === SIDEBAR_TOP_
 // One value for the page: the phone and desktop lists are the same element, and the page can
 // switch between the two layouts while it starts up.
 let savedNavScrollTop = 0;
+// Juniper: the room last seen on air, so its row does not blink while a newly opened room asks again.
+let lastBroadcast: ChatRoom | undefined;
 // Where each list element was when this code last looked, to spot a scroll made in between.
 const navLastSeen = new WeakMap<HTMLElement, number>();
 
@@ -307,7 +309,8 @@ function RoomNav({
   // #663: this person's own order of the sections, and whether the Arrange panel is open.
   const order = useSidebarOrder(member?.id);
   const arranging = useSidebarArranging();
-  const [broadcast, setBroadcast] = useState<ChatRoom>();
+  const [broadcast, setBroadcast] = useState(lastBroadcast);
+  const showBroadcast = useCallback((slug?: ChatRoom) => setBroadcast((lastBroadcast = slug)), []);
   const desktopJuniper = juniper && !mobileReplies && !phone;
   const live = desktopJuniper ? broadcast : undefined;
   const studio = desktopJuniper && studioLink(studioHost, studioMemberRooms, allowedRooms);
@@ -625,7 +628,17 @@ function RoomNav({
         <>
           {allowedRooms.includes(SIDEBAR_TOP_ROOM) &&
             renderRoomRow({ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false })}
-          {studio && <a href={"/chat/studio?room=" + studio}>The Studio</a>}
+          {studio && (
+            <a href={"/chat/studio?room=" + studio} data-juniper-studio>
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials="S"
+                style={{ background: chatAvatarColor("page:studio") }}
+              />
+              <span className={styles.roomRowText}>The Studio</span>
+            </a>
+          )}
           {calendarPage && renderPageRow(calendarPage)}
           {showFaq && (
             <a
@@ -943,17 +956,6 @@ function RoomNav({
   ).filter(row => !row.locked && allowedRooms.includes(row.slug) && !(roomDenied && row.slug === room)) : [];
   return (
     <>
-    {juniper && (phone || !mobileReplies) && (
-      <Navigation rows={stageRooms} room={room} active={conversation}
-        navRef={navRef} onLive={setBroadcast}
-        gainers={!!showGainersPages} stage={!!stageVideo} here={!!liveHere} known={known}
-        watchHere={phoneWatch}
-        showRail={!replyOpen}
-        phone={phone}
-        host={watchHost ?? null}
-        table={() => { if (!navigationBusy) { saveSnapshot(); setSearchOpen(false); onOpenPage(GAINERS_TABLE_PAGE); } }}
-      />
-    )}
     <nav
       ref={navRef}
       id="chat-room-navigation"
@@ -1019,6 +1021,18 @@ function RoomNav({
       ))}
       {canArrange && <ArrangeButton open={arranging} onToggle={() => setSidebarArranging(!arranging)} />}
     </nav>
+    {/* After the navbar: it measures the navbar, which has to be on the page first. */}
+    {juniper && (phone || !mobileReplies) && (
+      <Navigation rows={stageRooms} room={room} active={conversation}
+        navRef={navRef} onLive={showBroadcast}
+        gainers={!!showGainersPages} stage={!!stageVideo} here={!!liveHere} known={known}
+        watchHere={phoneWatch}
+        showRail={!replyOpen}
+        phone={phone}
+        host={watchHost ?? null}
+        table={() => { if (!navigationBusy) { saveSnapshot(); setSearchOpen(false); onOpenPage(GAINERS_TABLE_PAGE); } }}
+      />
+    )}
     </>
   );
 }

@@ -2749,6 +2749,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   :is(.page, .themeScope)[data-theme="linden"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
 }
 
+@media(max-width:1099px){ .roomTabs [data-juniper-studio]{display:none} }
 /* Reserve the toolbar before it loads. Keep the standard resizable columns. */
 @media(min-width:1100px){
 .page[data-theme="juniper"][data-pane="false"]:not([data-popout="true"]):not([data-stage]){

@@ -163,8 +163,12 @@ try {
  const liveRow=nav+' a[href="/chat?room=shortscout"][data-live]';
  const checkRail=async(page,expected)=>{
  await page.waitForFunction(show=>!!document.querySelector('[data-juniper-rail]')===show,{},expected);
- if(expected)assert.ok(await page.$eval('[role="log"][data-photo-set="room"]',e=>e.getBoundingClientRect().width>=640),'room log has 640px');
+ if(!expected)return;
+ assert.ok(await page.$eval('[role="log"][data-photo-set="room"]',e=>e.getBoundingClientRect().width>=640),'room log has 640px');
+ assert.ok(await page.evaluate(()=>document.querySelector('[data-news-conversation]').getBoundingClientRect().right<=document.querySelector('[data-juniper-rail]').getBoundingClientRect().left),'the rail never covers the messages');
  };
+ // The chat ends at the window's own gutter when there is no rail: no empty gap where one would be.
+ const noGap=page=>page.evaluate(()=>innerWidth-document.querySelector('[data-news-conversation]').getBoundingClientRect().right<=47);
  for(const width of [1100,1280,1419,1420,1440,1920]){
  const page=await open(width);
  await page.evaluateOnNewDocument(()=>{
@@ -203,6 +207,21 @@ try {
  await page.keyboard.press('ArrowLeft');
  await page.keyboard.press('ArrowLeft');
  await checkRail(page,true);
+ }
+ await page.close();
+ }
+ // A navbar the member has resized: the rail and the room left for it agree, on opening and after changing rooms.
+ for(const [left,width,rail] of [[300,1440,false],[300,1600,true],[200,1400,true]]){
+ const page=await open(width);
+ await page.evaluateOnNewDocument(w=>{localStorage.setItem('chat-column-widths-v1',JSON.stringify({left:w}));new MutationObserver((_,o)=>{if(!document.documentElement)return;o.disconnect();document.documentElement.style.setProperty('--chat-left-width',w+'px');}).observe(document,{childList:true});},left);
+ await page.goto(base+start);
+ for(const room of [null,'lb-review','main']){
+ if(room){await page.click(nav+' a[href="/chat?room='+room+'"]');await visible(page,nav+' a[href="/chat?room='+room+'"][aria-current="page"]');}
+ await visible(page,'[data-news-conversation]');
+ await pause(400);
+ assert.equal(Math.round(await page.$eval(nav,e=>e.getBoundingClientRect().width)),left);
+ await checkRail(page,rail);
+ if(!rail)assert.ok(await noGap(page),'no gap beside the chat with a '+left+'px navbar');
  }
  await page.close();
  }
@@ -374,7 +393,7 @@ try {
  await visible(wide,box);
  if(name==='largest-1440')await visible(wide,'body[data-chat-text-size="xxl"]');
  else {
- await visible(wide,nav+' a[href="/chat/studio?room=main"]');
+ await visible(wide,nav+' a[data-juniper-studio][href="/chat/studio?room=main"]');
  await wide.waitForFunction(()=>new Set([...document.querySelectorAll('nav#chat-room-navigation > a[href^="/chat?room="]:not([href*="stage="])')].map(a=>a.href)).size===25);
  }
  await visible(wide,'[data-juniper-watch]');

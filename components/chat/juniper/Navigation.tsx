@@ -141,7 +141,12 @@ export default function Navigation(p: Props) {
     : undefined;
   const label = live === "main" ? "LB Room" : p.rows.find((r) => r.slug === live)?.label;
   const { desktop, studio, table, phoneWatch } = pieces(width, p.phone, p.active, p.gainers, live, navWidth);
-  useEffect(() => onLive(desktop ? live : undefined), [desktop, live, onLive]);
+  // Which rooms are live is asked again when a room opens: keep the last answer until this one is in.
+  useEffect(() => {
+    if (!desktop || live) return onLive(desktop ? live : undefined);
+    const timer = setTimeout(() => onLive(undefined), 3000);
+    return () => clearTimeout(timer);
+  }, [desktop, live, onLive]);
   const watch =
     live && p.phone && live === p.room && p.watchHere ? (
       <button data-juniper-watch onClick={p.watchHere}>
