@@ -202,6 +202,8 @@ const hasSettings = (status: YourAiStatus) =>
  * Decides which screen to show from a settings status payload.
  * - Initial load (current === null): connected/lapsed/paused -> settings (7),
  *   active sessionStorage waiting note -> waiting (2b), else -> intro (1).
+ *   Connected while the page was away (phones reload it after the sign-in) -> connected (2c), whose last
+ *   step the member has not seen yet.
  * - While waiting (2b): connected -> connected (2c), paused/adminPaused/lapsed -> settings (7).
  * - On connected (2c): stays on 2c until the member taps Done.
  * - On settings (7): if disconnected remotely, returns to intro (1).
@@ -212,6 +214,7 @@ export function resolveYourAiScreen(
   waitingActive = false,
 ): YourAiScreen {
   if (current === null) {
+    if (waitingActive && status.connected && !status.lapsed && !status.paused && !status.adminPaused) return "connected";
     if (hasSettings(status)) return "settings";
     if (waitingActive) return "waiting";
     return "intro";

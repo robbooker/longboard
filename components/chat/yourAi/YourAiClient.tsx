@@ -39,7 +39,6 @@ const POLL_TIMEOUT_MS = 15_000;
 const COPIED_MS = 2_000;
 
 type Props = {
-  showMuse: boolean;
   botId?: string;
   addingTo?: string;
   initialTheme: ChatLook | null;
@@ -75,7 +74,7 @@ function clearWaitingFlag() {
   }
 }
 
-export default function YourAiClient({ initialTheme, accountId, fontVariableClass, address, showMuse, botId, addingTo }: Props) {
+export default function YourAiClient({ initialTheme, accountId, fontVariableClass, address, botId, addingTo }: Props) {
   // Keep the room queue and unload handler bound to the same bot, including after setup.
   const selected = useRef(botId);
   const adding = useRef(addingTo);
@@ -213,18 +212,13 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           // ignore storage errors
         }
       }
+      const wantsWake = new URLSearchParams(window.location.search).get("wake") === "1";
+      const waitingActive =
+        current === null && (!!adding.current || readWaitingFlag()) && !(wantsWake && next.connected);
       if (next.connected) clearWaitingFlag();
-      const waitingActive = current === null && (!!adding.current || readWaitingFlag());
       const nextScreen = resolveYourAiScreen(next, current, waitingActive);
       setScreen(nextScreen);
-      if (current === null && nextScreen === "settings") {
-        try {
-          const params = new URLSearchParams(window.location.search);
-          if (params.get("wake") === "1") setWakeOpen(true);
-        } catch {
-          // ignore
-        }
-      }
+      if (current === null && nextScreen === "settings" && wantsWake) setWakeOpen(true);
     },
     [accountId, draftName],
   );
@@ -864,7 +858,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <div className={styles.card}>
                 <h3>Add the Booker App in your bot</h3>
                 <p className={styles.text}>
-                  Copy this address and paste it into your bot app, such as Grok Bot. Then sign in to the Booker App to allow it.
+                  Copy this address and paste it into your bot app, such as Grok Bot or Muse. Then sign in to the Booker App to allow it.
                 </p>
                 <div className={styles.copyRow}>
                   <div ref={addressRef} className={styles.addressBox} data-your-ai-address>
@@ -933,7 +927,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               </div>
 
               <div className={styles.setupGroup}>
-                {showMuse && <div className={styles.appSwitch} role="group" aria-label="Choose your bot app" data-bot-app-switch="">
+                <div className={styles.appSwitch} role="group" aria-label="Choose your bot app" data-bot-app-switch="">
                   <button
                     type="button"
                     className={`${styles.appSwitchBtn} ${setupApp === "grok" ? styles.appSwitchActive : ""}`}
@@ -950,8 +944,8 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   >
                     Muse
                   </button>
-                </div>}
-                {showMuse && setupApp === "muse" ? <MuseConnectSteps address={address} /> : <GrokBotConnectSteps />}
+                </div>
+                {setupApp === "muse" ? <MuseConnectSteps address={address} /> : <GrokBotConnectSteps />}
               </div>
 
               <div className={styles.spacer} />
@@ -997,10 +991,13 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </p>
               </div>
 
+              {/* The setup steps are gone once Muse is signed in, so its last one is here too. */}
+              {isMuse && <MuseWakeSteps title="One more step" text="If you have not already, send Muse this message so it answers you here." />}
+
               <div className={`${styles.card} ${styles.cardRaised}`}>
                 <h3>Chat inside the Booker App</h3>
                 <p className={styles.text}>
-                  You can message {botName} privately right here. {isMuse ? "Muse checks every 15 minutes or so." : `If you want the Booker App to wake ${botName} when you write, you can also add its wake-up address and key.`}
+                  You can message {botName} privately right here. {isMuse ? "Once Muse has the message above, it checks every 15 minutes or so." : `If you want the Booker App to wake ${botName} when you write, you can also add its wake-up address and key.`}
                 </p>
                 <div className={styles.btnRow}>
                   <a href={chatHref} className={`${styles.btn} ${styles.btnSoft}`}>

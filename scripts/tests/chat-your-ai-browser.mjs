@@ -372,9 +372,38 @@ const openProfile = (p) =>
     // Restore light theme before continuing to connected screen
     await setTheme('light');
     await waitScreen(p, 'waiting');
+    // A Muse that signed in: the setup steps are gone, so its last one is on the Connected screen
+    state = { ...state, connectedApp: 'Muse (agent.meta.ai)' };
     holdWaiting = false;
 
     // 2b polls every 4s and advances to 2c automatically when connected turns true
+    await waitScreen(p, 'connected');
+    const museConnected = await p.$eval('[data-muse-wake]', (el) => el.innerText);
+    assert.ok(museConnected.includes('One more step') && museConnected.includes(expectedMuseSchedule), 'Muse: the schedule message is on the Connected screen');
+    await p.click('[data-muse-wake] [data-copy-message="muse-schedule"] button');
+    await p.waitForFunction(() => document.querySelector('[data-muse-wake] [data-copy-message="muse-schedule"]')?.nextElementSibling?.textContent?.includes('Copied.'));
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), expectedMuseSchedule);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse connected at 390px');
+    if (shots) await p.screenshot({ path: `${shots}/2c-muse-connected-phone.png`, fullPage: true });
+
+    // The same for Grok Bot: no Muse step
+    state = { ...state, connected: false, connectedApp: 'Grok Bot' };
+    await p.evaluate((key) => sessionStorage.setItem(key, String(Date.now())), 'your-ai-waiting');
+    statusPolls = 0;
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'connected');
+    assert.equal(await p.$('[data-muse-wake]'), null, 'Grok Bot: no Muse step on the Connected screen');
+
+    // Signed in while the page was away (phones reload it): still the Connected screen, once. A link to the
+    // wake-up steps opens those instead.
+    await p.evaluate((key) => sessionStorage.setItem(key, String(Date.now())), 'your-ai-waiting');
+    await p.goto(base + '/chat/your-bot?wake=1', { waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'settings');
+    await p.waitForSelector('[data-your-ai-wake]');
+    await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'settings');
+    await p.evaluate((key) => sessionStorage.setItem(key, String(Date.now())), 'your-ai-waiting');
+    await p.reload({ waitUntil: 'domcontentloaded' });
     await waitScreen(p, 'connected');
     if (shots) await p.screenshot({ path: `${shots}/2c-connected-phone.png` });
 
@@ -553,7 +582,8 @@ const openProfile = (p) =>
     await clickButton(p, 'Resume');
     await waitScreen(p, 'intro');
 
-    // A failed first load says so and tries again; it never shows 1 to someone who is connected
+    // A failed first load says so and tries again; it never shows 1 to someone who is connected. This member was
+    // waiting to connect, so they see that it worked (2c), and the settings from then on.
     state = { ...state, connected: true, connectedApp: 'Grok Bot' };
     failLoad = true;
     await p.reload({ waitUntil: 'domcontentloaded' });
@@ -562,7 +592,7 @@ const openProfile = (p) =>
     if (shots) await p.screenshot({ path: `${shots}/6-unavailable-phone.png` });
     failLoad = false;
     await clickButton(p, 'Try again');
-    await waitScreen(p, 'settings');
+    await waitScreen(p, 'connected');
 
     // Review C point 4 & Review E point 8: limited sign-in (connected, not lapsed, empty rooms) + always offers wake-up removal
     const savedRooms = state.rooms;
@@ -711,7 +741,7 @@ const openProfile = (p) =>
     }
     pair = null;
 
-    // Ordinary members still get the Grok Bot steps without an app switch.
+    // Ordinary members get the same choice of bot app, Grok Bot first.
     const ordinary = await openPage(phone);
     await signIn(ordinary, base, 'bob@example.test', { next: '/chat?room=social', composer: 'textarea[aria-label="Message Social"]' });
     await ordinary.setRequestInterception(true);
@@ -720,7 +750,9 @@ const openProfile = (p) =>
     await ordinary.goto(base + '/chat/your-bot?add=' + sam.botId, { waitUntil: 'domcontentloaded' });
     await waitScreen(ordinary, 'waiting');
     assert.ok(await ordinary.$('[data-grok-bot-connect]'));
-    assert.equal(await ordinary.$('[data-bot-app-switch]'), null);
+    assert.ok(await ordinary.$('[data-bot-app-switch]'));
+    await clickButton(ordinary, 'Muse');
+    await ordinary.waitForSelector('[data-muse-connect]');
     ordinary.off('request', onRequest);
     await ordinary.setRequestInterception(false);
     pair = null;

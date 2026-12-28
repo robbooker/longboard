@@ -74,6 +74,10 @@ describe("resolveYourAiScreen", () => {
     // With active waiting note in sessionStorage -> waiting
     expect(resolve(baseStatus({ name: "Robin", connected: false }), null, true)).toBe("waiting");
     expect(resolve(baseStatus({ name: "Robin", connected: true }), null, false)).toBe("settings");
+    // Signed in while the page was away: the Connected screen, unless something is off
+    expect(resolve(baseStatus({ name: "Robin", connected: true }), null, true)).toBe("connected");
+    for (const off of [{ paused: true }, { adminPaused: true }, { lapsed: true }])
+      expect(resolve(baseStatus({ name: "Robin", connected: true, ...off }), null, true)).toBe("settings");
     expect(
       resolve(baseStatus({ name: "Robin", connected: false, lapsed: true, connectedApp: "Grok Bot" }), null, false),
     ).toBe("settings");
