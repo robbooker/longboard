@@ -696,6 +696,18 @@ const openProfile = (p) =>
       await waitScreen(p, 'waiting');
       await p.waitForSelector('[data-bot-app-switch]');
       if (shots) await p.screenshot({ path: `${shots}/two-setup-${viewport.width}.png` });
+      // The settings page offers it too, where a member with one bot looks first; with two it is gone.
+      const add = '[data-your-ai-screen="settings"] a[href="/chat/your-bot?add=' + sam.botId + '"]';
+      await p.goto(base + '/chat/your-bot', { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector(add, { visible: true });
+      if (shots) await p.screenshot({ path: `${shots}/settings-add-${viewport.width}.png` });
+      await p.click(add);
+      await waitScreen(p, 'waiting');
+      await p.waitForSelector('[data-bot-app-switch]');
+      pair = [sam, luna];
+      await p.goto(base + '/chat/your-bot?bot=' + sam.botId, { waitUntil: 'domcontentloaded' });
+      await waitScreen(p, 'settings');
+      assert.equal(await p.$('a[href*="add="]'), null);
     }
     pair = null;
 

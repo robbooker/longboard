@@ -1067,6 +1067,11 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                     {botName} is paused. It cannot read any rooms until you resume it.
                   </p>
                 )}
+                {!isLapsed && !limitedSignIn && status.botId && status.bots?.length === 1 && (
+                  <div className={styles.btnRow}>
+                    <a href={`/chat/your-bot?add=${status.botId}`} className={styles.btn}>Add another bot</a>
+                  </div>
+                )}
               </div>
 
               {wakeOpen ? (
