@@ -1,4 +1,6 @@
 [
+  { "day": "2026-12-24", "ticker": "AXNX", "file": "2026-12-24/AXNX.webp", "width": 1600, "height": 1053 },
+  { "day": "2026-12-24", "ticker": "CLRB", "file": "2026-12-24/CLRB.webp", "width": 1600, "height": 1053 },
   { "day": "2026-12-23", "ticker": "HTCR", "file": "2026-12-23/HTCR.webp", "width": 1600, "height": 984 },
   { "day": "2026-12-22", "ticker": "PMAX", "file": "2026-12-22/PMAX.webp", "width": 1600, "height": 984 },
   { "day": "2026-12-22", "ticker": "VBIO", "file": "2026-12-22/VBIO.webp", "width": 1600, "height": 984 },

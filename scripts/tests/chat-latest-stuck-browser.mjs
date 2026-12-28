@@ -123,8 +123,18 @@ try{
  gate=await hold(plainHistory);
  await p.type(roomInput,'Latest stuck sent');await p.$eval(roomInput,e=>e.form.requestSubmit());await gate.ready();
  const [sent]=await sql('select id,unread_seq from longboard_chat_messages where member_id=$1 and body=$2',[alice.member.id,'Latest stuck sent']);assert(sent,'the message was sent');
+ // The page's own reads of this room: which are under way since the arrival, how many have ended, and when the last did.
+ const reading=new Set();let read=0,readAt=0;
+ const roomRead=r=>new URL(r.url()).pathname==='/api/chat/updates'&&(r.postData()??'').includes('/api/chat/history?room=main');
+ const readStarts=r=>{if(roomRead(r))reading.add(r);},readEnds=r=>{if(!roomRead(r))return;readAt=Date.now();if(reading.delete(r))read++;};
+ p.on('request',readStarts);p.on('requestfinished',readEnds);p.on('requestfailed',readEnds);
  const [arrival]=await control('sql',{sql:"insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug) values($1,$1,'Bob','Latest stuck arrival','main') returning *",args:[bob.member.id],broadcast:'longboard_chat_messages'});
- await pause(800);await gate.finish();
+ // The arrival makes the page read the room again. Let the held answer through only once that is over:
+ // on a slow computer it took longer than a fixed wait, and then landed during the second request instead.
+ for(let i=0;!(read&&!reading.size&&Date.now()-readAt>=500)&&i<1000;i++)await pause(20);
+ assert(read&&!reading.size,'the page read the room again after the arrival');
+ p.off('request',readStarts);p.off('requestfinished',readEnds);p.off('requestfailed',readEnds);
+ await gate.finish();
  await p.waitForFunction((sent,old)=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Show sent message')||(document.getElementById('chat-message-'+sent)&&!document.getElementById('chat-message-'+old)),{timeout:20000},sent.id,roots[20].id);
  await pause(500);
  const shown=await p.evaluate((sent,old,arrival)=>({retryButton:[...document.querySelectorAll('button')].some(b=>b.textContent==='Show sent message'),error:document.querySelector('[data-chat-list-error]')?.textContent??'',sent:!!document.getElementById('chat-message-'+sent),old:!!document.getElementById('chat-message-'+old),arrival:!!document.getElementById('chat-message-'+arrival)}),sent.id,roots[20].id,arrival.id);

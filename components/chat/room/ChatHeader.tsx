@@ -852,7 +852,7 @@ function ChatHeader({
               >
                 <SocialCommunityIcon />
               </span>
-            ) : (
+            ) : room === "whats-new" ? null : ( // What's New is for every member, so it wears no product's mark.
               <span
                 className={styles.lbMark}
                 aria-label={

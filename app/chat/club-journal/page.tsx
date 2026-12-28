@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { report, visibleTo } from "@/lib/club/clubReport";
 import { redirect } from "next/navigation";
 import StockClubJournal from "@/components/chat/StockClubJournal";
 import { bookerTitle } from "@/lib/bookerTitle";
@@ -30,6 +31,9 @@ export default async function ClubJournalPage() {
           <Link href="/chat?room=club">Booker Stock Club</Link> / Journal
         </>
       }
+      reportLink={journal.status === "ok" && visibleTo(journal.admin) ? (
+        <Link href={`/chat/club-reports/${report.slug}`}>The Booker Report: Tiny vs. Bending Spoons{!report.released && " (Not released)"}</Link>
+      ) : null}
       title="Journal"
       sub="Each day's picks, the time each was posted and the chart."
       days={journal.status === "ok" ? journal.days : null}

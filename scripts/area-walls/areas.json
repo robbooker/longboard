@@ -69,6 +69,7 @@
         "app/admin/stock-club-alerts/**",
         "app/chat/superstar/**",
         "app/chat/club-journal/**",
+        "app/chat/club-reports/**",
         "scripts/club/**"
       ],
       "public": [
