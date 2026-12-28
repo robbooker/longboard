@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DirectConversation } from "@/lib/chatDirectMessages";
-import { YOUR_AI_PAGE } from "@/lib/bringAi/yourAiState";
+import { isBotPage } from "@/lib/bringAi/yourAiState";
 import { dmOpensInCard } from "@/lib/chatQuad";
 import { CHAT_SHOW_DMS_HREF, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
 
@@ -46,7 +46,7 @@ export function useMultiViewDms({
   const openable = useMemo(() => conversations.filter(dmOpensInCard), [conversations]);
   // A conversation that can no longer be opened (blocked, declined, gone) puts its card back on the list.
   const open = useMemo(
-    () => cards.map((card, i) => (card && chosen[i] && (chosen[i] === YOUR_AI_PAGE || openable.some((c) => c.id === chosen[i])) ? chosen[i] : null)),
+    () => cards.map((card, i) => (card && chosen[i] && (isBotPage(chosen[i]) || openable.some((c) => c.id === chosen[i])) ? chosen[i] : null)),
     [cards, chosen, openable],
   );
   // A card changed to something else forgets its conversation, so it starts on its list next time.

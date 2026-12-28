@@ -73,8 +73,8 @@ export async function browser(req: Request, requireAdmin = false) {
     session_eligible: canBringAi(auth.access),
   };
 }
-export const settings = (session: Exclude<Awaited<ReturnType<typeof browser>>, number>, patch: unknown) =>
-  rpc("chat_ai_settings", { ...session, admins: admins(), patch });
+export const settings = (session: Exclude<Awaited<ReturnType<typeof browser>>, number>, patch: unknown, bot?: string) =>
+  rpc("chat_ai_settings", { ...session, admins: admins(), ...(bot && { bot }), patch });
 export async function form(req: Request) {
   if (req.headers.get("content-type")?.split(";")[0] !== "application/x-www-form-urlencoded") return null;
   const body = await req.text();

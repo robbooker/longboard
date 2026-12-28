@@ -129,8 +129,10 @@ try{
  const readStarts=r=>{if(roomRead(r))reading.add(r);},readEnds=r=>{if(!roomRead(r))return;readAt=Date.now();if(reading.delete(r))read++;};
  p.on('request',readStarts);p.on('requestfinished',readEnds);p.on('requestfailed',readEnds);
  const [arrival]=await control('sql',{sql:"insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug) values($1,$1,'Bob','Latest stuck arrival','main') returning *",args:[bob.member.id],broadcast:'longboard_chat_messages'});
- // The arrival makes the page read the room again. Let the held answer through only once that is over:
- // on a slow computer it took longer than a fixed wait, and then landed during the second request instead.
+ // In an older part of the room the page leaves the arrival to its next read of the room, which can be a
+ // minute away once its live connection is up. Ask for that read now, with the app's own signal, and let
+ // the held answer through only once it is over.
+ await p.evaluate(()=>window.dispatchEvent(new Event('chat-room-refresh')));
  for(let i=0;!(read&&!reading.size&&Date.now()-readAt>=500)&&i<1000;i++)await pause(20);
  assert(read&&!reading.size,'the page read the room again after the arrival');
  p.off('request',readStarts);p.off('requestfinished',readEnds);p.off('requestfailed',readEnds);

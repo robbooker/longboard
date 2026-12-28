@@ -2,16 +2,20 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ChatLook } from "@/lib/chatTheme";
 import {
+  arrivedBot,
   cleanWakeKey,
   UNREAD_STORAGE_PREFIX,
   WAITING_STORAGE_KEY,
   GROK_BOT_GUIDE_HREF,
-  YOUR_AI_CHAT_HREF,
+  botPage,
+  botPictures,
+  botSettingsHref,
   createRoomSwitchQueue,
   displayRooms,
   formatConnectedApp,
   formatLastSeen,
   isLimitedSignIn,
+  isMuseConnectedApp,
   isWaitingActive,
   normalizeReplyMode,
   resolveYourAiScreen,
@@ -25,6 +29,7 @@ import publicStyles from "../PublicChat.module.css";
 import { BUSY_MSG, SIGNED_OUT_MSG, postYourAi } from "./request";
 import DirectAiFace from "../DirectAiFace";
 import { GrokBotConnectSteps, GrokBotWakeSteps } from "./GrokBotSteps";
+import { MuseConnectSteps, MuseWakeSteps } from "./MuseSteps";
 import YourAiNameCard from "./YourAiNameCard";
 import YourAiRepliesCard from "./YourAiRepliesCard";
 import styles from "./YourAi.module.css";
@@ -34,14 +39,14 @@ const POLL_TIMEOUT_MS = 15_000;
 const COPIED_MS = 2_000;
 
 type Props = {
+  showMuse: boolean;
+  botId?: string;
+  addingTo?: string;
   initialTheme: ChatLook | null;
   accountId: string;
   fontVariableClass: string;
   address: string;
 };
-
-const callSettings = (body: Record<string, unknown>, signal?: AbortSignal) =>
-  postYourAi<YourAiStatus>("/api/ai/settings", body, signal);
 
 function readWaitingFlag(): boolean {
   try {
@@ -70,10 +75,38 @@ function clearWaitingFlag() {
   }
 }
 
-export default function YourAiClient({ initialTheme, accountId, fontVariableClass, address }: Props) {
+export default function YourAiClient({ initialTheme, accountId, fontVariableClass, address, showMuse, botId, addingTo }: Props) {
+  // Keep the room queue and unload handler bound to the same bot, including after setup.
+  const selected = useRef(botId);
+  const adding = useRef(addingTo);
+  const callSettings = useCallback(async (body: Record<string, unknown>, signal?: AbortSignal) => {
+    const result = await postYourAi<YourAiStatus>(
+      "/api/ai/settings", { ...body, botId: selected.current }, signal,
+    );
+    if (result.kind === "ok" && !signal?.aborted) {
+      if (adding.current && result.data.bots) {
+        const next = result.data.bots.find((bot) => bot.botId !== adding.current);
+        if (!next) {
+          // Waiting for a different connection. Never offer edits to the first bot here.
+          return { ...result, data: {
+            ...result.data, botId: null, name: null, connected: false,
+            paused: false, adminPaused: false, connectedApp: null, unread: 0,
+          } };
+        }
+        adding.current = undefined;
+        selected.current = next.botId ?? undefined;
+        window.history.replaceState(window.history.state, "", botSettingsHref(next.botId));
+        return { ...result, data: { ...next, bots: result.data.bots } };
+      }
+      selected.current ??= result.data.botId ?? undefined;
+    }
+    return result;
+  }, []);
   const { theme, palette } = useChatTheme(initialTheme, accountId);
   const [screen, setScreen] = useState<YourAiScreen | null>(null);
   const [status, setStatus] = useState<YourAiStatus | null>(null);
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const [disabledRooms, setDisabledRooms] = useState<string[]>([]);
   const [ineligible, setIneligible] = useState({ message: "", step: false });
   const [signedOutMessage, setSignedOutMessage] = useState(SIGNED_OUT_MSG);
@@ -86,6 +119,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const [roomError, setRoomError] = useState("");
   const [roomUncertain, setRoomUncertain] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [setupApp, setSetupApp] = useState<"grok" | "muse">("grok");
   const [wakeOpen, setWakeOpen] = useState(false);
   const [wakeAddress, setWakeAddress] = useState("");
   const [wakeKey, setWakeKey] = useState("");
@@ -173,13 +207,14 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       }
       if (typeof next.unread === "number") {
         try {
-          window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(Math.max(0, next.unread)));
+          const total = next.bots?.reduce((sum, bot) => sum + (bot.unread ?? 0), 0) ?? Math.max(0, next.unread);
+          window.sessionStorage.setItem(UNREAD_STORAGE_PREFIX + accountId, String(total));
         } catch {
           // ignore storage errors
         }
       }
       if (next.connected) clearWaitingFlag();
-      const waitingActive = current === null ? readWaitingFlag() : false;
+      const waitingActive = current === null && (!!adding.current || readWaitingFlag());
       const nextScreen = resolveYourAiScreen(next, current, waitingActive);
       setScreen(nextScreen);
       if (current === null && nextScreen === "settings") {
@@ -205,6 +240,8 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       } else if (result.kind === "unauthorized") {
         setSignedOutMessage(result.message);
         setScreen("signed_out");
+      } else if (result.kind === "error" && result.status === 410) {
+        setScreen("replaced");
       } else if (result.kind === "forbidden") {
         setIneligible(result);
         setScreen("ineligible");
@@ -234,6 +271,8 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
         } else if (result.kind === "unauthorized") {
           setSignedOutMessage(result.message);
           setScreen("signed_out");
+        } else if (result.kind === "error" && result.status === 410) {
+          setScreen("replaced");
         } else if (result.kind === "forbidden") {
           setIneligible(result);
           setScreen("ineligible");
@@ -248,7 +287,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           void fetch("/api/ai/settings", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ rooms: roomsToSave }),
+            body: JSON.stringify({ botId: selected.current, rooms: roomsToSave }),
             keepalive: true,
           });
         } catch {
@@ -263,12 +302,15 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [screen, applyStatus]);
+  }, [screen, applyStatus, callSettings]);
 
   // Point 7: Sequential polling on waiting screen (2b):
   // starts next check only after last answered (or timed out at 15s), stops when hidden, handles 401/403/paused/lapsed.
   useEffect(() => {
     if (screen !== "waiting") return;
+    const before = new Set((statusRef.current?.bots ?? []).filter((bot) => bot.connected).map((bot) => bot.botId ?? ""));
+    // Set when the bot this page waited for was replaced on the Allow page.
+    let replaced = false;
     let cancelled = false;
     let nextTimer: ReturnType<typeof setTimeout> | undefined;
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
@@ -305,10 +347,20 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
         const result = await callSettings({ status: true }, reqController.signal);
         if (cancelled) return;
         if (result.kind === "ok") {
-          setStatus(result.data);
-          queueRef.current?.sync(result.data.disabledRooms);
-          setDisabledRooms(result.data.disabledRooms);
-          const nextScreen = resolveYourAiScreen(result.data, "waiting");
+          let next = result.data;
+          const arrived = arrivedBot(next, before);
+          if (arrived && (replaced || !next.connected)) {
+            // The member chose another bot on the Allow page: carry on with that one.
+            selected.current = arrived.botId ?? undefined;
+            window.history.replaceState(window.history.state, "", botSettingsHref(arrived.botId));
+            next = { ...arrived, bots: next.bots, disconnected: next.disconnected };
+          } else if (replaced) {
+            next = { ...next, connected: false };
+          }
+          setStatus(next);
+          queueRef.current?.sync(next.disabledRooms);
+          setDisabledRooms(next.disabledRooms);
+          const nextScreen = resolveYourAiScreen(next, "waiting");
           if (nextScreen !== "waiting") {
             clearWaitingFlag();
             setScreen(nextScreen);
@@ -318,6 +370,9 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
           setSignedOutMessage(result.message);
           setScreen("signed_out");
           return;
+        } else if (result.kind === "error" && result.status === 410) {
+          replaced = true;
+          selected.current = undefined;
         } else if (result.kind === "forbidden") {
           clearWaitingFlag();
           setIneligible(result);
@@ -356,6 +411,13 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
+  }, [screen, callSettings]);
+
+  useEffect(() => {
+    if (screen !== "settings") return;
+    const section = window.location.hash.slice(1);
+    if (["picture", "replies", "connection"].includes(section))
+      document.getElementById(section)?.scrollIntoView({ block: "center" });
   }, [screen]);
 
   // Focus heading when screen changes
@@ -506,6 +568,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
       queueRef.current?.sync(result.data.disabledRooms);
       setDisabledRooms(result.data.disabledRooms);
       setDraftName(result.data.name ?? "");
+      if (result.data.bots?.length) return window.location.assign(botSettingsHref(result.data.bots[0].botId));
       setScreen("intro");
     } else if (result.kind === "unauthorized") {
       setConfirmDisconnect(false);
@@ -572,7 +635,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     setWakeBusy(true);
     setWakeError("");
     setWakeSavedNote("");
-    const result = await postYourAi<{ delivery?: YourAiDelivery }>("/api/ai/settings", { wakeTest: true });
+    const result = await postYourAi<{ delivery?: YourAiDelivery }>("/api/ai/settings", { botId: selected.current, wakeTest: true });
     // The test answers with the delivery only: ask for the status, so the line above says the same.
     const failed = result.kind === "ok" && result.data.delivery === "failed";
     const fresh = failed ? await callSettings({ status: true }) : null;
@@ -583,7 +646,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
         setWakeError(`The test did not reach ${botName}. Check the address and the key, then try again.`);
         return;
       }
-      window.location.assign(YOUR_AI_CHAT_HREF);
+      window.location.assign(chatHref);
     } else if (result.kind === "unauthorized") {
       setSignedOutMessage(result.message);
       setScreen("signed_out");
@@ -620,8 +683,10 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
     setConfirmDisconnect(false);
   }
 
+  const chatHref = `/chat?page=${botPage(status?.botId)}`;
   const botName = status?.name?.trim() || draftName.trim() || "Your Bot";
   const formattedConnectedApp = formatConnectedApp(status?.connectedApp);
+  const isMuse = isMuseConnectedApp(status?.connectedApp);
   const isLapsed = status?.lapsed === true;
   const limitedSignIn = status ? isLimitedSignIn(status) : false;
   const unreadLabel = unreadBadgeText(status?.unread);
@@ -629,7 +694,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const rooms = displayRooms(status?.rooms ?? []);
   const isPaused = Boolean(status?.paused || status?.adminPaused);
   const headingText = wakeOpen
-    ? "Wake-up address"
+    ? isMuse ? "How Muse checks in" : "Wake-up address"
     : screen === "name" || screen === "waiting"
       ? "Connect your bot"
       : "Your Bot";
@@ -693,6 +758,13 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <a href="/chat/login" className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}>
                 Sign in to chat
               </a>
+            </div>
+          )}
+
+          {screen === "replaced" && (
+            <div className={styles.card}>
+              <h2>This bot is no longer connected.</h2>
+              <a href="/chat/your-bot" className={`${styles.btn} ${styles.btnSoft} ${styles.btnFull}`}>Your Bot settings</a>
             </div>
           )}
 
@@ -838,7 +910,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   <span>Waiting for you to sign in</span>
                 </div>
                 <p className={styles.text}>
-                  In your bot app, add the Booker App using the address below, then sign in and choose Allow for {botName}.
+                  In your bot app, add the Booker App using the address below, then sign in. {adding.current ? <>Choose <strong>A new bot</strong> and tap <strong>Allow</strong>.</> : status?.wasConnected ? <>Choose <strong>{botName}, reconnect</strong> and tap <strong>Allow</strong>.</> : `Choose Allow for ${botName}.`}
                 </p>
                 <p className={styles.muted}>
                   This screen updates on its own once you allow it. You can leave and come back anytime.
@@ -860,13 +932,34 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </p>
               </div>
 
-              <GrokBotConnectSteps />
+              <div className={styles.setupGroup}>
+                {showMuse && <div className={styles.appSwitch} role="group" aria-label="Choose your bot app" data-bot-app-switch="">
+                  <button
+                    type="button"
+                    className={`${styles.appSwitchBtn} ${setupApp === "grok" ? styles.appSwitchActive : ""}`}
+                    aria-pressed={setupApp === "grok"}
+                    onClick={() => setSetupApp("grok")}
+                  >
+                    Grok Bot
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.appSwitchBtn} ${setupApp === "muse" ? styles.appSwitchActive : ""}`}
+                    aria-pressed={setupApp === "muse"}
+                    onClick={() => setSetupApp("muse")}
+                  >
+                    Muse
+                  </button>
+                </div>}
+                {showMuse && setupApp === "muse" ? <MuseConnectSteps address={address} /> : <GrokBotConnectSteps />}
+              </div>
 
               <div className={styles.spacer} />
               <button
                 type="button"
                 className={`${styles.btn} ${styles.btnFull}`}
                 onClick={() => {
+                  if (adding.current) return window.location.assign(botSettingsHref(adding.current));
                   clearWaitingFlag();
                   setError("");
                   setScreen("name");
@@ -883,7 +976,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <div className={`${styles.card} ${styles.cardAccent}`}>
                 <div className={styles.identityRow}>
                   <div className={styles.identityLeft}>
-                    <DirectAiFace px={36} />
+                    <DirectAiFace picture={status?.picture} px={36} />
                     <div className={styles.identityText}>
                       <div className={styles.nameRow}>
                         <strong className={styles.botName}>{botName}</strong>
@@ -907,10 +1000,10 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <div className={`${styles.card} ${styles.cardRaised}`}>
                 <h3>Chat inside the Booker App</h3>
                 <p className={styles.text}>
-                  You can message {botName} privately right here. If you want the Booker App to wake {botName} when you write, you can also add its wake-up address and key.
+                  You can message {botName} privately right here. {isMuse ? "Muse checks every 15 minutes or so." : `If you want the Booker App to wake ${botName} when you write, you can also add its wake-up address and key.`}
                 </p>
                 <div className={styles.btnRow}>
-                  <a href={YOUR_AI_CHAT_HREF} className={`${styles.btn} ${styles.btnSoft}`}>
+                  <a href={chatHref} className={`${styles.btn} ${styles.btnSoft}`}>
                     <span>Open chat with {botName}</span>
                     {unreadLabel && <span className={styles.unreadBadge}>{unreadLabel}</span>}
                   </a>
@@ -934,7 +1027,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               <div className={`${styles.card} ${confirmDisconnect ? styles.cardDimmed : ""}`}>
                 <div className={styles.identityRow}>
                   <div className={styles.identityLeft}>
-                    <DirectAiFace px={36} />
+                    <DirectAiFace picture={status?.picture} px={36} />
                     <div className={styles.identityText}>
                       <div className={styles.nameRow}>
                         <strong className={styles.botName}>{botName}</strong>
@@ -977,8 +1070,26 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               </div>
 
               {wakeOpen ? (
-                <form onSubmit={handleSaveWake} style={{ display: "contents" }} data-your-ai-wake>
-                  <GrokBotWakeSteps />
+                isMuse ? (
+                  <div style={{ display: "contents" }} data-your-ai-wake>
+                    <MuseWakeSteps />
+                    <div className={styles.spacer} />
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnFull}`}
+                      onClick={() => {
+                        setWakeOpen(false);
+                        setWakeError("");
+                        setWakeSavedNote("");
+                        setWakeKey("");
+                      }}
+                    >
+                      Back to Your Bot
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveWake} style={{ display: "contents" }} data-your-ai-wake>
+                    <GrokBotWakeSteps />
                   <div className={styles.card}>
                     <h3>Let the Booker App wake {botName}</h3>
                     <p className={styles.muted}>
@@ -1075,6 +1186,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                     Back to Your Bot
                   </button>
                 </form>
+                )
               ) : confirmDisconnect ? (
                 <div
                   className={styles.confirmCard}
@@ -1115,7 +1227,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </div>
               ) : isLapsed ? (
                 <>
-                  <div className={`${styles.card} ${styles.cardRaised}`} data-wake-remove-card>
+                  {!isMuse && <div className={`${styles.card} ${styles.cardRaised}`} data-wake-remove-card>
                     <h3>Wake-up address</h3>
                     <p className={styles.muted}>
                       {wake ? `Saved for ${wake.host}.` : "Remove the saved wake-up address, if there is one."}
@@ -1136,7 +1248,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                         {wakeError || wakeSavedNote}
                       </p>
                     )}
-                  </div>
+                  </div>}
                   <p
                     className={`${styles.feedbackSlot} ${error ? styles.feedbackError : styles.feedbackStatus}`}
                     role={error ? "alert" : undefined}
@@ -1166,12 +1278,16 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                     <div className={`${styles.card} ${styles.cardRaised}`}>
                       <h3>Private chat</h3>
                       <div className={styles.btnRow}>
-                        <a href={YOUR_AI_CHAT_HREF} className={`${styles.btn} ${styles.btnPrimary}`} data-open-ai-chat>
+                        <a href={chatHref} className={`${styles.btn} ${styles.btnPrimary}`} data-open-ai-chat>
                           <span>Open chat with {botName}</span>
                           {unreadLabel && <span className={styles.unreadBadge} data-your-ai-unread>{unreadLabel}</span>}
                         </a>
                       </div>
-                      {wake ? (
+                      {isMuse ? (
+                        <button ref={wakeTriggerRef} type="button" className={`${styles.btn} ${styles.btnSoft}`} onClick={() => setWakeOpen(true)}>
+                          How Muse checks in
+                        </button>
+                      ) : wake ? (
                         <>
                           <p className={styles.muted}>
                             Wake-up address saved ({wake.host}).
@@ -1248,8 +1364,32 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                     </div>
                   )}
 
+                  {!limitedSignIn && status.botId && (
+                    <section id="picture" className={styles.card}>
+                      <h3>Picture</h3>
+                      <div className={styles.btnRow}>
+                        {botPictures.map((picture, i) => (
+                          <button type="button" key={picture} disabled={busy} className={`${styles.btn} ${styles.picture}`}
+                            aria-label={["Robot", "Moon", "Cactus", "Wave", "Owl", "Rocket"][i]}
+                            aria-pressed={(status.picture ?? "robot") === picture}
+                            onClick={async () => {
+                              setBusy(true);
+                              setError("");
+                              const result = await callSettings({ picture });
+                              setBusy(false);
+                              if (result.kind === "ok") applyStatus(result.data, "settings");
+                              else if (result.kind === "unauthorized") setScreen("signed_out");
+                              else setError("Could not save the picture. Try again.");
+                            }}>
+                            <DirectAiFace picture={picture} />
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                   {!limitedSignIn && (
                     <YourAiNameCard
+                      botId={status.botId}
                       botName={botName}
                       onStatus={(next) => applyStatus(next, "settings")}
                       onUnauthorized={(msg) => {
@@ -1262,6 +1402,8 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
 
                   {!limitedSignIn && (
                     <YourAiRepliesCard
+                      hasSibling={status.bots?.length === 2}
+                      botId={status.botId}
                       botName={botName}
                       replies={normalizeReplyMode(status.replies)}
                       disabled={isPaused || !status.connected}
@@ -1279,6 +1421,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                       <p className={styles.text}>
                         To see and change the rooms, sign in with your Rob Booker email and password.
                       </p>
+                      {!isMuse && <>
                       <p className={styles.muted}>
                         {wake ? `Wake-up address saved for ${wake.host}.` : "Remove the saved wake-up address, if there is one."}
                       </p>
@@ -1298,6 +1441,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                           {wakeError || wakeSavedNote}
                         </p>
                       )}
+                      </>}
                     </div>
                   ) : (
                     <div className={`${styles.card} ${isPaused || roomUncertain ? styles.cardDimmed : ""}`}>
@@ -1354,7 +1498,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                   </p>
 
                   <div className={styles.spacer} />
-                  <div className={styles.btnRow}>
+                  <div id="connection" className={styles.btnRow}>
                     {!status.adminPaused &&
                       (status.paused ? (
                         <button

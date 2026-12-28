@@ -11,6 +11,7 @@
 //
 // CHAT_SHOT_DIR=<dir> in --mode=on also saves real screenshots into <dir>/.
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import puppeteer from 'puppeteer';
 import { signIn } from './browser-login.mjs';
@@ -71,10 +72,19 @@ try {
   const p = await openPage(desktop);
   await signIn(p, base, aliceEmail, { next: '/chat?room=social', composer: 'textarea[aria-label="Message Social"]' });
 
+const openProfile = (p) =>
+  p.waitForFunction(
+    () => {
+      if (document.querySelector('dialog[open]')) return true;
+      window.dispatchEvent(new CustomEvent('chat-open-profile-settings'));
+      return false;
+    },
+    { timeout: 30000, polling: 500 },
+  );
+
   if (mode === 'off') {
     // Profile settings has NO Your Bot row when feature is off.
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('chat-open-profile-settings')));
-    await p.waitForSelector('dialog[open]');
+    await openProfile(p);
     const hasRow = await p.$('[data-profile-your-ai]');
     assert.equal(hasRow, null, 'no Profile settings row when BRING_AI_AUDIENCE is off');
 
@@ -84,7 +94,7 @@ try {
     console.log('PASS chat-your-ai:off');
   } else {
     // 1. Profile settings shows "Your Bot" row and opens /chat/your-bot.
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('chat-open-profile-settings')));
+    await openProfile(p);
     await p.waitForSelector('[data-profile-your-ai]', { visible: true });
     const rowHref = await p.$eval('[data-profile-your-ai]', (el) => el.getAttribute('href'));
     assert.equal(rowHref, '/chat/your-bot');
@@ -106,7 +116,10 @@ try {
       lapsed: false,
       lastSeen: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
     };
+    let pair = null;
+    const conversations = [];
     let statusPolls = 0;
+    let holdWaiting = false;
     let failNextRoomSave = false;
     let failNextWakeRemove = false;
     let return403 = null;
@@ -117,6 +130,20 @@ try {
     await p.setRequestInterception(true);
     const onRequest = (req) => {
       const url = new URL(req.url());
+      if (pair && ['/api/ai/settings', '/api/ai/chat'].includes(url.pathname) && req.method() === 'POST') {
+        const body = JSON.parse(req.postData());
+        const bot = pair.find(b => b.botId === body.botId) ?? pair[0];
+        if (url.pathname === '/api/ai/chat') {
+          conversations.push(body.botId);
+          const messages = body.list && !body.list.after ? [{
+            id: bot.botId, author: 'owner', seq: 1, text: 'Only for ' + bot.name, createdAt: new Date().toISOString(),
+          }] : [];
+          return req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({
+            messages, open: true, waiting: true, timedOut: false, unread: 0, wake: null,
+          }) });
+        }
+        return req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...bot, bots: pair }) });
+      }
       if (url.pathname === '/api/ai/settings' && req.method() === 'POST') {
         const body = JSON.parse(req.postData() || '{}');
         if (return401) {
@@ -137,7 +164,7 @@ try {
         }
         if (body.status) {
           statusPolls += 1;
-          if (state.name && !state.connected && statusPolls >= 2) {
+          if (state.name && !state.connected && !holdWaiting && statusPolls >= 2) {
             state = { ...state, connected: true };
           }
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
@@ -242,15 +269,110 @@ try {
     await clickButton(p, 'Copy');
     await pause(150);
 
+    await p.browserContext().overridePermissions(base, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+
+    const setTheme = async (theme) => {
+      await p.evaluate(async (t) => {
+        localStorage.setItem('longboard-public-chat-theme-v1', t);
+        await fetch('/api/chat/theme', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ theme: t, palette: null }),
+        });
+      }, theme);
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForFunction((t) => document.querySelector('[data-your-ai-screen]')?.getAttribute('data-theme') === t, {}, theme);
+      await pause(120);
+    };
+
     // 2a -> 2b
+    holdWaiting = true;
     await clickButton(p, 'Continue');
     await waitScreen(p, 'waiting');
+    const switchState = () =>
+      p.$$eval('[data-bot-app-switch] button', (els) =>
+        els.map((el) => ({ label: el.textContent.trim(), pressed: el.getAttribute('aria-pressed') })),
+      );
+    assert.deepEqual(
+      await switchState(),
+      [
+        { label: 'Grok Bot', pressed: 'true' },
+        { label: 'Muse', pressed: 'false' },
+      ],
+      'setup switch puts Grok Bot first and chosen at start',
+    );
     assert.match(
       await p.$eval('[data-grok-bot-connect]', (el) => el.innerText),
       /Connect apps[\s\S]*Add a custom connector[\s\S]*Remote HTTPS[\s\S]*Add plugin[\s\S]*Allow/,
       'the clicks in Grok Bot, in order',
     );
+    assert.equal(await p.$('[data-muse-connect]'), null, 'Muse steps hidden while Grok Bot is chosen');
     if (shots) await p.screenshot({ path: `${shots}/2b-waiting-phone.png` });
+
+    // Switch to Muse on setup page and test both copy boxes
+    await clickButton(p, 'Muse');
+    await p.waitForSelector('[data-muse-connect]');
+    assert.deepEqual(await switchState(), [
+      { label: 'Grok Bot', pressed: 'false' },
+      { label: 'Muse', pressed: 'true' },
+    ]);
+    assert.equal(await p.$('[data-grok-bot-connect]'), null, 'Grok Bot steps hidden while Muse is chosen');
+    const expectedMuseConnect =
+      'Add a custom connector called Booker App. It is a remote MCP server at https://chat.robbooker.com/api/ai/mcp. It uses OAuth sign-in.';
+    const expectedMuseSchedule =
+      'Every 15 minutes, use the Booker App connector and read my_messages. If there is nothing new, do nothing and do not tell me. If there is a message, do what I asked there, then answer me once with send_to_owner.';
+    const museCardText = await p.$eval('[data-muse-connect]', (el) => el.innerText);
+    assert.ok(museCardText.includes(expectedMuseConnect), 'Muse step 1 message shown with page address');
+    assert.ok(museCardText.includes('Muse opens the Booker App sign-in. Sign in and choose Allow.'), 'Muse step 2 shown');
+    assert.ok(museCardText.includes(expectedMuseSchedule), 'Muse step 3 schedule message shown');
+    assert.ok(
+      museCardText.includes('Muse checks on its own schedule, so an answer can take up to 15 minutes. Each check uses your own Muse plan.'),
+      'Muse muted schedule note shown',
+    );
+    await p.click('[data-copy-message="muse-connect"] button');
+    await p.waitForFunction(() =>
+      document.querySelector('[data-copy-message="muse-connect"]')?.nextElementSibling?.textContent?.includes('Copied.'),
+    );
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), expectedMuseConnect, 'first Muse copy box copies exact message');
+    await p.click('[data-copy-message="muse-schedule"] button');
+    await p.waitForFunction(() =>
+      document.querySelector('[data-copy-message="muse-schedule"]')?.nextElementSibling?.textContent?.includes('Copied.'),
+    );
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), expectedMuseSchedule, 'second Muse copy box copies exact message');
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse setup at 390px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-setup-light-390.png`, fullPage: true });
+
+    await p.setViewport(desktop);
+    await waitScreen(p, 'waiting');
+    await clickButton(p, 'Muse');
+    await p.waitForSelector('[data-muse-connect]');
+    await pause(120);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse setup at 1280px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-setup-light-1280.png`, fullPage: true });
+
+    await setTheme('dark');
+    await waitScreen(p, 'waiting');
+    await clickButton(p, 'Muse');
+    await p.waitForSelector('[data-muse-connect]');
+    if (shots) await p.screenshot({ path: `${shots}/muse-setup-dark-1280.png`, fullPage: true });
+
+    await p.setViewport(phone);
+    await waitScreen(p, 'waiting');
+    await clickButton(p, 'Muse');
+    await p.waitForSelector('[data-muse-connect]');
+    await pause(120);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse setup dark 390px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-setup-dark-390.png`, fullPage: true });
+
+    // Switch back to Grok Bot works too
+    await clickButton(p, 'Grok Bot');
+    await p.waitForSelector('[data-grok-bot-connect]');
+    assert.equal(await p.$('[data-muse-connect]'), null);
+
+    // Restore light theme before continuing to connected screen
+    await setTheme('light');
+    await waitScreen(p, 'waiting');
+    holdWaiting = false;
 
     // 2b polls every 4s and advances to 2c automatically when connected turns true
     await waitScreen(p, 'connected');
@@ -261,6 +383,72 @@ try {
     await waitScreen(p, 'settings');
     assert.ok((await p.evaluate(() => document.body.innerText)).includes('Booker Stock Club'), 'real room name shown');
     if (shots) await p.screenshot({ path: `${shots}/7-settings-phone.png` });
+
+    // Wake-up section: Grok Bot gets Grok Bot steps and wake-up fields, NOT Muse section
+    await clickButton(p, 'Set up wake-up');
+    await p.waitForSelector('[data-your-ai-wake]');
+    assert.ok(await p.$('[data-grok-bot-wake]'), 'Grok Bot wake steps shown for Grok Bot');
+    assert.ok(await p.$('input[name="wake-address"]'), 'wake-up address field shown for Grok Bot');
+    assert.ok(await p.$('input[name="wake-key"]'), 'wake-up key field shown for Grok Bot');
+    assert.equal(await p.$('[data-muse-wake]'), null, 'Muse wake section not shown for Grok Bot');
+    await clickButton(p, 'Back to Your Bot');
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-wake]'));
+
+    // Wake-up section for a Muse connection: shows step 3 schedule message instead of wake-up fields
+    state = { ...state, connectedApp: 'Muse (agent.meta.ai)' };
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'settings');
+    const museSettingsText = await p.evaluate(() => document.body.innerText);
+    assert.ok(museSettingsText.includes('Connected with Muse'), 'Muse name formatted cleanly');
+    assert.ok(!museSettingsText.includes('agent.meta.ai'), 'Muse own host hidden from connectedApp label');
+    assert.doesNotMatch(await p.evaluate(() => document.body.innerText), /wake-up address/i);
+    await clickButton(p, 'How Muse checks in');
+    await p.waitForSelector('[data-muse-wake]');
+    assert.equal(await p.$eval('h1', el => el.textContent), 'How Muse checks in');
+    assert.equal(await p.$('[data-grok-bot-wake]'), null, 'Grok Bot wake steps hidden for Muse');
+    assert.equal(await p.$('input[name="wake-address"]'), null, 'wake-up address field hidden for Muse');
+    assert.equal(await p.$('input[name="wake-key"]'), null, 'wake-up key field hidden for Muse');
+    await p.click('[data-muse-wake] [data-copy-message="muse-schedule"] button');
+    await p.waitForFunction(() =>
+      document.querySelector('[data-muse-wake] [data-copy-message="muse-schedule"]')?.nextElementSibling?.textContent?.includes('Copied.'),
+    );
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), expectedMuseSchedule, 'Muse wake copy box copies schedule message');
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse wake at 390px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-wake-light-390.png`, fullPage: true });
+
+    await p.setViewport(desktop);
+    await waitScreen(p, 'settings');
+    assert.doesNotMatch(await p.evaluate(() => document.body.innerText), /wake-up address/i);
+    await clickButton(p, 'How Muse checks in');
+    await p.waitForSelector('[data-muse-wake]');
+    assert.equal(await p.$eval('h1', el => el.textContent), 'How Muse checks in');
+    await pause(120);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse wake at 1280px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-wake-light-1280.png`, fullPage: true });
+
+    await setTheme('dark');
+    await waitScreen(p, 'settings');
+    assert.doesNotMatch(await p.evaluate(() => document.body.innerText), /wake-up address/i);
+    await clickButton(p, 'How Muse checks in');
+    await p.waitForSelector('[data-muse-wake]');
+    assert.equal(await p.$eval('h1', el => el.textContent), 'How Muse checks in');
+    if (shots) await p.screenshot({ path: `${shots}/muse-wake-dark-1280.png`, fullPage: true });
+
+    await p.setViewport(phone);
+    await waitScreen(p, 'settings');
+    assert.doesNotMatch(await p.evaluate(() => document.body.innerText), /wake-up address/i);
+    await clickButton(p, 'How Muse checks in');
+    await p.waitForSelector('[data-muse-wake]');
+    assert.equal(await p.$eval('h1', el => el.textContent), 'How Muse checks in');
+    await pause(120);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse wake dark 390px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-wake-dark-390.png`, fullPage: true });
+
+    await clickButton(p, 'Back to Your Bot');
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-wake]'));
+    state = { ...state, connectedApp: 'Grok Bot' };
+    await setTheme('light');
+    await waitScreen(p, 'settings');
 
     // Room switch: toggle Social off, then verify rollback on error
     const socialCheckedBefore = await p.$eval('[data-room-switch="social"]', (el) => el.getAttribute('aria-checked'));
@@ -446,6 +634,182 @@ try {
     assert.ok(outText.includes('part of Inner Circle') && outText.includes(return403.error), '403 sentence shown verbatim');
     if (shots) await p.screenshot({ path: `${shots}/8-ineligible-phone.png` });
 
+    const sam = { ...state, botId: '00000000-0000-4000-8000-000000000011', name: 'Sam', connected: true,
+      paused: false, adminPaused: false, lapsed: false, rooms: ['social'], connectedApp: 'Grok Bot', unread: 2 };
+    const luna = { ...sam, botId: '00000000-0000-4000-8000-000000000012', name: 'Luna', picture: '🌙',
+      connectedApp: 'Muse (agent.meta.ai)', unread: 5 };
+    return403 = null;
+    // The development badge sits over the menu button on a phone; it is not part of the app.
+    const openMenu = async () => {
+      await p.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
+      await p.click('[data-your-ai-chat] button[aria-label="Chat menu"]');
+    };
+    for (const viewport of [{ ...desktop, width: 1440 }, phone]) {
+      await p.setViewport(viewport);
+      pair = [sam, luna];
+      await p.goto(base + '/chat?room=social', { waitUntil: 'domcontentloaded' });
+      if (viewport.isMobile) {
+        await p.waitForSelector('button[aria-label="Back to all chats"]', { visible: true });
+        await p.click('button[aria-label="Back to all chats"]');
+      }
+      const heading = '#chat-room-navigation [data-sidebar-fold="dms"]';
+      await p.waitForSelector(heading);
+      if (await p.$eval(heading, el => el.getAttribute("aria-expanded") === "false")) await p.click(heading);
+      const rows = '#chat-room-navigation [data-your-ai-dm]';
+      await p.waitForSelector(rows, { visible: true });
+      const visibleBots = await p.$$eval(rows, els => els.map(el => [el.textContent, el.getAttribute('href')]));
+      assert.equal(visibleBots.length, 2);
+      assert.match(visibleBots[0][0], /Sam.*2/);
+      assert.match(visibleBots[1][0], /🌙.*Luna.*5/);
+      assert.equal(visibleBots[1][1], '/chat?page=your-bot-' + luna.botId);
+      await p.$eval(rows, el => el.scrollIntoView({ block: 'nearest' }));
+      await pause(350);
+      if (shots) await p.screenshot({ path: `${shots}/two-rows-${viewport.width}.png` });
+      await p.click(rows + '[href$="' + luna.botId + '"]');
+      await p.waitForSelector('[data-your-ai-chat="ready"] textarea[aria-label="Message Luna"]', { visible: true });
+      assert.equal(conversations.at(-1), luna.botId);
+      assert.match(await p.$eval('[data-your-ai-chat]', el => el.innerText), /Only for Luna/);
+      assert.equal(await p.$eval('[data-chat-waiting] a', el => el.innerText), 'How Muse checks in');
+      await openMenu();
+      const menu = '[data-your-ai-chat] [role="menu"]';
+      await p.waitForSelector(menu);
+      assert.ok((await p.$eval(menu, el => el.textContent)).includes('You have two bots. Disconnect one to add another.'));
+      assert.equal(await p.$(menu + ' a[href*="add="]'), null);
+      assert.equal(await p.$eval(menu + ' a', el => el.getAttribute('href')), '/chat/your-bot?bot=' + luna.botId);
+      await pause(350);
+      if (shots) await p.screenshot({ path: `${shots}/two-menu-${viewport.width}.png` });
+      await p.goto(base + '/chat?page=your-ai', { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-your-ai-chat="ready"] textarea[aria-label="Message Sam"]', { visible: true });
+      assert.equal(conversations.at(-1), sam.botId);
+      assert.doesNotMatch(await p.$eval('[data-your-ai-chat]', el => el.innerText), /Only for Luna/);
+      await openProfile(p);
+      await p.waitForSelector('[data-profile-your-ai]', { visible: true });
+      assert.deepEqual(await p.$$eval('[data-profile-your-ai]', links => links.map(a => a.getAttribute('href'))),
+        pair.map(bot => '/chat/your-bot?bot=' + bot.botId));
+      if (shots) await p.screenshot({ path: `${shots}/two-profile-${viewport.width}.png` });
+      pair = [sam];
+      await p.goto(base + visibleBots[0][1], { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-your-ai-chat="ready"] button[aria-label="Chat menu"]', { visible: true });
+      await openMenu();
+      await p.waitForSelector(menu + ' a[href*="add="]');
+      await p.click(menu + ' a[href*="add="]');
+      await waitScreen(p, 'waiting');
+      await p.waitForSelector('[data-bot-app-switch]');
+      if (shots) await p.screenshot({ path: `${shots}/two-setup-${viewport.width}.png` });
+    }
+    pair = null;
+
+    // Ordinary members still get the Grok Bot steps without an app switch.
+    const ordinary = await openPage(phone);
+    await signIn(ordinary, base, 'bob@example.test', { next: '/chat?room=social', composer: 'textarea[aria-label="Message Social"]' });
+    await ordinary.setRequestInterception(true);
+    pair = [sam];
+    ordinary.on('request', onRequest);
+    await ordinary.goto(base + '/chat/your-bot?add=' + sam.botId, { waitUntil: 'domcontentloaded' });
+    await waitScreen(ordinary, 'waiting');
+    assert.ok(await ordinary.$('[data-grok-bot-connect]'));
+    assert.equal(await ordinary.$('[data-bot-app-switch]'), null);
+    ordinary.off('request', onRequest);
+    await ordinary.setRequestInterception(false);
+    pair = null;
+
+    // Real consent form and fixture database. Submit locally with redirects disabled
+    // so the synthetic callback hosts never receive a request.
+    const cookie = (await ordinary.cookies(base)).map(c => c.name + '=' + c.value).join('; ');
+    const localPost = (path, body) => fetch(base + '/api/ai/' + path, {
+      method: 'POST', redirect: 'manual', body,
+      headers: { origin: base, cookie, ...(typeof body === 'string' && { 'content-type': 'application/json' }) },
+    });
+    const settings = async (patch) => {
+      const response = await localPost('settings', JSON.stringify(patch));
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const uris = ['sam', 'luna', 'different'].map(host => 'https://' + host + '.example.test/callback');
+    const { client_id } = await (await localPost('register', JSON.stringify({
+      client_name: 'Local Test', redirect_uris: uris,
+    }))).json();
+    assert.ok(client_id);
+    const resource = 'https://chat.robbooker.com/api/ai/mcp';
+    const consent = async (redirect_uri) => {
+      const code_verifier = randomBytes(32).toString('base64url');
+      const params = new URLSearchParams({
+        client_id, redirect_uri, resource, response_type: 'code', code_challenge_method: 'S256',
+        code_challenge: createHash('sha256').update(code_verifier).digest('base64url'),
+      });
+      const response = await ordinary.goto(base + '/api/ai/authorize?' + params, { waitUntil: 'domcontentloaded' });
+      assert.equal(response.status(), 200);
+      return async (bot) => {
+        if (bot) await ordinary.click('input[type=radio][name=bot][value="' + bot + '"]');
+        const fields = await ordinary.evaluate(() => {
+          const button = document.querySelector('button[value=allow]');
+          return [...new FormData(button.form, button)];
+        });
+        const approved = await localPost('authorize', new URLSearchParams(fields));
+        assert.equal(approved.status, 303);
+        const code = new URL(approved.headers.get('location')).searchParams.get('code');
+        assert.ok(code);
+        const grant = await localPost('token', new URLSearchParams({
+          grant_type: 'authorization_code', client_id, resource, redirect_uri, code, code_verifier,
+        }));
+        assert.equal(grant.status, 200);
+      };
+    };
+    const selectedBot = () => ordinary.$eval('input[name=bot]:checked', el => el.value);
+    const start = await settings({ status: true });
+    const existing = [...start.bots, ...start.disconnected];
+    await (await consent(uris[0]))(existing.length ? existing[0].botId : undefined);
+    const samId = (await settings({ status: true })).botId;
+    await settings({ botId: samId, name: 'Sam' });
+    await (await consent(uris[1]))(existing.find(bot => bot.botId !== samId)?.botId ?? 'new');
+    const lunaId = (await settings({ status: true })).bots.find(bot => bot.botId !== samId).botId;
+    await settings({ botId: lunaId, name: 'Luna' });
+    await settings({ botId: lunaId, disconnect: true });
+    // Sam is connected from this address: renewing him would cut that app off, so he is offered, not picked.
+    await consent(uris[0]);
+    assert.equal(await selectedBot(), lunaId);
+    assert.ok(await ordinary.$('input[name=bot][value="' + samId + '"]'));
+    const widths = [{ ...desktop, width: 1440 }, phone];
+    for (const viewport of widths) {
+      await ordinary.setViewport(viewport);
+      await consent(uris[1]);
+      assert.equal(await selectedBot(), lunaId);
+      const labels = await ordinary.$$eval('fieldset label strong', elements => elements.map(el => el.textContent));
+      assert.deepEqual(labels, ['Luna, reconnect', 'Sam again', 'A new bot. It replaces Luna and its chat.']);
+      if (shots) await ordinary.screenshot({ path: `${shots}/reconnect-${viewport.width}.png`, fullPage: true });
+    }
+    // A setup page waits for Luna while the member chooses to replace her: it carries on with the new bot.
+    const waiter = await ordinary.browserContext().newPage();
+    await waiter.setViewport(phone);
+    await waiter.goto(base + '/chat/your-bot?bot=' + lunaId, { waitUntil: 'domcontentloaded' });
+    await waitScreen(waiter, 'intro');
+    await clickButton(waiter, 'Connect your bot');
+    await waitScreen(waiter, 'name');
+    await clickButton(waiter, 'Continue');
+    await waitScreen(waiter, 'waiting');
+    assert.match(await waiter.evaluate(() => document.body.innerText), /Choose Luna, reconnect and tap Allow\./);
+    await ordinary.bringToFront();
+    const replace = await consent(uris[2]);
+    assert.equal(await selectedBot(), lunaId);
+    await replace('new');
+    await waiter.bringToFront();
+    await waitScreen(waiter, 'connected');
+    const newId = (await settings({ status: true })).bots.find(bot => bot.botId !== samId).botId;
+    assert.equal(new URL(waiter.url()).searchParams.get('bot'), newId);
+    await waiter.close();
+    await ordinary.bringToFront();
+    for (const viewport of widths) {
+      await ordinary.setViewport(viewport);
+      for (const [screen, path] of [['settings', '/chat/your-bot?bot='], ['dm', '/chat?page=your-bot-']]) {
+        await ordinary.goto(base + path + lunaId, { waitUntil: 'domcontentloaded' });
+        await ordinary.waitForFunction(() => document.body.innerText.includes('This bot is no longer connected.'));
+        assert.ok(await ordinary.$('[data-your-ai-screen=replaced] a[href="/chat/your-bot"], [data-your-ai-chat=replaced] a[href="/chat/your-bot"]'));
+        if (shots) await ordinary.screenshot({ path: `${shots}/replaced-${screen}-${viewport.width}.png` });
+      }
+    }
+    for (const { botId } of (await settings({ status: true })).bots) await settings({ botId, disconnect: true });
+    await ordinary.close();
+
     // Also capture real approval page 3 (light & dark) and 3b when CHAT_SHOT_DIR is set
     if (shots) {
       p.off('request', onRequest);
@@ -481,6 +845,41 @@ try {
         await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
         await pause(100);
         await p.screenshot({ path: `${shots}/3-allow-dark-phone.png`, fullPage: true });
+
+        // Also capture real Muse Allow page (light & dark)
+        const museRegRes = await fetch(base + '/api/ai/register', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            client_name: 'Muse',
+            redirect_uris: ['https://agent.meta.ai/api/hatch/oauth/callback'],
+          }),
+        });
+        if (museRegRes.status === 201 || museRegRes.status === 200) {
+          const { client_id: museClientId } = await museRegRes.json();
+          const mq = new URLSearchParams({
+            client_id: museClientId,
+            redirect_uri: 'https://agent.meta.ai/api/hatch/oauth/callback',
+            resource: 'https://chat.robbooker.com/api/ai/mcp',
+            response_type: 'code',
+            code_challenge_method: 'S256',
+            code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+          });
+          await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+          await p.goto(base + '/api/ai/authorize?' + mq.toString(), { waitUntil: 'domcontentloaded' });
+          const allowHtml = await p.evaluate(() => document.body.innerText);
+          assert.ok(allowHtml.includes('This is the address Muse uses.'), 'Muse allow page note shown');
+          assert.ok(
+            allowHtml.includes('Choose Allow only if you just started this in your own Muse.'),
+            'Muse allow page warning shown',
+          );
+          assert.ok(!allowHtml.includes('This app registered itself.'), 'Muse allow page replaces generic caution');
+          await p.screenshot({ path: `${shots}/muse-allow-light-390.png`, fullPage: true });
+
+          await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+          await pause(100);
+          await p.screenshot({ path: `${shots}/muse-allow-dark-390.png`, fullPage: true });
+        }
 
         // Capture 3b (no Inner Circle / refused 403 page) from the real /api/ai/authorize route
         const ctx3b = await browser.createBrowserContext();

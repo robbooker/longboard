@@ -203,6 +203,58 @@
   overflow-wrap: anywhere;
 }
 
+.setupGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.appSwitch {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel);
+  align-self: flex-start;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.appSwitchBtn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--chat-muted);
+  font-family: var(--chat-font-ui);
+  font-size: calc(14px * var(--chat-text-scale, 1));
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.appSwitchBtn:hover {
+  color: var(--chat-text);
+  background: var(--chat-panel-raised);
+}
+
+.appSwitchBtn:focus-visible {
+  outline: 3px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
+.appSwitchActive,
+.appSwitchActive:hover {
+  border-color: var(--chat-palm);
+  background: var(--chat-palm-soft);
+  color: var(--chat-palm);
+  font-weight: 700;
+}
+
 .bullet {
   width: 6px;
   height: 6px;
@@ -596,4 +648,14 @@
   font-size: calc(12px * var(--chat-text-scale, 1));
   font-weight: 700;
   line-height: 1;
+}
+
+.btnRow > .picture {
+  flex: 1 1 44px;
+  padding: 6px;
+}
+
+.picture[aria-pressed="true"] {
+  border-color: var(--chat-palm);
+  background: var(--chat-palm-soft);
 }
