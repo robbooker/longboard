@@ -42,7 +42,11 @@ declare
  r record; src text; target regclass; ddl text[]:='{}'; command text;
 begin
  for r in select * from (values
-  ('change_chat_message','dd6c1d8148e216115981cedf311a5edd',1,1,$q$ -- Take the ledger lock before any post lock, even when two admins pick different copies.
+  ('change_chat_message','20d3b67a094a00b2e89e571581c28d51',1,1,$q$ -- Serialize with ingest before looking up the target. Copies can touch the
+ -- same room event counters in a different order during a cascading delete.
+ if p_action='delete' and p_admin and p_room in ('sol-alerts','shortscout','ic-chat') then
+  perform pg_advisory_xact_lock(hashtext('chat_sol_alerts'));
+ end if;
  if p_room in ('sol-alerts','shortscout','ic-chat') and exists(
    select from public.longboard_chat_messages where id=p_message and room_slug=p_room and bot_slug='options'
  ) then
@@ -63,11 +67,13 @@ begin
    )
    insert into public.chat_message_actions(message_id,room_slug,actor_id,action)
     select id,room_slug,p_actor,'admin_delete' from deleted;
-   return jsonb_build_object('deletedId',p_message,'message',null,'solRemoved',true);
+   return jsonb_build_object('deletedId',p_message,'message',null,'solRemoved',true,
+    'rooms',array_remove(array['sol-alerts',case when alert.shortscout_message_id is not null then 'shortscout' end,
+     case when alert.ic_message_id is not null then 'ic-chat' end],null));
   end;
  end if;
  perform public.lock_chat_message_ancestors(p_message,p_room);$q$,$q$ perform public.lock_chat_message_ancestors(p_message,p_room);$q$),
-  ('change_chat_message','dd6c1d8148e216115981cedf311a5edd',2,1,$q$,'options-alerts','sol-alerts'$q$,$q$,'options-alerts'$q$),
+  ('change_chat_message','20d3b67a094a00b2e89e571581c28d51',2,1,$q$,'options-alerts','sol-alerts'$q$,$q$,'options-alerts'$q$),
   ('chat_account_has_room','ecb84abd9d53e38a7e4abb6cd3c80311',1,1,$q$when p_room='sol-alerts' and exists(select 1 from public.chat_bot_accounts b where b.account_id=p_account) then false
   when exists(select 1 from public.chat_bot_accounts b where b.account_id=p_account) then exists$q$,$q$when exists(select 1 from public.chat_bot_accounts b where b.account_id=p_account) then exists$q$),
   ('chat_account_has_room','ecb84abd9d53e38a7e4abb6cd3c80311',2,2,$q$'ic-chat','sol-alerts',$q$,$q$'ic-chat',$q$),

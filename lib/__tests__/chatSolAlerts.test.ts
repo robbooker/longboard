@@ -127,7 +127,7 @@ describe("signed SOL webhook", () => {
     vi.stubEnv("RESEND_API_KEY", "");
     vi.stubGlobal("fetch", mock.fetch);
     mock.db = true;
-    mock.rpc.mockResolvedValue({ data: { posted: true, duplicate: false, messageId: "one" } });
+    mock.rpc.mockResolvedValue({ data: { posted: true, duplicate: false, messageId: "one", rooms } });
   });
   afterEach(() => {
     vi.resetAllMocks();
@@ -191,12 +191,19 @@ describe("signed SOL webhook", () => {
     });
     for (const data of [
       { duplicate: true },
-      ...["future", "late", "flood"].map((skipped_reason) => ({ posted: false, skipped_reason })),
+      ...["future", "late", "flood", "paused"].map((skipped_reason) => ({ posted: false, skipped_reason })),
     ]) {
       mock.rpc.mockResolvedValueOnce({ data });
-      expect(await (await post()).json()).toEqual(data);
+      const response = await post();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(data);
     }
     expect(mock.publish.mock.calls).toEqual(rooms.map((room) => [room, { kind: "changed", topics: ["history"] }]));
+  });
+  it("publishes only to rooms that received the alert", async () => {
+    mock.rpc.mockResolvedValueOnce({ data: { posted: true, rooms: ["sol-alerts", "ic-chat"] } });
+    expect((await post()).status).toBe(200);
+    expect(mock.publish.mock.calls.map(([room]) => room)).toEqual(["sol-alerts", "ic-chat"]);
   });
   it("requests retry on strict lookup failure without consuming the alert", async () => {
     vi.stubEnv("CHAT_SOL_REQUIRE_DMARC", "1");
@@ -288,7 +295,7 @@ describe("signed SOL webhook", () => {
     expect((await act("sol-alerts")).status).toBe(403);
     expect((await act("sol-alerts", "edit")).status).toBe(403);
     expect(mock.rpc).not.toHaveBeenCalled();
-    mock.rpc.mockResolvedValue({ data: { solRemoved: true, deletedId: messageId, message: null } });
+    mock.rpc.mockResolvedValue({ data: { solRemoved: true, rooms, deletedId: messageId, message: null } });
     for (const room of rooms) {
       mock.publish.mockClear();
       expect((await act(room)).status).toBe(200);
@@ -300,6 +307,10 @@ describe("signed SOL webhook", () => {
         rooms.map((target) => [target, { kind: "changed", topics: ["history"] }]),
       );
     }
+    mock.publish.mockClear();
+    mock.rpc.mockResolvedValueOnce({ data: { solRemoved: true, rooms: ["sol-alerts", "shortscout"], deletedId: messageId } });
+    expect((await act("shortscout")).status).toBe(200);
+    expect(mock.publish.mock.calls.map(([room]) => room)).toEqual(["sol-alerts", "shortscout"]);
   });
   it("requests retry on database failure", async () => {
     mock.rpc.mockRejectedValueOnce(new Error()).mockResolvedValue({ error: { message: "failed" } });

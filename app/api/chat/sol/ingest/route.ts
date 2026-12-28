@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
     if (error || !data) return unavailable();
     if (data.posted && !data.duplicate) {
       for (const room of ["sol-alerts", "shortscout", "ic-chat"] as const)
-        publishRoomEventAfterResponse(room, { kind: "changed", topics: ["history"] });
+        if (data.rooms.includes(room)) publishRoomEventAfterResponse(room, { kind: "changed", topics: ["history"] });
     }
     if (!strict && resendKey && !data.duplicate) {
       const emailId = mail.email_id;

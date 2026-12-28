@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
   }
   if (p.action === "delete" && data?.solRemoved) {
     for (const target of ["sol-alerts", "shortscout", "ic-chat"] as const)
-      publishRoomEventAfterResponse(target, { kind: "changed", topics: ["history"] });
+      if (data.rooms.includes(target)) publishRoomEventAfterResponse(target, { kind: "changed", topics: ["history"] });
     return json({ deletedId: data.deletedId, message: null });
   }
   // Ship the changed row so other windows update instantly; reload only if no row came back.

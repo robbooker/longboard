@@ -82,7 +82,10 @@ const row = '#chat-room-navigation a[href*="room=sol-alerts"]';
 // With CHAT_SHOT_DIR set, saves pictures of the feed and of the copies, in several looks.
 const shots = process.env.CHAT_SHOT_DIR || "";
 const shot = async (page, name) => {
-  if (shots) await page.screenshot({ path: `${shots}/sol-alerts-${name}.png` });
+  if (!shots) return;
+  await page.evaluate(() => document.querySelectorAll("nextjs-portal").forEach((e) => e.remove()));
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  await page.screenshot({ path: `${shots}/sol-alerts-${name}.png` });
 };
 try {
   if (shots) await mkdir(shots, { recursive: true });

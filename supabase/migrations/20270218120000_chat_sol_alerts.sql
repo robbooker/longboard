@@ -7,7 +7,11 @@ declare
 begin
  for r in select * from (values
   ('change_chat_message','73a00c39da871b5541da939aab4ef777',1,1,$q$,'options-alerts'$q$,$q$,'options-alerts','sol-alerts'$q$),
-  ('change_chat_message','73a00c39da871b5541da939aab4ef777',2,1,$q$ perform public.lock_chat_message_ancestors(p_message,p_room);$q$,$q$ -- Take the ledger lock before any post lock, even when two admins pick different copies.
+  ('change_chat_message','73a00c39da871b5541da939aab4ef777',2,1,$q$ perform public.lock_chat_message_ancestors(p_message,p_room);$q$,$q$ -- Serialize with ingest before looking up the target. Copies can touch the
+ -- same room event counters in a different order during a cascading delete.
+ if p_action='delete' and p_admin and p_room in ('sol-alerts','shortscout','ic-chat') then
+  perform pg_advisory_xact_lock(hashtext('chat_sol_alerts'));
+ end if;
  if p_room in ('sol-alerts','shortscout','ic-chat') and exists(
    select from public.longboard_chat_messages where id=p_message and room_slug=p_room and bot_slug='options'
  ) then
@@ -28,7 +32,9 @@ begin
    )
    insert into public.chat_message_actions(message_id,room_slug,actor_id,action)
     select id,room_slug,p_actor,'admin_delete' from deleted;
-   return jsonb_build_object('deletedId',p_message,'message',null,'solRemoved',true);
+   return jsonb_build_object('deletedId',p_message,'message',null,'solRemoved',true,
+    'rooms',array_remove(array['sol-alerts',case when alert.shortscout_message_id is not null then 'shortscout' end,
+     case when alert.ic_message_id is not null then 'ic-chat' end],null));
   end;
  end if;
  perform public.lock_chat_message_ancestors(p_message,p_room);$q$),
@@ -111,7 +117,7 @@ create table public.chat_sol_alerts (
  authentication jsonb,
  removed_at timestamptz,
  posted boolean not null,
- skipped_reason text check(skipped_reason in ('late','future','flood')),
+ skipped_reason text check(skipped_reason in ('late','future','flood','paused')),
  message_id uuid unique references public.longboard_chat_messages(id) on delete set null deferrable initially deferred,
  shortscout_message_id uuid unique references public.longboard_chat_messages(id) on delete set null deferrable initially deferred,
  ic_message_id uuid unique references public.longboard_chat_messages(id) on delete set null deferrable initially deferred,
@@ -176,10 +182,17 @@ create trigger chat_sol_source_guard before insert or update on public.longboard
 create function public.ingest_chat_sol_alert(p_ticker text,p_kind text,p_signal_at timestamptz,
  p_email_id text,p_svix_id text,p_authentication jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare reason text; a public.chat_sol_alerts; msg text;
+declare reason text; a public.chat_sol_alerts; msg text; open_rooms text[];
 begin
  perform pg_advisory_xact_lock(hashtext('chat_sol_alerts'));
+ -- Keep the pause decisions stable through the message inserts and their open-room guards.
+ open_rooms := array(
+  select room_slug from public.longboard_chat_room_state
+  where room_slug in ('sol-alerts','shortscout','ic-chat') and is_open
+  order by id for share
+ );
  reason := case
+  when not ('sol-alerts'=any(open_rooms)) then 'paused'
   when p_signal_at < now()-interval '10 minutes' then 'late'
   when p_signal_at > now()+interval '2 minutes' then 'future'
   when (select count(*) from public.chat_sol_alerts where posted and received_at>=now()-interval '10 minutes')>=30 then 'flood'
@@ -187,19 +200,21 @@ begin
  insert into public.chat_sol_alerts(ticker,kind,signal_at,email_id,svix_id,authentication,posted,skipped_reason,
   message_id,shortscout_message_id,ic_message_id)
  values(p_ticker,p_kind,p_signal_at,p_email_id,p_svix_id,p_authentication,reason is null,reason,
-  case when reason is null then gen_random_uuid() end,case when reason is null then gen_random_uuid() end,
-  case when reason is null then gen_random_uuid() end)
+  case when reason is null then gen_random_uuid() end,
+  case when reason is null and 'shortscout'=any(open_rooms) then gen_random_uuid() end,
+  case when reason is null and 'ic-chat'=any(open_rooms) then gen_random_uuid() end)
  on conflict do nothing returning * into a;
  if not found then return jsonb_build_object('duplicate',true); end if;
  if reason is not null then return jsonb_build_object('duplicate',false,'posted',false,'skipped_reason',reason); end if;
  msg := 'SOL Alert: '||p_ticker||', '||p_kind||' signal at '||
   to_char(p_signal_at at time zone 'America/New_York','FMHH12:MI:SS AM')||' ET';
  -- Only the announcement room rings. Top-level, memberless copies have no tags or reply target.
- insert into public.longboard_chat_messages(id,room_slug,author_label,body,bot_slug) values
- (a.message_id,'sol-alerts','SOL Alerts',msg,'options'),
- (a.shortscout_message_id,'shortscout','SOL Alerts',msg,'options'),
- (a.ic_message_id,'ic-chat','SOL Alerts',msg,'options');
- return jsonb_build_object('duplicate',false,'posted',true,'messageId',a.message_id);
+ insert into public.longboard_chat_messages(id,room_slug,author_label,body,bot_slug)
+ select post.id,post.room,'SOL Alerts',msg,'options'
+ from (values (a.message_id,'sol-alerts'),(a.shortscout_message_id,'shortscout'),(a.ic_message_id,'ic-chat'))
+  as post(id,room)
+ where post.id is not null;
+ return jsonb_build_object('duplicate',false,'posted',true,'messageId',a.message_id,'rooms',open_rooms);
 end $$;
 
 revoke all on function public.log_chat_sol_inbox(text,text,text,text),

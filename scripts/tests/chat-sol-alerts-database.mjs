@@ -32,15 +32,6 @@ const rooms = ["sol-alerts", "shortscout", "ic-chat"];
 const unread = async () =>
   (await one("select chat_room_unread($1,$2::text[]) r", [scout, rooms])).r.roomMessageCounts;
 const before = await unread();
-await db.query(
-  "update longboard_chat_room_state set is_open=false,paused_at=now(),paused_by=$1 where room_slug='ic-chat'",
-  [people[0].id],
-);
-await assert.rejects(ingest("PAUSED"), /paused/);
-assert.equal((await one("select count(*)::int n from chat_sol_alerts")).n, 0);
-await db.query(
-  "update longboard_chat_room_state set is_open=true,paused_at=null,paused_by=null where room_slug='ic-chat'",
-);
 const first = await ingest("WSHP", -300);
 const after = await unread();
 for (const room of rooms) assert.equal(after[room], (before[room] ?? 0) + 1, room);
@@ -214,5 +205,47 @@ await assert.rejects(
 await db.exec("rollback");
 await db.exec("-- reapply\n" + up);
 assert.equal((await ingest("AGAIN")).posted, true);
+
+// Each case uses a fresh signal. Only open destinations get ledger IDs and messages.
+for (const [ticker, paused] of [
+  ["NOSS", ["shortscout"]],
+  ["NOIC", ["ic-chat"]],
+  ["SOLO", ["shortscout", "ic-chat"]],
+  ["STOP", ["sol-alerts"]],
+]) {
+  await db.query(
+    "update longboard_chat_room_state set is_open=false,paused_at=now(),paused_by=$1 where room_slug=any($2)",
+    [people[0].id, paused],
+  );
+  const result = await ingest(ticker);
+  const row = await one("select * from chat_sol_alerts where ticker=$1", [ticker]);
+  const expected = paused.includes("sol-alerts") ? [] : rooms.filter((room) => !paused.includes(room));
+  assert.equal(result.posted, expected.length > 0);
+  assert.equal(row.posted, result.posted);
+  if (!expected.length) {
+    assert.equal(result.skipped_reason, "paused");
+    assert.equal(row.skipped_reason, "paused");
+  }
+  assert.deepEqual([...(result.rooms ?? [])].sort(), [...expected].sort());
+  const saved = [row.message_id, row.shortscout_message_id, row.ic_message_id];
+  const actual = (await db.query(
+    "select id,room_slug from longboard_chat_messages where body like $1", ["SOL Alert: "+ticker+",%"],
+  )).rows;
+  assert.equal(actual.length, expected.length);
+  for (const [i, room] of rooms.entries()) {
+    assert.equal(saved[i] !== null, expected.includes(room));
+    assert.equal(saved[i], actual.find((post) => post.room_slug === room)?.id ?? null);
+  }
+  if (expected.length === 2) {
+    const deletion = await moderate(people[0].id, saved[0], "sol-alerts");
+    assert.deepEqual(deletion.rooms, expected);
+    assert.equal((await one("select count(*)::int n from longboard_chat_messages where id=any($1)", [saved])).n, 0);
+    assert.ok((await one("select removed_at from chat_sol_alerts where ticker=$1", [ticker])).removed_at);
+  }
+  await db.query(
+    "update longboard_chat_room_state set is_open=true,paused_at=null,paused_by=null where room_slug=any($1)",
+    [paused],
+  );
+}
 await db.close();
 console.log("PASS SOL alerts database");
