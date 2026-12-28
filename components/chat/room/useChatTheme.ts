@@ -59,6 +59,14 @@ function deviceLook(): ChatLook {
 
 /** The signed-in account whose saved theme this page follows (#407); null when signed out. */
 let account: string | null = null;
+// The first theme read can belong to another chat surface before the single room mounts.
+let eligible: string | null = null;
+let requestedTour = false;
+const tourListeners = new Set<() => void>();
+function subscribeTour(listener: () => void) {
+  tourListeners.add(listener);
+  return () => { tourListeners.delete(listener); };
+}
 
 /** #407: the one theme every chat surface on this page shares (see createChatThemeStore). */
 const store = createChatThemeStore({
@@ -125,8 +133,9 @@ function subscribe(listener: () => void) {
  * `data-theme={theme}` and `data-palette={palette}`: the combination's base theme, and its name
  * (undefined, so no attribute, for a plain theme). setTheme takes either kind.
  */
-export function useChatTheme(initialLook?: ChatLook | null, accountId?: string | null) {
+export function useChatTheme(initialLook?: ChatLook | null, accountId?: string | null, includeTour = false) {
   const look = useSyncExternalStore(subscribe, store.get, () => initialLook ?? "dark");
+  const tourAuto = useSyncExternalStore(subscribeTour, () => includeTour && !!accountId && eligible === accountId, () => false);
   const [themeReady, setThemeReady] = useState(false);
   useEffect(() => {
     // Keep the cookie (first paint) in step with this device's choice, as before.
@@ -135,19 +144,27 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
   }, []);
   useEffect(() => {
     // #407: once per page and account, read the account's theme; it wins over this device's copy.
-    if (!accountId || account === accountId) return;
+    // A single chat reached from another surface still needs its first eligibility read.
+    if (!accountId || (account === accountId && (!includeTour || requestedTour))) return;
+    const sameAccount = account === accountId;
+    requestedTour = includeTour;
     account = accountId;
     // The text size is kept on the account the same way, and comes back in the same answer.
-    followChatTextSizeAccount(accountId);
-    fetch("/api/chat/theme", { cache: "no-store" })
+    if (!sameAccount) followChatTextSizeAccount(accountId);
+    fetch("/api/chat/theme", { cache: "no-store", headers: includeTour ? { "x-chat-tour": "1" } : undefined })
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: { theme?: unknown; palette?: unknown; textSize?: unknown } | null) => {
+      .then((body: { theme?: unknown; palette?: unknown; textSize?: unknown; tour?: { auto?: boolean } } | null) => {
         if (!body || account !== accountId) return;
-        store.adoptAccount(chatLookOf(body.theme, body.palette));
-        adoptChatTextSizeAccount(accountId, body.textSize);
+        if (!sameAccount) {
+          store.adoptAccount(chatLookOf(body.theme, body.palette));
+          adoptChatTextSizeAccount(accountId, body.textSize);
+        }
+        if (!includeTour) return;
+        eligible = body.tour?.auto ? accountId : null;
+        tourListeners.forEach(listener => listener());
       })
       .catch(() => {});
-  }, [accountId]);
+  }, [accountId, includeTour]);
   const parts = chatLookParts(look);
   const paperMono = parts?.theme === "paper-mono";
   useEffect(() => {
@@ -170,5 +187,6 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
     look,
     setTheme: store.set,
     themeReady,
+    tourAuto,
   };
 }

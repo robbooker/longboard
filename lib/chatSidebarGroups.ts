@@ -158,6 +158,17 @@ export type ResolvedSidebarGroup = {
   rows: SidebarProductRow[];
 };
 
+/** In the member's display order, including the rows inside folded groups. */
+export function firstWebinarRow(groups: readonly ResolvedSidebarGroup[], denied?: ChatRoom) {
+  for (const group of groups) {
+    for (const row of group.rows) {
+      const label = row.short ?? row.label;
+      if (!row.locked && row.slug !== denied && label.includes("Webinar")) return { fold: group.fold, slug: row.slug, label };
+    }
+  }
+  return null;
+}
+
 function resolvedSlugsFor(group: SidebarProductGroupDef, hasShortScout: boolean): ChatRoom[] {
   if (group.fold === "ss" && !hasShortScout) {
     return group.slugs.filter((slug) => slug !== "short-selling-news");

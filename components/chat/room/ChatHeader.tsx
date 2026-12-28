@@ -11,7 +11,8 @@ import { headerMenuSurface } from "@/lib/chatHeaderMenu";
 import { CLUB_DESCRIPTION } from "@/lib/stockClub";
 import { AI_INSIGHTS_DESCRIPTION } from "@/lib/chatAiInsightsText";
 import Link from "next/link";
-import { memo, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { TourLauncher } from "../tour/useTour";
+import { useContext, memo, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import ChatActivityBell from "../ChatActivityBell";
 import ChatFavorite from "../ChatFavorite";
@@ -198,6 +199,7 @@ function ChatHeader({
   onToggleHelp,
   clubJournal = false,
 }: ChatHeaderProps) {
+  const launchTour = useContext(TourLauncher);
   const roomTitle =
     announcement || gainers
       ? roomLabel
@@ -547,6 +549,12 @@ function ChatHeader({
           ) : null}
           <div className={styles.menuDivider} />
           <div className={styles.menuSectionLabel}>App</div>
+          {launchTour && (
+            <button type="button" className={styles.menuItem} data-start-tour
+              onClick={() => { close(); launchTour(); }}>
+              Take the tour
+            </button>
+          )}
           {/* #420: the themes and colour combinations are in Profile settings (its Look section). */}
           <button
             type="button"
@@ -715,7 +723,7 @@ function ChatHeader({
             <button
               type="button"
               className={`${styles.phoneIconButton} ${styles.phoneHelpButton}`}
-              aria-label="Ask Booker Bot"
+              data-tour="bot" aria-label="Ask Booker Bot"
               title="Ask Booker Bot"
               aria-haspopup="dialog"
               aria-expanded={helpOpen}
@@ -821,7 +829,7 @@ function ChatHeader({
           <button
             type="button"
             className={`${styles.headerSearch} ${styles.headerInfo} ${styles.headerHelp}`}
-            aria-label="Ask Booker Bot"
+            data-tour="bot" aria-label="Ask Booker Bot"
             title="Ask Booker Bot"
             aria-haspopup="dialog"
             aria-expanded={helpOpen}

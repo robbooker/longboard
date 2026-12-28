@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import PublicChat from "@/components/chat/PublicChat";
 import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
-import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
+import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages, hasNonPublicMembership } from "@/lib/chatAccess";
 import { canLinkShortScout, hasShortScoutSignIn, requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { chatAccessNotice } from "@/lib/chatAccessNotice";
@@ -180,6 +180,7 @@ export default async function ChatPage({
                   (r === "main" && auth.access.boardroom),
               )
         }
+        tourMember={!auth.apiToken && !auth.agent && hasNonPublicMembership(auth.access)}
         canUseDms={canUseDirectMessages(auth.access)}
         canAttach={canUploadChatAttachments(auth.access)}
         canUseAi={canUseChatAi(auth.access)}

@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, the Goal Grid, the Juniper Layout, and the Trading Desk. Each area is a group of files that do
+the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, the Goal Grid, the Guided Tour, the Juniper Layout, and the Trading Desk. Each area is a group of files that do
 one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -700,6 +700,17 @@ page's code is in the chat screen's bundle.
 
 Allowed crossings: none.
 
+#### Guided Tour (`tour`, 6 code files)
+
+The tour owns the steps, dialog, launcher, eligibility rules and save route. The shared chat
+controls mark their own targets with `data-tour`. The dialog loads its styles when it opens.
+
+| Public file | What it offers | Who may use it |
+| --- | --- | --- |
+| `components/chat/tour/useTour.ts` | Session and launch controls | PublicChat, ChatHeader and FindBox |
+| `components/chat/tour/ChatTour.tsx` | The tour dialog | PublicChat |
+| `lib/chatTour.ts` | Whether to offer a tour with the saved look | The theme route |
+
 #### Juniper Layout (`juniper`, 5 files)
 
 The layout of the Juniper look: the bar across the top, the row of rooms, and the column with what
@@ -731,7 +742,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
 `whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
-`deskstrip`, `polls`, `news`, `clarity`, `radio`, `bell`, `designvote`, `goalgrid`, `desk`.
+`deskstrip`, `polls`, `news`, `clarity`, `radio`, `bell`, `designvote`, `goalgrid`, `tour`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)

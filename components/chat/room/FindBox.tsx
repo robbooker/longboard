@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { TourLauncher } from "../tour/useTour";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { chatFind, type FindItem, type FindOption } from "@/lib/chatFind";
 import ChatIcon from "../ChatIcon";
 import styles from "../PublicChat.module.css";
@@ -17,7 +18,11 @@ export default function FindBox({ items, onFindSearch, onAsk }: FindActions & { 
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
   const [index, setIndex] = useState<number | null>(null);
-  const { options, initial } = chatFind(text, items, !!onAsk);
+  const launchTour = useContext(TourLauncher);
+  const match = launchTour && text.trim().toLowerCase() === "tour";
+  const { options, initial } = chatFind(text, match ? [
+    { label: "Take the tour", hint: "", select: () => launchTour(input.current ?? undefined) }, ...items,
+  ] : items, !!onAsk);
   const open = focused && options.length > 0;
   const active = index !== null && index < options.length ? index : initial;
 
@@ -61,6 +66,7 @@ export default function FindBox({ items, onFindSearch, onAsk }: FindActions & { 
     <div className={styles.findBox}>
       <ChatIcon name="search" size={15} />
       <input
+        data-tour="find"
         ref={input}
         role="combobox"
         aria-label="Find a room or ask a question"

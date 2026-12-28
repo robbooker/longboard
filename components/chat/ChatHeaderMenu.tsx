@@ -42,6 +42,7 @@ export default function ChatHeaderMenu({ children, trigger: icon }: { trigger?: 
       <button
         ref={trigger}
         type="button"
+        data-tour="settings"
         className={styles.menuTrigger}
         aria-label="Chat settings"
         title="Chat settings"

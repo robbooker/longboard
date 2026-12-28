@@ -132,6 +132,7 @@ import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityConte
 import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications";
 import { useReplyThreads } from "./hooks/useReplyCounts";
 import { useReplyNavigation } from "./hooks/useReplyNavigation";
+import { TourLauncher, useTour } from "./tour/useTour";
 import { BigNewsLater } from "./BigNewsLater";
 import styles from "./PublicChat.module.css";
 import { useRoomAdmin } from "./room/useRoomAdmin";
@@ -194,6 +195,7 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
     </p>
   ),
 });
+const ChatTour = dynamic(() => import("./tour/ChatTour"), { ssr: false });
 const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
 const PhoneInfoSheet = dynamic(() => import("./room/PhoneInfoSheet"), { ssr: false });
 
@@ -403,6 +405,7 @@ export type PublicChatProps = {
   developerAccess?: boolean;
   /** #549: false for public-webinar-only sign-ins (no DMs, file uploads, AI routes, or poll creation). */
   canUseDms?: boolean;
+  tourMember?: boolean;
   canAttach?: boolean;
   canUseAi?: boolean;
   canCreatePolls?: boolean;
@@ -3248,6 +3251,8 @@ function PublicChatContent({
       data-palette={palette}
       data-stage={stageOpen || undefined}
       data-room={shortScoutRoom ? "shortscout" : room}
+      data-tour-ready={(!viewHidden && identityStatus === "ready" && !loading && !roomDenied && !replyTarget &&
+        !inlineDm && !searchOpen && !pageShown && !stageWanted && (!stageVideoHere || stage.answered)) || undefined}
       data-chat-view={viewId}
       data-device-ready={deviceReady || undefined}
       // #666 (for the browser tests, nothing reads it in the product): the bell's unread counts are in
@@ -3637,6 +3642,7 @@ function PublicChatContent({
                     />
                   )}
                   <div
+                    data-tour="conversation"
                     ref={messagesRef}
                     onWheel={(event) => {
                       cancelOpening();
@@ -4029,7 +4035,8 @@ export default function PublicChat(props: PublicChatProps) {
     [cache],
   );
   // #407: the dialogs and notices below sit outside the room's page, so they take the theme here.
-  const { theme, palette, setTheme } = useChatTheme(props.initialTheme, props.accountId);
+  const tourAccount = !props.pane && !props.popout && props.tourMember && member ? props.accountId ?? null : null;
+  const { theme, palette, setTheme, tourAuto } = useChatTheme(props.initialTheme, props.accountId, !!tourAccount);
   const helperEnabled = !props.pane && !props.popout && !!props.helperOn;
   const helperActionsRef = useRef<RoomHelperActions | null>(null);
   const helperTriggerRef = useRef<HTMLElement | null>(null);
@@ -4110,6 +4117,8 @@ export default function PublicChat(props: PublicChatProps) {
     [dmGlobalHost, setDmGlobalHost] = useState<HTMLDivElement | null>(null);
   // UI-PHONE-NAV: on a phone the room list (the mobile navigation) is the home screen and
   // mobileNavOpen means "showing the list". History entries say which screen they show.
+  const tour = useTour(tourAccount, tourAuto, mobileNavOpen, setMobileNavOpen);
+  const touring = !!tour.session?.opened;
   const [phone, setPhone] = useState(false);
   const phoneRef = useRef(false);
   // Plain /chat opens on the list; after the first check the page is in a conversation.
@@ -4156,13 +4165,13 @@ export default function PublicChat(props: PublicChatProps) {
   // Opening a conversation from the list adds one history entry, so back returns to the list.
   // The entry carries the room's own URL (/chat?room=…), as on a computer.
   useEffect(() => {
-    if (!phone || mobileNavOpen || chatPhoneScreen(window.history.state) === "conversation") return;
+    if (touring || !phone || mobileNavOpen || chatPhoneScreen(window.history.state) === "conversation") return;
     const open = selection.room;
     const here = new URL(window.location.href).searchParams;
     // #441: a page's link keeps its own address on the conversation entry.
     const roomUrl = here.get("room") === open || here.has("page") ? undefined : `/chat?room=${open}`;
     window.history.pushState(withChatPhoneScreen(window.history.state, "conversation"), "", roomUrl);
-  }, [phone, mobileNavOpen, selection.room]);
+  }, [phone, mobileNavOpen, selection.room, touring]);
   const phoneBack = useCallback(() => {
     if (chatPhoneScreen(window.history.state) === "conversation") window.history.back();
     else setMobileNavOpen(true);
@@ -4865,6 +4874,7 @@ export default function PublicChat(props: PublicChatProps) {
     !props.serverSession &&
     (props.realtimeRooms?.includes(room) ?? (room === props.room && !!props.roomRealtime));
   const contents = (
+    <TourLauncher.Provider value={tour.launch}>
     <ChatSessionContext.Provider value={bridge}>
       <MemberLinkProvider value={memberLink}>
       <MemberPictureProvider theme={theme} palette={palette}>
@@ -4885,11 +4895,17 @@ export default function PublicChat(props: PublicChatProps) {
                 <ChatAppControls version={props.appVersion ?? "development"} />
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
+                {tour.session && (
+                  <PanelErrorBoundary name="Tour" fallbackFrame={() => null} onError={tour.close}>
+                    <ChatTour onOpened={tour.opened} account={tour.session.account} automatic={tour.session.auto} phone={phone}
+                      compactQuery={COMPACT_LAYOUT} showList={setMobileNavOpen} close={tour.close} />
+                  </PanelErrorBoundary>
+                )}
                 {/* Big news: one card under the header, until it is opened or closed. */}
                 {!props.popout && member && (
                   <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
                     <BigNewsLater
-                      blocked={mobileNavOpen}
+                      blocked={mobileNavOpen || touring}
                       openPage={(name) => {
                         const id = chatPageId(name, chatPagesNow.current, CHAT_PAGE_NAMES);
                         if (!id || !appPageAllowedNow.current(id)) return false;
@@ -4991,6 +5007,7 @@ export default function PublicChat(props: PublicChatProps) {
       </MemberPictureProvider>
       </MemberLinkProvider>
     </ChatSessionContext.Provider>
+    </TourLauncher.Provider>
   );
   return sharedUpdates ? (
     contents

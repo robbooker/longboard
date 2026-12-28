@@ -194,6 +194,7 @@ function Bell({
       <button
         ref={button}
         type="button"
+        data-tour="bell"
         className={styles.bell}
         aria-label={`Chat notifications, ${data.mentionCount} room alerts, ${data.dmCount} unread DMs, ${reactionCount} reactions${inbox ? `, ${updates} product updates` : ""}`}
         aria-expanded={open}
