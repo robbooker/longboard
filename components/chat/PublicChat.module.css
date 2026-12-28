@@ -1669,6 +1669,8 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   margin: 18px 0 2px; padding: 0 10px; color: var(--chat-text);
   font: 600 calc(13px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); letter-spacing: .02em; text-transform: none;
 }
+/* A room or page picked from Find with the keyboard hands the focus to the messages (or the column). */
+:is(.messages, .chat):focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
 /* Wider than its words, so the button does not move by a pixel when a look's own font arrives. */
 .roomTabs > .foldAll {
   align-self: flex-end; box-sizing: border-box; min-width: calc(92px * var(--chat-text-scale, 1)); white-space: nowrap;

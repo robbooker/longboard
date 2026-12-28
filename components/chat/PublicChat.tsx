@@ -1311,7 +1311,17 @@ function PublicChatContent({
   useEffect(() => {
     if (!focusFindDestination.current || viewHidden || mobileNavOpen || !chatRef.current) return;
     focusFindDestination.current = false;
-    chatRef.current.focus({ preventScroll: true });
+    // The room's messages take the focus when they are drawn, so the keyboard scrolls them at once;
+    // otherwise the column does. Focusable only for this hand-over: with a lasting tabindex on the
+    // column every click on a message would focus the whole column, and Page Up or an arrow key
+    // would then move the page instead of the messages.
+    const chat = chatRef.current;
+    const log = chat.querySelector<HTMLElement>('[role="log"][data-photo-set="room"]');
+    // Under an open page the messages stay in the document but are not shown, and cannot take focus.
+    const target = log && log.getClientRects().length > 0 ? log : chat;
+    target.setAttribute("tabindex", "-1");
+    target.addEventListener("blur", () => target.removeAttribute("tabindex"), { once: true });
+    target.focus({ preventScroll: true });
   }, [focusFindDestination, viewHidden, mobileNavOpen, roomSelection]);
   const openSheet = useCallback((mode: "info" | "dm-settings") => {
     const active = document.activeElement;
@@ -3385,7 +3395,6 @@ function PublicChatContent({
         <section
           data-news-conversation={!pane || undefined}
           ref={chatRef}
-          tabIndex={-1}
           className={styles.chat}
           inert={infoOpen || (mobileReplies && ((!!replyTarget && !inlineDm) || mobileNavOpen))}
           aria-label={gainers ? "Gainers alerts" : shortScoutRoom ? "SHORTSCOUT Chat" : "Rob Booker Chat"}

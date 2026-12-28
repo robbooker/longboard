@@ -133,6 +133,9 @@ try {
     step('room opened');
     if (!phone) {
       await enterText('FAQ');
+      // The hand-over leaves no lasting tabindex behind: with one, a click on a message would focus
+      // the whole column and the keyboard would scroll the page instead of the messages.
+      assert.equal(await page.evaluate(() => { const c = document.querySelector('[data-news-conversation]'); return c.hasAttribute('tabindex') || !!c.querySelector('[role="log"][tabindex]'); }), false, 'no lasting tabindex on the conversation');
       await page.keyboard.press('Enter');
       await page.waitForSelector('input[aria-label="Search the FAQ"]', { visible: true });
       await page.waitForFunction(() => document.activeElement.closest('[data-news-conversation]') !== null);
