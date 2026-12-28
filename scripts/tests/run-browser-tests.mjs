@@ -137,7 +137,9 @@ const WARM = ['/chat/quad', '/chat/features', '/api/chat/activity', '/api/chat/h
   // passes of its own (in one run: /api/chat/pages in 162 tests, /api/chat/usage in 186, /icon.svg in
   // 195, /api/chat/superstar in 125; about 1,300 s of compiling a run, a median of 8 s a test). Here
   // they join the one pass of the routes above. Signed out, each answers 401 or 405 and writes nothing.
-  '/api/chat/pages', '/api/chat/theme', '/api/chat/usage', '/api/chat/superstar', '/icon.svg'];
+  '/api/chat/pages', '/api/chat/theme', '/api/chat/usage', '/api/chat/superstar', '/icon.svg',
+  // The news card's read, 1.5 s after every signed-in chat page.
+  '/api/chat/big-news'];
 const children = new Set();
 function start(command, argv, env, log) {
   const fd = openSync(log, 'a');

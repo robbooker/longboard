@@ -129,6 +129,7 @@ import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityConte
 import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications";
 import { useReplyThreads } from "./hooks/useReplyCounts";
 import { useReplyNavigation } from "./hooks/useReplyNavigation";
+import { BigNewsLater } from "./BigNewsLater";
 import styles from "./PublicChat.module.css";
 import { useRoomAdmin } from "./room/useRoomAdmin";
 import type { ActionState, IdentityStatus } from "./room/types";
@@ -3321,6 +3322,7 @@ function PublicChatContent({
         )}
         {!pane && <ChatColumnHandle side="left" replyOpen={!!replyTarget && !inlineDm} />}
         <section
+          data-news-conversation={!pane || undefined}
           ref={chatRef}
           className={styles.chat}
           inert={infoOpen || (mobileReplies && ((!!replyTarget && !inlineDm) || mobileNavOpen))}
@@ -4755,6 +4757,21 @@ export default function PublicChat(props: PublicChatProps) {
                 <ChatAppControls version={props.appVersion ?? "development"} />
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
+                {/* Big news: one card under the header, until it is opened or closed. */}
+                {!props.popout && member && (
+                  <PanelErrorBoundary key={`news-${member.id}`} name="Big news" label="Big news" variant="floating">
+                    <BigNewsLater
+                      blocked={mobileNavOpen}
+                      openPage={(name) => {
+                        const id = chatPageId(name, chatPagesNow.current, CHAT_PAGE_NAMES);
+                        if (!id || !appPageAllowedNow.current(id)) return false;
+                        helperActionsRef.current?.closeSearch();
+                        openChatPage(id);
+                        return true;
+                      }}
+                    />
+                  </PanelErrorBoundary>
+                )}
                 {/* #669: the count in the browser tab's title and the red dot on its icon. */}
                 {!props.popout && member && <ChatTabCount key={`tab-${member.id}`} memberName={member.display_name} listsBy="after" />}
                 {!props.popout && member && (

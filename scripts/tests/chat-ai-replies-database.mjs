@@ -35,7 +35,7 @@ const down = await readFile("supabase/rollbacks/" + name + ".down.sql", "utf8");
 await db.exec(up);
 const after = await snapshot();
 assert.deepEqual(after.merge, before.merge);
-assert.equal(after.merge.length, 45);
+assert.equal(after.merge.length, 46);
 const developer = (s) =>
   s.functions.filter((x) =>
     /^(send_chat_agent_message|chat_agent_create|chat_agent_update|chat_agent_request_context|chat_agent_admin_list|chat_agent_effective)\(/.test(

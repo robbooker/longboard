@@ -341,6 +341,7 @@ export default function AdminClient({
             <Link href="/admin/invites" style={subNavBtn}>Invites →</Link>
           )}
           <Link href="/codex" style={subNavBtn}>Codex →</Link>
+          <Link href="/admin/big-news" style={subNavBtn}>Big news →</Link>
           <Link href="/admin/bugs" style={subNavBtn}>Bugs →</Link>
           <Link href="/admin/arena" style={subNavBtn}>Arena →</Link>
           <Link href="/admin/essays" style={subNavBtn}>Essays →</Link>
