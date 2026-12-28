@@ -571,7 +571,7 @@ function ChatHeader({
               // The list has to be on screen: a phone goes back to it, the compact layout opens it.
               if (phone) {
                 if (!mobileNavOpen) phoneBack();
-              } else if (juniper?.host || window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
+              } else if (window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
               setSidebarArranging(true);
             }}
           >

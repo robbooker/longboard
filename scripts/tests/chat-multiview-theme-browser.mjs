@@ -40,7 +40,8 @@ const conversations=['Bob','Carol'].map((name,i)=>({id:`22222222-2222-4222-8222-
 const roomState={isOpen:true,notice:null,pausedAt:null,updatedAt:new Date().toISOString()};
 const rooms=['main','social','shortscout','gainers'];
 let gainersTable=true,layoutStatus=200,saved=[{type:'room',source:'gainers'},{type:'room',source:'main'},{type:'dm',source:'22222222-2222-4222-8222-222222222220'},{type:'dm',source:'22222222-2222-4222-8222-222222222221'},{type:'gainers-table',source:''},{type:'room',source:'social'}];
-const messages=Object.fromEntries(rooms.map(room=>[room,[{id:randomUUID(),room_slug:room,member_id:conversations[0].otherId,guest_id:null,author_label:'Bob',body:`Welcome to ${room}`,created_at:new Date(Date.now()-60000).toISOString(),unread_seq:1}]]));
+// Someone else's message, your own, and someone else's again: they line up (checked in every look below).
+const messages=Object.fromEntries(rooms.map(room=>[room,[[conversations[0].otherId,'Bob',`Welcome to ${room}`],[member.id,'Alice','Thanks, watching two today'],[conversations[0].otherId,'Bob','Same here']].map(([id,author_label,body],i)=>({id:randomUUID(),room_slug:room,member_id:id,guest_id:id===member.id?id:null,author_label,body,created_at:new Date(Date.now()-(3-i)*600000).toISOString(),unread_seq:i+1}))]));
 const dms=Object.fromEntries(conversations.map(c=>[c.id,[
  {id:randomUUID(),seq:1,sender_id:c.otherId,body:`Hello from ${c.otherName}`,created_at:new Date(Date.now()-300000).toISOString()},
  {id:randomUUID(),seq:2,sender_id:member.id,body:'Thanks! I shorted some at 1.08',created_at:new Date(Date.now()-200000).toISOString()},
@@ -115,6 +116,15 @@ const look=p=>p.evaluate(new Function(`${lum}
   dm:[...document.querySelectorAll('[data-theme] article')].filter(e=>e.checkVisibility()&&/Hello from|shorted some|more clear/.test(e.textContent)).map(e=>({bg:lum(behind(e)),text:lum(getComputedStyle(e).color)})),
   themes:[...document.querySelectorAll('[data-theme]')].filter(e=>!e.closest('[data-look]')).map(e=>e.dataset.theme),
  };`));
+// In every pane and card, messages start at one left edge and sit evenly, whoever wrote them.
+const linedUp=async(p,where)=>{
+ const panes=await p.$$eval('section[aria-label^="Pane "], section[data-card]',all=>all.filter(e=>e.checkVisibility()).map(e=>[...e.querySelectorAll('article[data-own]')].filter(m=>m.checkVisibility()&&!m.dataset.continued).map(m=>{const at=q=>{const r=m.querySelector(q)?.getBoundingClientRect();return r&&{x:Math.round(r.left),y:r.top};};return {own:m.dataset.own,face:at(':scope > [class*="avatar"]'),words:at('[class*="messageIdentity"]')};})).filter(rows=>new Set(rows.map(r=>r.own)).size===2));
+ assert.ok(panes.length>=2,`${where}: panes with your own and others' messages (${panes.length})`);
+ for(const rows of panes){
+  assert.equal(new Set(rows.map(r=>r.face?.x+' '+r.words.x)).size,1,`${where}: every message starts at the same edge ${JSON.stringify(rows)}`);
+  if(rows.length===3){const [one,two]=[rows[1].words.y-rows[0].words.y,rows[2].words.y-rows[1].words.y];assert.ok(Math.abs(one-two)<=4,`${where}: even space between messages (${one} and ${two})`);}
+ }
+};
 // #420: the themes live in Profile settings (its Look section), opened from the view's toolbar.
 const openMenu=async p=>{await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Profile settings').click());await p.waitForSelector('dialog[open] [role="group"][aria-label="Colour combination"] button',{visible:true});};
 const pick=async(p,label)=>{await (await p.evaluateHandle(l=>[...document.querySelectorAll('dialog[open] [data-look]')].find(b=>b.textContent.trim()===l),label)).click();};
@@ -140,6 +150,7 @@ try{
  await shot(p,'six-desktop');
  if(!before){
   terminal(await look(p),'Six');
+  await linedUp(p,'Six in Terminal');
   // Change the theme from inside Six: every heading follows at once, and back again.
   await openMenu(p);await pick(p,'Light');
   await allAre(p,'light');
@@ -173,6 +184,7 @@ try{
  await p.select('section[aria-label^="Pane 3:"] select',`dm:${conversations[0].id}`);await dmShown(p);await pause(500);
  if(!before){
   terminal(await look(p),'Quad (the theme chosen in Six)');
+  await linedUp(p,'Quad in Terminal');
   await openMenu(p);
   assert.deepEqual(await p.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim())),['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean','Juniper','Linden']);
   assert.equal(await p.$('[data-view-theme-menu]'),null,'the toolbar no longer carries its own theme menu (#420)');
@@ -200,6 +212,7 @@ try{
    for(const m of l.dm){assert.ok(m.bg>0.7,`${where}: DM message background light (${m.bg})`);assert.ok(m.text<0.05,`${where}: DM text dark (${m.text})`);}
   };
   await cleanLook('Quad in Clean');
+  await linedUp(p,'Quad in Clean');
   const TINT='rgb(11, 99, 206)',RING=/rgba\(11, 99, 206, 0\.3\) 0px 0px 0px 3px/;
   const panes=()=>p.$$eval('section[aria-label^="Pane "], section[data-card]',all=>all.filter(e=>e.checkVisibility()).map(e=>{const c=getComputedStyle(e);return {typing:e.contains(document.activeElement),edge:c.borderTopColor,ring:c.boxShadow,radius:c.borderTopLeftRadius};}));
   const typingShown=async where=>{
@@ -220,6 +233,7 @@ try{
   await p.setViewport({width:1920,height:1080});
   await p.goto(base+'/chat/six');await p.waitForSelector('section[data-card="6"]');await dmShown(p);await pause(700);
   await cleanLook('Six in Clean');
+  await linedUp(p,'Six in Clean');
   await box('section[data-card="2"]');await p.keyboard.type('Typing in card two');await pause(300);
   await typingShown('Six');
   await shot(p,'clean-six');
@@ -260,6 +274,7 @@ try{
     assert.ok(all.every(x=>x.radius===L.radius),`${where}: ${L.radius} panes ${JSON.stringify(all.map(x=>x.radius))}`);
    };
    await lightLook(`Quad in ${L.label}`);
+   await linedUp(p,`Quad in ${L.label}`);
    assert.ok((await panes()).every(x=>!x.typing&&x.edge!==L.tint),`${L.label}: no pane is marked before one is typed in`);
    await box('section[aria-label^="Pane 1:"]');await p.keyboard.type('Typing in pane one');await pause(300);
    await marked(`Quad in ${L.label}`);
@@ -271,6 +286,7 @@ try{
    await p.goto(base+'/chat/six');await p.waitForSelector('section[data-card="6"]');await dmShown(p);
    await p.waitForFunction(()=>[...document.querySelectorAll('section[data-card] article')].some(e=>e.checkVisibility()&&/Welcome to main/.test(e.textContent)),{timeout:20000});await pause(700);
    await lightLook(`Six in ${L.label}`);
+   await linedUp(p,`Six in ${L.label}`);
    await box('section[data-card="2"]');await p.keyboard.type('Typing in card two');await pause(300);
    await marked(`Six in ${L.label}`);
    await shot(p,`${L.id}-six`);
