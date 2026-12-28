@@ -112,10 +112,15 @@ export function isLimitedSignIn(status: YourAiStatus): boolean {
 /** Where Grok Bot sends a member back after signing in. It registers itself under the name Cursor. */
 export const GROK_BOT_CALLBACK = "https://www.cursor.com/agents/mcp/oauth/callback";
 
+/** Where Muse sends a member back after signing in. */
+export const MUSE_CALLBACK = "https://agent.meta.ai/api/hatch/oauth/callback";
+
 /**
  * Formats connectedApp for members:
  * - "Cursor", alone or with the addresses Grok Bot registers -> "Grok Bot (Cursor)". A Cursor from any other
  *   address keeps that address next to its name.
+ * - "Muse", alone or with Muse's own address (agent.meta.ai) -> "Muse". A Muse from any other address keeps
+ *   that address next to its name.
  * - "ai_... (<host>)" with no nested parens -> "an app at <host>"
  * - bare "ai_..." -> null
  * - full https:// URL -> host only
@@ -142,7 +147,20 @@ export function formatConnectedApp(raw: string | null | undefined): string | nul
     }
   }
   const cleaned = cleanAppName(trimmed);
-  return /^Cursor(?: \((?:localhost:\d+, )?www\.cursor\.com\))?$/.test(cleaned) ? "Grok Bot (Cursor)" : cleaned || null;
+  if (/^Cursor(?: \((?:localhost:\d+, )?www\.cursor\.com\))?$/.test(cleaned)) return "Grok Bot (Cursor)";
+  if (cleaned === "Muse (agent.meta.ai)") return "Muse";
+  return cleaned || null;
+}
+
+/** True when the connected app is Muse (and not an app at another address calling itself Muse). */
+export function isMuseConnectedApp(raw: string | null | undefined): boolean {
+  return formatConnectedApp(raw) === "Muse";
+}
+
+/** Waiting line shown in private chat when the Booker App has no wake-up address for the bot. */
+export function noWakeWaitingLine(botName: string, connectedApp?: string | null): string {
+  if (isMuseConnectedApp(connectedApp)) return "Muse checks every 15 minutes or so.";
+  return `${botName} will see this the next time it checks the Booker App.`;
 }
 
 const hasSettings = (status: YourAiStatus) =>

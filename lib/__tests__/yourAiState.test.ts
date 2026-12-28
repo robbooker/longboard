@@ -142,6 +142,31 @@ describe("Review C point 10 & Second review point 5: formatConnectedApp and clea
     for (const raw of ["Cursor (evil.test)", "Cursor (evil.test, www.cursor.com)", "Cursor (www.cursor.com.evil.test)"])
       expect(fn!(raw)).toBe(raw);
     expect(fn!("Cursor Pro")).toBe("Cursor Pro");
+    // Muse: only Muse's own address becomes "Muse"; any other address stays next to its name.
+    expect(stateMod.MUSE_CALLBACK).toBe("https://agent.meta.ai/api/hatch/oauth/callback");
+    for (const raw of ["Muse", "Muse (agent.meta.ai)"]) expect(fn!(raw)).toBe("Muse");
+    for (const raw of [
+      "Muse (evil.test)",
+      "Muse (evil.test, agent.meta.ai)",
+      "Muse (agent.meta.ai, evil.test)",
+      "Muse (agent.meta.ai.evil.test)",
+      "Muse (localhost:8787, agent.meta.ai)",
+      "Muse Pro",
+    ])
+      expect(fn!(raw)).toBe(raw);
+    expect(stateMod.isMuseConnectedApp("Muse (agent.meta.ai)")).toBe(true);
+    expect(stateMod.isMuseConnectedApp("Muse")).toBe(true);
+    expect(stateMod.isMuseConnectedApp("Muse (evil.test)")).toBe(false);
+    expect(stateMod.isMuseConnectedApp("Cursor (www.cursor.com)")).toBe(false);
+    expect(stateMod.isMuseConnectedApp(null)).toBe(false);
+    expect(stateMod.noWakeWaitingLine("Robin", "Muse (agent.meta.ai)")).toBe("Muse checks every 15 minutes or so.");
+    expect(stateMod.noWakeWaitingLine("Robin", "Muse")).toBe("Muse checks every 15 minutes or so.");
+    expect(stateMod.noWakeWaitingLine("Robin", "Muse (evil.test)")).toBe(
+      "Robin will see this the next time it checks the Booker App.",
+    );
+    expect(stateMod.noWakeWaitingLine("Robin", "Grok Bot")).toBe(
+      "Robin will see this the next time it checks the Booker App.",
+    );
     expect(fn!("ai_FvXp1234567890 (example.test)")).toBe("an app at example.test");
     expect(fn!("ai_FvXp1234567890")).toBeNull();
     expect(fn!(null)).toBeNull();

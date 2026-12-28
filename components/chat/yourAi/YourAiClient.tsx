@@ -12,6 +12,7 @@ import {
   formatConnectedApp,
   formatLastSeen,
   isLimitedSignIn,
+  isMuseConnectedApp,
   isWaitingActive,
   normalizeReplyMode,
   resolveYourAiScreen,
@@ -25,6 +26,7 @@ import publicStyles from "../PublicChat.module.css";
 import { BUSY_MSG, SIGNED_OUT_MSG, postYourAi } from "./request";
 import DirectAiFace from "../DirectAiFace";
 import { GrokBotConnectSteps, GrokBotWakeSteps } from "./GrokBotSteps";
+import { MuseConnectSteps, MuseWakeSteps } from "./MuseSteps";
 import YourAiNameCard from "./YourAiNameCard";
 import YourAiRepliesCard from "./YourAiRepliesCard";
 import styles from "./YourAi.module.css";
@@ -86,6 +88,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
   const [roomError, setRoomError] = useState("");
   const [roomUncertain, setRoomUncertain] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [setupApp, setSetupApp] = useState<"grok" | "muse">("grok");
   const [wakeOpen, setWakeOpen] = useState(false);
   const [wakeAddress, setWakeAddress] = useState("");
   const [wakeKey, setWakeKey] = useState("");
@@ -622,6 +625,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
 
   const botName = status?.name?.trim() || draftName.trim() || "Your Bot";
   const formattedConnectedApp = formatConnectedApp(status?.connectedApp);
+  const isMuse = isMuseConnectedApp(status?.connectedApp);
   const isLapsed = status?.lapsed === true;
   const limitedSignIn = status ? isLimitedSignIn(status) : false;
   const unreadLabel = unreadBadgeText(status?.unread);
@@ -860,7 +864,27 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                 </p>
               </div>
 
-              <GrokBotConnectSteps />
+              <div className={styles.setupGroup}>
+                <div className={styles.appSwitch} role="group" aria-label="Choose your bot app" data-bot-app-switch="">
+                  <button
+                    type="button"
+                    className={`${styles.appSwitchBtn} ${setupApp === "grok" ? styles.appSwitchActive : ""}`}
+                    aria-pressed={setupApp === "grok"}
+                    onClick={() => setSetupApp("grok")}
+                  >
+                    Grok Bot
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.appSwitchBtn} ${setupApp === "muse" ? styles.appSwitchActive : ""}`}
+                    aria-pressed={setupApp === "muse"}
+                    onClick={() => setSetupApp("muse")}
+                  >
+                    Muse
+                  </button>
+                </div>
+                {setupApp === "muse" ? <MuseConnectSteps address={address} /> : <GrokBotConnectSteps />}
+              </div>
 
               <div className={styles.spacer} />
               <button
@@ -977,8 +1001,26 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
               </div>
 
               {wakeOpen ? (
-                <form onSubmit={handleSaveWake} style={{ display: "contents" }} data-your-ai-wake>
-                  <GrokBotWakeSteps />
+                isMuse ? (
+                  <div style={{ display: "contents" }} data-your-ai-wake>
+                    <MuseWakeSteps />
+                    <div className={styles.spacer} />
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnFull}`}
+                      onClick={() => {
+                        setWakeOpen(false);
+                        setWakeError("");
+                        setWakeSavedNote("");
+                        setWakeKey("");
+                      }}
+                    >
+                      Back to Your Bot
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveWake} style={{ display: "contents" }} data-your-ai-wake>
+                    <GrokBotWakeSteps />
                   <div className={styles.card}>
                     <h3>Let the Booker App wake {botName}</h3>
                     <p className={styles.muted}>
@@ -1075,6 +1117,7 @@ export default function YourAiClient({ initialTheme, accountId, fontVariableClas
                     Back to Your Bot
                   </button>
                 </form>
+                )
               ) : confirmDisconnect ? (
                 <div
                   className={styles.confirmCard}

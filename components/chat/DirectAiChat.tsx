@@ -14,6 +14,7 @@ import {
   mergeChatMessages,
   nextListCursor,
   nextSendClientId,
+  noWakeWaitingLine,
   oldestWaitingDraftAfter,
   parseAiMessageText,
   parseStoredDraft,
@@ -771,6 +772,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
   }
 
   const botName = status?.name?.trim() || "Your Bot";
+  const noWakeLine = noWakeWaitingLine(botName, status?.connectedApp);
   const waitMode = chatWaitingMode({
     open,
     waiting,
@@ -789,13 +791,13 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
     if (waitMode === "reading") {
       setAnnouncement(`${botName} is reading.`);
     } else if (waitMode === "no_wake") {
-      setAnnouncement(`${botName} will see this the next time it checks the Booker App.`);
+      setAnnouncement(noWakeLine);
     } else if (waitMode === "wake_failed") {
       setAnnouncement(`Could not wake ${botName}.`);
     } else if (waitMode === "timeout") {
       setAnnouncement(`${botName} did not answer after ten minutes.`);
     }
-  }, [loaded, fatal, waitMode, botName]);
+  }, [loaded, fatal, waitMode, botName, noWakeLine]);
   const closedNote =
     closedOverride ||
     (status?.lapsed
@@ -1065,9 +1067,7 @@ export default function DirectAiChat({ accountId, member, visible = true }: Prop
 
           {loaded && !fatal && waitMode === "no_wake" && (
             <div className={styles.statusCard} data-chat-waiting>
-              <p className={styles.text}>
-                {botName} will see this the next time it checks the Booker App.
-              </p>
+              <p className={styles.text}>{noWakeLine}</p>
               <a href="/chat/your-bot?wake=1" className={styles.quietLink}>
                 Let the app wake {botName}
               </a>

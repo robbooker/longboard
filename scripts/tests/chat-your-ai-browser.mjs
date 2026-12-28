@@ -71,10 +71,19 @@ try {
   const p = await openPage(desktop);
   await signIn(p, base, aliceEmail, { next: '/chat?room=social', composer: 'textarea[aria-label="Message Social"]' });
 
+const openProfile = (p) =>
+  p.waitForFunction(
+    () => {
+      if (document.querySelector('dialog[open]')) return true;
+      window.dispatchEvent(new CustomEvent('chat-open-profile-settings'));
+      return false;
+    },
+    { timeout: 30000, polling: 500 },
+  );
+
   if (mode === 'off') {
     // Profile settings has NO Your Bot row when feature is off.
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('chat-open-profile-settings')));
-    await p.waitForSelector('dialog[open]');
+    await openProfile(p);
     const hasRow = await p.$('[data-profile-your-ai]');
     assert.equal(hasRow, null, 'no Profile settings row when BRING_AI_AUDIENCE is off');
 
@@ -84,7 +93,7 @@ try {
     console.log('PASS chat-your-ai:off');
   } else {
     // 1. Profile settings shows "Your Bot" row and opens /chat/your-bot.
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('chat-open-profile-settings')));
+    await openProfile(p);
     await p.waitForSelector('[data-profile-your-ai]', { visible: true });
     const rowHref = await p.$eval('[data-profile-your-ai]', (el) => el.getAttribute('href'));
     assert.equal(rowHref, '/chat/your-bot');
@@ -107,6 +116,7 @@ try {
       lastSeen: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
     };
     let statusPolls = 0;
+    let holdWaiting = false;
     let failNextRoomSave = false;
     let failNextWakeRemove = false;
     let return403 = null;
@@ -137,7 +147,7 @@ try {
         }
         if (body.status) {
           statusPolls += 1;
-          if (state.name && !state.connected && statusPolls >= 2) {
+          if (state.name && !state.connected && !holdWaiting && statusPolls >= 2) {
             state = { ...state, connected: true };
           }
           req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(state) });
@@ -242,15 +252,110 @@ try {
     await clickButton(p, 'Copy');
     await pause(150);
 
+    await p.browserContext().overridePermissions(base, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+
+    const setTheme = async (theme) => {
+      await p.evaluate(async (t) => {
+        localStorage.setItem('longboard-public-chat-theme-v1', t);
+        await fetch('/api/chat/theme', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ theme: t, palette: null }),
+        });
+      }, theme);
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForFunction((t) => document.querySelector('[data-your-ai-screen]')?.getAttribute('data-theme') === t, {}, theme);
+      await pause(120);
+    };
+
     // 2a -> 2b
+    holdWaiting = true;
     await clickButton(p, 'Continue');
     await waitScreen(p, 'waiting');
+    const switchState = () =>
+      p.$$eval('[data-bot-app-switch] button', (els) =>
+        els.map((el) => ({ label: el.textContent.trim(), pressed: el.getAttribute('aria-pressed') })),
+      );
+    assert.deepEqual(
+      await switchState(),
+      [
+        { label: 'Grok Bot', pressed: 'true' },
+        { label: 'Muse', pressed: 'false' },
+      ],
+      'setup switch puts Grok Bot first and chosen at start',
+    );
     assert.match(
       await p.$eval('[data-grok-bot-connect]', (el) => el.innerText),
       /Connect apps[\s\S]*Add a custom connector[\s\S]*Remote HTTPS[\s\S]*Add plugin[\s\S]*Allow/,
       'the clicks in Grok Bot, in order',
     );
+    assert.equal(await p.$('[data-muse-connect]'), null, 'Muse steps hidden while Grok Bot is chosen');
     if (shots) await p.screenshot({ path: `${shots}/2b-waiting-phone.png` });
+
+    // Switch to Muse on setup page and test both copy boxes
+    await clickButton(p, 'Muse');
+    await p.waitForSelector('[data-muse-connect]');
+    assert.deepEqual(await switchState(), [
+      { label: 'Grok Bot', pressed: 'false' },
+      { label: 'Muse', pressed: 'true' },
+    ]);
+    assert.equal(await p.$('[data-grok-bot-connect]'), null, 'Grok Bot steps hidden while Muse is chosen');
+    const expectedMuseConnect =
+      'Add a custom connector called Booker App. It is a remote MCP server at https://chat.robbooker.com/api/ai/mcp. It uses OAuth sign-in.';
+    const expectedMuseSchedule =
+      'Every 15 minutes, use the Booker App connector and read my_messages. If there is nothing new, do nothing and do not tell me. If there is a message, do what I asked there, then answer me once with send_to_owner.';
+    const museCardText = await p.$eval('[data-muse-connect]', (el) => el.innerText);
+    assert.ok(museCardText.includes(expectedMuseConnect), 'Muse step 1 message shown with page address');
+    assert.ok(museCardText.includes('Muse opens the Booker App sign-in. Sign in and choose Allow.'), 'Muse step 2 shown');
+    assert.ok(museCardText.includes(expectedMuseSchedule), 'Muse step 3 schedule message shown');
+    assert.ok(
+      museCardText.includes('Muse checks on its own schedule, so an answer can take up to 15 minutes. Each check uses your own Muse plan.'),
+      'Muse muted schedule note shown',
+    );
+    await p.click('[data-copy-message="muse-connect"] button');
+    await p.waitForFunction(() =>
+      document.querySelector('[data-copy-message="muse-connect"]')?.nextElementSibling?.textContent?.includes('Copied.'),
+    );
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), expectedMuseConnect, 'first Muse copy box copies exact message');
+    await p.click('[data-copy-message="muse-schedule"] button');
+    await p.waitForFunction(() =>
+      document.querySelector('[data-copy-message="muse-schedule"]')?.nextElementSibling?.textContent?.includes('Copied.'),
+    );
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), expectedMuseSchedule, 'second Muse copy box copies exact message');
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse setup at 390px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-setup-light-390.png`, fullPage: true });
+
+    await p.setViewport(desktop);
+    await waitScreen(p, 'waiting');
+    await clickButton(p, 'Muse');
+    await p.waitForSelector('[data-muse-connect]');
+    await pause(120);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse setup at 1280px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-setup-light-1280.png`, fullPage: true });
+
+    await setTheme('dark');
+    await waitScreen(p, 'waiting');
+    await clickButton(p, 'Muse');
+    await p.waitForSelector('[data-muse-connect]');
+    if (shots) await p.screenshot({ path: `${shots}/muse-setup-dark-1280.png`, fullPage: true });
+
+    await p.setViewport(phone);
+    await waitScreen(p, 'waiting');
+    await clickButton(p, 'Muse');
+    await p.waitForSelector('[data-muse-connect]');
+    await pause(120);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse setup dark 390px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-setup-dark-390.png`, fullPage: true });
+
+    // Switch back to Grok Bot works too
+    await clickButton(p, 'Grok Bot');
+    await p.waitForSelector('[data-grok-bot-connect]');
+    assert.equal(await p.$('[data-muse-connect]'), null);
+
+    // Restore light theme before continuing to connected screen
+    await setTheme('light');
+    await waitScreen(p, 'waiting');
+    holdWaiting = false;
 
     // 2b polls every 4s and advances to 2c automatically when connected turns true
     await waitScreen(p, 'connected');
@@ -261,6 +366,64 @@ try {
     await waitScreen(p, 'settings');
     assert.ok((await p.evaluate(() => document.body.innerText)).includes('Booker Stock Club'), 'real room name shown');
     if (shots) await p.screenshot({ path: `${shots}/7-settings-phone.png` });
+
+    // Wake-up section: Grok Bot gets Grok Bot steps and wake-up fields, NOT Muse section
+    await clickButton(p, 'Set up wake-up');
+    await p.waitForSelector('[data-your-ai-wake]');
+    assert.ok(await p.$('[data-grok-bot-wake]'), 'Grok Bot wake steps shown for Grok Bot');
+    assert.ok(await p.$('input[name="wake-address"]'), 'wake-up address field shown for Grok Bot');
+    assert.ok(await p.$('input[name="wake-key"]'), 'wake-up key field shown for Grok Bot');
+    assert.equal(await p.$('[data-muse-wake]'), null, 'Muse wake section not shown for Grok Bot');
+    await clickButton(p, 'Back to Your Bot');
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-wake]'));
+
+    // Wake-up section for a Muse connection: shows step 3 schedule message instead of wake-up fields
+    state = { ...state, connectedApp: 'Muse (agent.meta.ai)' };
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await waitScreen(p, 'settings');
+    const museSettingsText = await p.evaluate(() => document.body.innerText);
+    assert.ok(museSettingsText.includes('Connected with Muse'), 'Muse name formatted cleanly');
+    assert.ok(!museSettingsText.includes('agent.meta.ai'), 'Muse own host hidden from connectedApp label');
+    await clickButton(p, 'Set up wake-up');
+    await p.waitForSelector('[data-muse-wake]');
+    assert.equal(await p.$('[data-grok-bot-wake]'), null, 'Grok Bot wake steps hidden for Muse');
+    assert.equal(await p.$('input[name="wake-address"]'), null, 'wake-up address field hidden for Muse');
+    assert.equal(await p.$('input[name="wake-key"]'), null, 'wake-up key field hidden for Muse');
+    await p.click('[data-muse-wake] [data-copy-message="muse-schedule"] button');
+    await p.waitForFunction(() =>
+      document.querySelector('[data-muse-wake] [data-copy-message="muse-schedule"]')?.nextElementSibling?.textContent?.includes('Copied.'),
+    );
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), expectedMuseSchedule, 'Muse wake copy box copies schedule message');
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse wake at 390px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-wake-light-390.png`, fullPage: true });
+
+    await p.setViewport(desktop);
+    await waitScreen(p, 'settings');
+    await clickButton(p, 'Set up wake-up');
+    await p.waitForSelector('[data-muse-wake]');
+    await pause(120);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse wake at 1280px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-wake-light-1280.png`, fullPage: true });
+
+    await setTheme('dark');
+    await waitScreen(p, 'settings');
+    await clickButton(p, 'Set up wake-up');
+    await p.waitForSelector('[data-muse-wake]');
+    if (shots) await p.screenshot({ path: `${shots}/muse-wake-dark-1280.png`, fullPage: true });
+
+    await p.setViewport(phone);
+    await waitScreen(p, 'settings');
+    await clickButton(p, 'Set up wake-up');
+    await p.waitForSelector('[data-muse-wake]');
+    await pause(120);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll on Muse wake dark 390px');
+    if (shots) await p.screenshot({ path: `${shots}/muse-wake-dark-390.png`, fullPage: true });
+
+    await clickButton(p, 'Back to Your Bot');
+    await p.waitForFunction(() => !document.querySelector('[data-your-ai-wake]'));
+    state = { ...state, connectedApp: 'Grok Bot' };
+    await setTheme('light');
+    await waitScreen(p, 'settings');
 
     // Room switch: toggle Social off, then verify rollback on error
     const socialCheckedBefore = await p.$eval('[data-room-switch="social"]', (el) => el.getAttribute('aria-checked'));
@@ -481,6 +644,41 @@ try {
         await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
         await pause(100);
         await p.screenshot({ path: `${shots}/3-allow-dark-phone.png`, fullPage: true });
+
+        // Also capture real Muse Allow page (light & dark)
+        const museRegRes = await fetch(base + '/api/ai/register', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            client_name: 'Muse',
+            redirect_uris: ['https://agent.meta.ai/api/hatch/oauth/callback'],
+          }),
+        });
+        if (museRegRes.status === 201 || museRegRes.status === 200) {
+          const { client_id: museClientId } = await museRegRes.json();
+          const mq = new URLSearchParams({
+            client_id: museClientId,
+            redirect_uri: 'https://agent.meta.ai/api/hatch/oauth/callback',
+            resource: 'https://chat.robbooker.com/api/ai/mcp',
+            response_type: 'code',
+            code_challenge_method: 'S256',
+            code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+          });
+          await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+          await p.goto(base + '/api/ai/authorize?' + mq.toString(), { waitUntil: 'domcontentloaded' });
+          const allowHtml = await p.evaluate(() => document.body.innerText);
+          assert.ok(allowHtml.includes('This is the address Muse uses.'), 'Muse allow page note shown');
+          assert.ok(
+            allowHtml.includes('Choose Allow only if you just started this in your own Muse.'),
+            'Muse allow page warning shown',
+          );
+          assert.ok(!allowHtml.includes('This app registered itself.'), 'Muse allow page replaces generic caution');
+          await p.screenshot({ path: `${shots}/muse-allow-light-390.png`, fullPage: true });
+
+          await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+          await pause(100);
+          await p.screenshot({ path: `${shots}/muse-allow-dark-390.png`, fullPage: true });
+        }
 
         // Capture 3b (no Inner Circle / refused 403 page) from the real /api/ai/authorize route
         const ctx3b = await browser.createBrowserContext();

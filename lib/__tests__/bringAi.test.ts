@@ -806,7 +806,33 @@ it("Review C points 3, 6, 9, 10, 11: approval page stranger wording, 503 HTML, a
       expect(html).toContain("An app calling itself <bdi>Cursor</bdi> wants to connect as Robin.");
       expect(html.includes("This is the address Grok Bot uses.")).toBe(uri === callback);
       expect(html.includes("Choose Allow only if you just started this in your own Grok Bot.")).toBe(uri === callback);
+      expect(html.includes("This is the address Muse uses.")).toBe(false);
       expect(html.includes("This app registered itself.")).toBe(uri !== callback);
+      expect(html).toContain("Only allow an app you trust and an account you control.");
+    }
+
+    // Muse comes back at one known address. Only that exact address gets its note; even one character different keeps the caution.
+    const museCallback = "https://agent.meta.ai/api/hatch/oauth/callback";
+    const museOneCharDiff = "https://agent.meta.ai/api/hatch/oauth/callbacl";
+    const museTrailingSlash = "https://agent.meta.ai/api/hatch/oauth/callback/";
+    const museLookalike = "https://agent.meta.ai.bad.test/api/hatch/oauth/callback";
+    const museReg = await post(
+      "/api/ai/register",
+      JSON.stringify({
+        client_name: "Muse",
+        redirect_uris: [museCallback, museOneCharDiff, museTrailingSlash, museLookalike],
+      }),
+    );
+    const { client_id: museClient } = await museReg.json();
+    for (const uri of [museCallback, museOneCharDiff, museTrailingSlash, museLookalike]) {
+      const q = new URLSearchParams({ ...approval(), client_id: museClient, redirect_uri: uri });
+      q.delete("answer");
+      const html = await (await authorize(new Request(issuer + "/api/ai/authorize?" + q))).text();
+      expect(html).toContain("An app calling itself <bdi>Muse</bdi> wants to connect as Robin.");
+      expect(html.includes("This is the address Muse uses.")).toBe(uri === museCallback);
+      expect(html.includes("Choose Allow only if you just started this in your own Muse.")).toBe(uri === museCallback);
+      expect(html.includes("This is the address Grok Bot uses.")).toBe(false);
+      expect(html.includes("This app registered itself. Check its address carefully.")).toBe(uri !== museCallback);
       expect(html).toContain("Only allow an app you trust and an account you control.");
     }
 
