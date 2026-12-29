@@ -25,7 +25,7 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
   const [settled, setSettled] = useState(false);
   const everyoneSettled = useCallback(() => setSettled(true), []);
   const item = (entry: RevealedEntry, note?: string): LightboxItem => ({ image: entry.image, label: entry.style, note });
-  const everything = finale.flatMap((screen) => screen.all.map((entry) => ({ entry, item: item(entry, `${screen.label}${entry.mark === "favourite" ? ", your favourite" : entry.mark === "runner-up" ? ", your runner-up" : ""}`) })));
+  const everything = finale.flatMap((screen) => screen.all.map((entry) => ({ entry, item: item(entry, `${screen.label}${entry.mark === "favourite" ? ", your favorite" : entry.mark === "runner-up" ? ", your runner-up" : ""}`) })));
   const noteClick = () => {
     // Counted once per voter on the server; nothing else is sent.
     void fetch("/api/design-vote/offer-click", { method: "POST", credentials: "same-origin", keepalive: true }).catch(() => undefined);
@@ -36,12 +36,22 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
       <h1 className={styles.title}>Thank you. Your votes are in.</h1>
       {state.offer && (
         <aside className={styles.offer} data-offer>
-          <h2>Want to use the Booker App?</h2>
-          <p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>
-          {/* A new tab, so the favourites and the draw form are still here afterwards. */}
-          <a className={styles.choose} href={state.offer.href} target="_blank" rel="noopener" onClick={noteClick} data-offer-link>
-            Watch the video
-          </a>
+          <div className={styles.offerPicture}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- Rob's own picture, the one on the video's page */}
+            <img src="/webinar/rob-booker.jpg" alt="Rob Booker" width={480} height={480} />
+            <svg viewBox="0 0 72 72" aria-hidden="true">
+              <circle cx="36" cy="36" r="36" />
+              <path d="M29 22v28l23-14z" />
+            </svg>
+          </div>
+          <div className={styles.offerWords}>
+            <h2>Want to use the Booker App?</h2>
+            <p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>
+            {/* The one link covers the whole card. A new tab, so the favorites and the draw form are still here afterwards. */}
+            <a className={styles.choose} href={state.offer.href} target="_blank" rel="noopener" onClick={noteClick} data-offer-link>
+              Watch the video
+            </a>
+          </div>
         </aside>
       )}
       <p className={styles.lede}>Here are the looks you liked best. Tap any picture to see it large.</p>
@@ -50,16 +60,16 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
           <li key={screen.id} data-favourite={screen.favourite?.id ?? ""} data-finale-screen={screen.id} style={{ "--dv-w": screen.shape.width, "--dv-h": screen.shape.height } as CSSProperties}>
             <h2>{screen.label}</h2>
             {screen.favourite ? (
-              <button type="button" className={styles.picture} onClick={() => setZoom({ items: [item(screen.favourite as RevealedEntry, "your favourite"), ...screen.runnersUp.map((entry) => item(entry, "your runner-up"))], index: 0 })}>
+              <button type="button" className={styles.picture} onClick={() => setZoom({ items: [item(screen.favourite as RevealedEntry, "your favorite"), ...screen.runnersUp.map((entry) => item(entry, "your runner-up"))], index: 0 })}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-                <img src={screen.favourite.image} alt={`Your favourite for ${screen.label}`} width={screen.shape.width} height={screen.shape.height} />
+                <img src={screen.favourite.image} alt={`Your favorite for ${screen.label}`} width={screen.shape.width} height={screen.shape.height} />
               </button>
             ) : (
-              <p className={styles.lede}>No favourite picked.</p>
+              <p className={styles.lede}>No favorite picked.</p>
             )}
             {screen.favourite?.style && (
               <p className={styles.style} data-favourite-name>
-                Your favourite: {screen.favourite.style}
+                Your favorite: {screen.favourite.style}
               </p>
             )}
             {screen.runnersUp.length > 0 && (
@@ -99,7 +109,7 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
                         <img src={entry.image} alt={entry.style ?? "Design"} />
                         <span>
                           {entry.style ?? ""}
-                          {entry.mark === "favourite" && <em> Your favourite</em>}
+                          {entry.mark === "favourite" && <em> Your favorite</em>}
                           {entry.mark === "runner-up" && <em> Your runner-up</em>}
                         </span>
                       </button>

@@ -195,7 +195,7 @@ describe("design vote copy", () => {
     }
   });
 
-  it("the offer card: the words Rob gave, one solid button at the top, no hurry and nothing called live", () => {
+  it("the offer card: a picture and one solid button at the top, no hurry and nothing called live", () => {
     const page = readFileSync(resolve(root, "components/designVote/Finished.tsx"), "utf8");
     expect(page).toContain("<h2>Want to use the Booker App?</h2>");
     expect(page).toContain("<p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>");

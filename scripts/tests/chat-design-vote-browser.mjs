@@ -109,6 +109,12 @@ async function visitor(viewport = computer) {
     const img = card.querySelector('img'), box = img.getBoundingClientRect(), frame = card.getBoundingClientRect();
     return { id: card.dataset.entryId, top: Math.round(frame.top), left: Math.round(frame.left), right: frame.right, width: box.width, height: box.height, natural: [img.naturalWidth, img.naturalHeight], fit: getComputedStyle(img).objectFit, src: img.getAttribute('src') };
   }));
+  /** The video's picture: loaded, whole (a square photo in a square place, nothing cut off), no bigger than the photo itself, and a press on it lands on the one link. */
+  const videoPicture = () => page.$eval('[data-offer] img', (img) => {
+    const box = img.getBoundingClientRect(), place = img.parentElement.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return { loaded: img.complete && img.naturalWidth === 480 && img.naturalHeight === 480, whole: Math.abs(box.width - box.height) <= 1 && box.left >= place.left - 1 && box.top >= place.top - 1 && box.right <= place.right + 1 && box.bottom <= place.bottom + 1 && getComputedStyle(img).objectFit === 'contain', small: box.width <= 480, onScreen: box.top >= 0 && box.bottom <= window.innerHeight, opens: top.closest('a')?.hasAttribute('data-offer-link') ?? false };
+  });
+  const WHOLE = { loaded: true, whole: true, small: true, onScreen: true, opens: true };
   /** The finished page's video button: how far down the page is scrolled, whether all of it is in the window, and whether it is filled in. */
   const videoButton = () => page.$eval('[data-offer-link]', (link) => {
     const box = link.getBoundingClientRect(), look = getComputedStyle(link), pageLook = getComputedStyle(link.closest('[data-offer]'));
@@ -116,7 +122,7 @@ async function visitor(viewport = computer) {
   });
   // An answer whose body never arrives (the page moved on first) is left out after a short wait.
   const everything = async () => (await Promise.all(received.map((body) => Promise.race([body, sleep(5000).then(() => null)])))).filter(Boolean);
-  return { context, page, api, press, progress, waitProgress, pair, open, pickLeft, pickByApi, enter, pictures, videoButton, everything, viewport };
+  return { context, page, api, press, progress, waitProgress, pair, open, pickLeft, pickByApi, enter, pictures, videoButton, videoPicture, WHOLE, everything, viewport };
 }
 /**
  * Runs in the finished page before any of its own script: on every frame, where each button, link
@@ -295,9 +301,9 @@ try {
   assert.deepEqual(finale.map((item) => [item.screen, item.title]), [['room', 'The main room, on a computer'], ['six', 'Six rooms at once'], ['phone-room', 'The main room, on a phone']]);
   assert.equal(finale[2].favourite, lastPair[1], 'the design picked last is the favourite');
   for (const item of finale) {
-    assert.match(item.name, new RegExp(`^Your favourite: (${NAMES.join('|')})$`));
+    assert.match(item.name, new RegExp(`^Your favorite: (${NAMES.join('|')})$`));
     assert.equal(item.runners.length, 2, 'the final and the semi-final losers');
-    for (const runner of item.runners) assert.ok(NAMES.includes(runner) && `Your favourite: ${runner}` !== item.name, runner);
+    for (const runner of item.runners) assert.ok(NAMES.includes(runner) && `Your favorite: ${runner}` !== item.name, runner);
   }
   await shot(ann.page, '04-desktop-finished');
   // A runner-up opens large with its name; with two of them there is Previous and Next.
@@ -319,7 +325,7 @@ try {
     assert.deepEqual(group.designs.map((design) => design.text.split(' ')[0]).sort(), NAMES, 'each code name once a screen');
     assert.deepEqual(group.designs.filter((design) => design.mark === 'favourite').map((design) => design.id), [finale[i].favourite]);
     assert.equal(group.designs.filter((design) => design.mark === 'runner-up').length, 2);
-    assert.ok(group.designs.find((design) => design.mark === 'favourite').text.endsWith('Your favourite'));
+    assert.ok(group.designs.find((design) => design.mark === 'favourite').text.endsWith('Your favorite'));
   }
   await shot(ann.page, '05-desktop-all-designs');
   // Enlarged from there, Next and Previous walk through all thirty (the arrow keys too).
@@ -379,6 +385,7 @@ try {
   assert.deepEqual(offer.links, [['Watch the video', '/webinar?utm_source=robbooker&utm_medium=design_vote&utm_campaign=second_paycheck_20261218&utm_content=design_vote', '_blank']]);
   assert.ok(offer.first, 'the card is above everything else');
   assert.deepEqual(await ann.videoButton(), { scrolled: 0, onScreen: true, solid: true }, 'the button is seen without scrolling');
+  assert.deepEqual(await ann.videoPicture(), ann.WHOLE, 'Rob\'s whole picture is shown');
   // Pressing it is noted with a bare POST: no body, nothing in the address.
   await ann.page.$eval('[data-offer-link]', (a) => a.addEventListener('click', (event) => event.preventDefault()));
   const noted = ann.page.waitForRequest((request) => request.url() === `${base}/api/design-vote/offer-click`);
@@ -427,6 +434,7 @@ try {
   await ben.pickLeft(1);
   await ben.page.waitForSelector('[data-design-vote="done"]');
   assert.deepEqual(await ben.videoButton(), { scrolled: 0, onScreen: true, solid: true }, 'the button is the first thing a phone shows');
+  assert.deepEqual(await ben.videoPicture(), ben.WHOLE, 'Rob\'s whole picture is shown');
   await shot(ben.page, '10b-phone-just-finished', false);
   assert.equal(await ben.page.$$eval('[data-favourite-name]', (names) => names.length), 3);
   assert.ok(await ben.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the finished page fits a phone');
@@ -505,14 +513,14 @@ try {
   assert.deepEqual(everyone.map((screen) => [screen.id, screen.designs.length]), [['room', 10], ['six', 10], ['phone-room', 10]]);
   for (const [i, screen] of everyone.entries()) {
     assert.match(screen.agreed, /^You agreed with \d+% of voters on this screen\.$/);
-    const shares = screen.designs.map((design) => Number(design.text.match(/(\d+)% of favourites/)[1]));
+    const shares = screen.designs.map((design) => Number(design.text.match(/(\d+)% of favorites/)[1]));
     assert.deepEqual(shares, [...shares].sort((x, y) => y - x), 'most favourites first');
     assert.ok(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100) <= 5, `shares add up to about 100: ${shares}`);
     assert.ok(screen.designs[0].bar >= screen.designs[9].bar, 'a longer bar for a larger share');
     assert.deepEqual(screen.designs.map((design) => design.text.split(' ')[0]).sort(), NAMES);
-    assert.equal(screen.designs.filter((design) => design.text.includes('Your favourite')).map((design) => design.id).join(), finale[i].favourite, "the voter's own favourite is marked");
+    assert.equal(screen.designs.filter((design) => design.text.includes('Your favorite')).map((design) => design.id).join(), finale[i].favourite, "the voter's own favourite is marked");
     const mine = screen.designs.find((design) => design.id === finale[i].favourite);
-    assert.equal(screen.agreed, `You agreed with ${mine.text.match(/(\d+)% of favourites/)[1]}% of voters on this screen.`);
+    assert.equal(screen.agreed, `You agreed with ${mine.text.match(/(\d+)% of favorites/)[1]}% of voters on this screen.`);
   }
   if (await ann.page.$('[data-everyone-closest]')) assert.match(await ann.page.$eval('[data-everyone-closest] p', (p) => p.textContent.trim()), /^Voters were split \d+ to \d+ on these two \(/);
   await shot(ann.page, '12-desktop-how-everyone-voted');
@@ -648,7 +656,7 @@ try {
     const slow = await visitor(viewport);
     const held = [];
     await slow.page.setRequestInterception(true);
-    slow.page.on('request', (request) => (/\/design-vote\/[a-z0-9]+\.jpg$/.test(new URL(request.url()).pathname) ? held.push(request) : void request.continue()));
+    slow.page.on('request', (request) => (/\/(design-vote\/[a-z0-9]+|webinar\/rob-booker)\.jpg$/.test(new URL(request.url()).pathname) ? held.push(request) : void request.continue()));
     const release = async () => { for (const request of held.splice(0)) await request.continue(); await slow.page.waitForFunction(() => [...document.images].every((img) => img.complete && img.naturalWidth > 0)); };
     const places = (selector) => slow.page.$$eval(selector, (found) => found.map((e) => { const box = e.getBoundingClientRect(); return [Math.round(box.left + window.scrollX), Math.round(box.top + window.scrollY), Math.round(box.width), Math.round(box.height)]; }));
     const CONTROLS = '[data-pick], [data-enlarge], [data-skip], [data-draw-open], [data-draw-form] input, [data-draw-form] button, [data-entry-id] img';

@@ -100,12 +100,27 @@
 .closestPair figcaption { margin-top: 6px; font-weight: 600; }
 .field textarea { padding: 10px 12px; border: 1px solid var(--dv-line); border-radius: 8px; background: var(--dv-bg); color: var(--dv-text); font: inherit; resize: vertical; }
 .field h2 { margin: 0; font-size: 1.1rem; line-height: 1.35; color: var(--dv-text); }
-.offer { max-width: 620px; margin: 12px 0 28px; padding: 18px 20px; background: var(--dv-panel); border: 1px solid var(--dv-accent); border-radius: 10px; color: var(--dv-soft); }
-.offer h2 { margin: 0 0 6px; font-size: 1.15rem; font-weight: 650; color: var(--dv-text); }
-.offer p { margin: 0 0 14px; }
-.offer a { display: flex; align-items: center; justify-content: center; max-width: 320px; font-size: 1.05rem; text-decoration: none; }
-@media (max-width: 640px) {
-  .offer a { max-width: none; }
+/* The video, at the top of the finished page: Rob's whole picture (never cropped) with a play button in
+   its corner, off his face, beside the offer. One link covers all of it. On a phone the picture is on
+   top, small enough that the button is on screen with it. */
+.offer { position: relative; display: grid; grid-template-columns: 280px minmax(0, 1fr); align-items: center; max-width: 760px; margin: 14px 0 32px; background: var(--dv-panel); border: 2px solid var(--dv-accent); border-radius: 14px; overflow: hidden; color: var(--dv-soft); font-size: 1.1rem; }
+.offerPicture { position: relative; aspect-ratio: 1; background: #757575; }
+.offerPicture img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.offerPicture svg { position: absolute; bottom: 14px; left: 14px; width: 64px; height: 64px; filter: drop-shadow(0 4px 14px rgb(0 0 0 / 0.55)); }
+.offerPicture circle { fill: var(--dv-accent); }
+.offerPicture path { fill: var(--dv-accent-ink); }
+.offerWords { padding: 22px 28px; }
+.offerWords h2 { margin: 0 0 8px; font-size: 1.6rem; line-height: 1.2; font-weight: 700; color: var(--dv-text); }
+.offerWords p { margin: 0 0 18px; }
+.offerWords a { display: flex; flex: none; align-items: center; justify-content: center; min-height: 54px; font-size: 1.1rem; text-decoration: none; }
+.offerWords a::after { content: ""; position: absolute; inset: 0; }
+.offer:hover .offerWords a { filter: brightness(1.08); }
+@media (max-width: 760px) {
+  .offer { grid-template-columns: minmax(0, 1fr); }
+  .offerPicture { width: 200px; margin: 18px auto 0; border-radius: 12px; overflow: hidden; }
+  .offerPicture svg { bottom: 8px; left: 8px; width: 48px; height: 48px; }
+  .offerWords { padding: 14px 18px 18px; }
+  .offerWords h2 { font-size: 1.35rem; }
 }
 .rule h2 { margin: 24px 0 6px; font-size: 1.05rem; color: var(--dv-text); }
 .rule p { margin: 0 0 10px; color: var(--dv-soft); }
