@@ -110,10 +110,14 @@ async function visitor(viewport = computer) {
     return { id: card.dataset.entryId, top: Math.round(frame.top), left: Math.round(frame.left), right: frame.right, width: box.width, height: box.height, natural: [img.naturalWidth, img.naturalHeight], fit: getComputedStyle(img).objectFit, src: img.getAttribute('src') };
   }));
   /** The video's picture: loaded, whole (a square photo in a square place, nothing cut off), no bigger than the photo itself, and a press on it lands on the one link. */
-  const videoPicture = () => page.$eval('[data-offer] img', (img) => {
+  // The picture may still be on its way when the page has just opened.
+  const videoPicture = async () => {
+   await page.waitForFunction(() => { const img = document.querySelector('[data-offer] img'); return img?.complete && img.naturalWidth > 0; }, { timeout: 30000 });
+   return page.$eval('[data-offer] img', (img) => {
     const box = img.getBoundingClientRect(), place = img.parentElement.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return { loaded: img.complete && img.naturalWidth === 480 && img.naturalHeight === 480, whole: Math.abs(box.width - box.height) <= 1 && box.left >= place.left - 1 && box.top >= place.top - 1 && box.right <= place.right + 1 && box.bottom <= place.bottom + 1 && getComputedStyle(img).objectFit === 'contain', small: box.width <= 480, onScreen: box.top >= 0 && box.bottom <= window.innerHeight, opens: top.closest('a')?.hasAttribute('data-offer-link') ?? false };
-  });
+   });
+  };
   const WHOLE = { loaded: true, whole: true, small: true, onScreen: true, opens: true };
   /** The finished page's video button: how far down the page is scrolled, whether all of it is in the window, and whether it is filled in. */
   const videoButton = () => page.$eval('[data-offer-link]', (link) => {

@@ -546,7 +546,8 @@ try{
   await page.keyboard.press('Escape');await page.waitForSelector('dialog[open]',{hidden:true});
   await page.waitForFunction(f=>[...document.fonts].some(x=>x.family.replaceAll('"','')===f&&x.status==='loaded'),{timeout:15000},L.font);
   await page.evaluate(()=>document.fonts.ready);await sleep(500);
-  assert.equal(ownFiles().length,1,`${L.label}: its font file ${fontFiles}`);
+  // Rowan and Linden share one Inter file: opening Rowan from Linden may ask for it once more (from the browser's own store).
+  assert.ok(L.id==='rowan'?[1,2].includes(ownFiles().length):ownFiles().length===1,`${L.label}: its font file ${fontFiles}`);
   if(L.id==='juniper')assert.ok(!fontFiles.includes('/fonts/inter/Inter-var-latin.woff2'),`Juniper does not download Linden's font ${fontFiles}`);
   assert.equal(await page.evaluate(a=>document.querySelectorAll(`style[${a}]`).length,L.rule),1,`${L.label}: the font rule`);
   const look=async()=>{
