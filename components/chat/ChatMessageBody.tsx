@@ -1,6 +1,8 @@
 "use client";
+import StyledText from "./StyledText";
 import { Fragment, useState, type ReactNode } from "react";
-import { tokenizeChatMessage, tradingViewSnapshotFromText, type TradingViewSnapshot } from "@/lib/publicChat";
+import { rawChatTokens } from "@/lib/chatLinkTokens";
+import { tradingViewSnapshotFromText, type TradingViewSnapshot } from "@/lib/publicChat";
 import { renderMentions, useMentionMembers } from "./MemberMention";
 import { chatGifFromText, chatGifFromUrl } from "@/lib/chatGifs";
 import { ChatGif } from "./ChatGif";
@@ -61,8 +63,10 @@ export function LinkedText({
   linkLabel,
   messageId,
   noMentions = false,
+  insights = false,
 }: {
   text: string;
+  insights?: boolean;
   highlight?: string[];
   linkLabel?: (href: string) => string | null;
   /** #439: a room message's id, so its stored tags (the person, not the name) are used. */
@@ -71,27 +75,25 @@ export function LinkedText({
   noMentions?: boolean;
 }) {
   const members = useMentionMembers(noMentions ? "" : text, noMentions ? undefined : messageId);
-  return (
-    <>
-      {tokenizeChatMessage(text).map((part, index) =>
-        part.kind === "link" ? (
-          <a
-            className={styles.bodyLink}
-            href={part.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            key={`${part.href}-${index}`}
-          >
-            {linkLabel?.(part.href) ?? part.value}
-          </a>
-        ) : (
-          <span key={`text-${index}`}>
-            {noMentions ? part.value : renderMentions(part.value, members, highlight)}
-          </span>
-        ),
-      )}
-    </>
-  );
+  const draw = (value: string) =>
+    rawChatTokens(value).map((part, index) =>
+      part.kind === "link" ? (
+        <a
+          className={styles.bodyLink}
+          href={part.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          key={`${part.href}-${index}`}
+        >
+          {linkLabel?.(part.href) ?? part.value}
+        </a>
+      ) : (
+        <span key={`text-${index}`}>
+          {noMentions ? part.value : renderMentions(part.value, members, highlight)}
+        </span>
+      ),
+    );
+  return insights ? <>{draw(text)}</> : <StyledText text={text}>{draw}</StyledText>;
 }
 
 /** #482: the AI's words with their **bold** and *italic*; links and tags as everywhere else. */
@@ -104,14 +106,14 @@ export function AiInsightsText({ text, messageId }: { text: string; messageId?: 
           {aiInsightsSpans(line).map((span, index) =>
             span.kind === "strong" ? (
               <strong key={index}>
-                <LinkedText text={span.value} messageId={messageId} />
+                <LinkedText insights text={span.value} messageId={messageId} />
               </strong>
             ) : span.kind === "em" ? (
               <em key={index}>
-                <LinkedText text={span.value} messageId={messageId} />
+                <LinkedText insights text={span.value} messageId={messageId} />
               </em>
             ) : (
-              <LinkedText key={index} text={span.value} messageId={messageId} />
+              <LinkedText key={index} insights text={span.value} messageId={messageId} />
             ),
           )}
         </Fragment>

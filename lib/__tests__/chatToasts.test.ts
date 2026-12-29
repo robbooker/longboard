@@ -1014,3 +1014,13 @@ describe("the example pop-up", () => {
     expect(showExampleToast([real, real, real, real].map((t, i) => ({ ...t, id: `mention:${i}` })), first)).toHaveLength(MAX_VISIBLE_TOASTS);
   });
 });
+
+it("keeps a short literal opener in a toast and cleans actual styles", () => {
+  const context = { preferences: ALL_ON, currentRoom: "main" as const, currentDmId: null };
+  const baseline = diffChatToasts(initialToastSeenState(), emptyChatActivity, context).nextSeen;
+  const { toasts } = diffChatToasts(baseline, {
+    ...emptyChatActivity, mentionThrough: 2,
+    mentions: [mention({ seq: 2, room: "social", preview: "**Not advice *today*" })],
+  }, context);
+  expect(toasts[0].text).toBe("**Not advice today");
+});

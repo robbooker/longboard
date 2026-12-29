@@ -1,4 +1,5 @@
 "use client";
+import { plainChatText } from "@/lib/chatTextStyle";
 import type { DirectConversation } from "@/lib/chatDirectMessages";
 import { AvatarBadge } from "./ChatAvatar";
 import { BotBadge } from "./MembershipBadges";
@@ -68,7 +69,7 @@ export default function DirectConversationList({
                   <span className={styles.preview}>
                     {draft ? (
                       <>
-                        <span className={styles.draftTag}>Draft:</span> {draft}
+                        <span className={styles.draftTag}>Draft:</span> {plainChatText(draft)}
                       </>
                     ) : c.unavailable ? (
                       "Messaging unavailable"
@@ -81,7 +82,7 @@ export default function DirectConversationList({
                     ) : c.status === "declined" ? (
                       "Request closed"
                     ) : (
-                      c.lastBody
+                      plainChatText(c.lastBody ?? "")
                     )}
                   </span>
                 </button>

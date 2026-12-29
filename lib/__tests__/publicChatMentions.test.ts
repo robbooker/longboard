@@ -34,3 +34,11 @@ it("#317: lists every name a tag could be, ending on word edges", () => {
  expect(mentionCandidates("@"+"x".repeat(40))).toEqual([]);
  expect(mentionCandidates(Array.from({length:100},(_,i)=>"@n"+i).join(" ")).length).toBe(60);
 });
+it("completes tags between style marks without a space", () => {
+  for (const mark of ["*", "**", "~~"]) {
+    const text = mark + "@Bo" + mark;
+    const range = memberMentionQuery(text, mark.length + 3)!;
+    expect(range.query).toBe("Bo");
+    expect(insertMemberMention(text, range, "Bob")).toEqual({ value: mark + "@Bob" + mark, cursor: mark.length + 4 });
+  }
+});

@@ -8,3 +8,10 @@ it('F pins retain only the public agent fields',()=>{
  const agent={id:row().messageId,name:'Robin',owner:'Bob',kind:'personal'};
  expect(projectRoomMessagePins({pins:[{...row(),agent:{...agent,secret:true}}]},false).pins[0]).toEqual({...row(),agent});
 });
+it("distinguishes short literal openers from a capped pin", () => {
+  const { pins } = projectRoomMessagePins({ pins: [
+    { ...row(), preview: "**Not advice" }, { ...row(2), preview: "**" + "a".repeat(300) },
+  ] }, false);
+  expect(pins[0].clipped).toBeUndefined();
+  expect(pins[1].clipped).toBe(true);
+});

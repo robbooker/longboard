@@ -7,6 +7,8 @@ limits as the chat page. This page lists every route a token can call and what e
 returns. Everything here was checked against the server code. Where a behaviour wasn't clear from the
 code, it's left out.
 
+Messages may contain `**bold**`, `*italic*` and `~~strikethrough~~`. The API keeps the marks in the message text.
+
 ## Quick start
 
 1. Open `https://chat.robbooker.com/chat/developers` (you need an invite) and create a token. It looks

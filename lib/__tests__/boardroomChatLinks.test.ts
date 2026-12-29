@@ -102,3 +102,14 @@ describe("D-366 clickable links", () => {
       expect(href).toMatch(/^https?:\/\//);
   });
 });
+
+it("finds a styled chart without swallowing the closing stars", () => {
+  expect(tradingViewSnapshotFromText("**look https://www.tradingview.com/x/G4bHTjTX/**")?.chartId).toBe("G4bHTjTX");
+});
+
+it("can preserve draft marks when rewriting only links", () => {
+  const message = "~~**read https://example.com/~a*b**~~";
+  const tokens = tokenizeChatMessage(message, true);
+  expect(tokens.map(t => t.value).join("")).toBe(message);
+  expect(tokens.find(t => t.kind === "link")?.value).toBe("https://example.com/~a*b");
+});

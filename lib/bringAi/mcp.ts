@@ -47,7 +47,7 @@ const publicWarning =
 // Room surfaces automatically recognize bare domains as well as explicit URLs.
 // Break only external link tokens with invisible separators before draft preview.
 function roomText(text: string) {
-  return tokenizeChatMessage(text)
+  return tokenizeChatMessage(text, true)
     .map((part) => {
       if (
         part.kind === "text" ||

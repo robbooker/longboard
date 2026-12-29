@@ -1,4 +1,5 @@
 "use client";
+import { textStyleExtra } from "./TextStyleTools";
 import UnreadStart from "./UnreadStart";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
 import { BotBadge } from "./MembershipBadges";
@@ -1433,6 +1434,7 @@ export default function ChatReplyPanel({
                   buttonClassName={composerStyles.add}
                   disabled={paused || readOnly}
                   extras={[
+                    textStyleExtra(input),
                     ...(canAttach && (body.trim() || uploads.files.length)
                       ? [
                           {

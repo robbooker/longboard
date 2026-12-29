@@ -1,4 +1,5 @@
 "use client";
+import { StyleTextarea, textStyleExtra } from "./TextStyleTools";
 import { chatTypingDmChannel } from "@/lib/chatTyping";
 import TypingIndicator from "./TypingIndicator";
 import { useTypingSender } from "./room/useTyping";
@@ -2866,6 +2867,7 @@ export default function DirectInbox({
                   disabled={busy}
                   onAttach={recipient ? undefined : () => uploads.input.current?.click()}
                   extras={[
+                    textStyleExtra(composer),
                     ...(!recipient && (draft.trim() || uploads.files.length)
                       ? [
                           {
@@ -2910,9 +2912,9 @@ export default function DirectInbox({
                   }}
                 />
                 <div className={composerStyles.field}>
-                  <textarea
+                  <StyleTextarea
                     data-chat-composer
-                    ref={composer}
+                    inputRef={composer}
                     onKeyDown={handleChatKeyDown}
                     className={composerStyles.input}
                     rows={1}
@@ -2922,9 +2924,9 @@ export default function DirectInbox({
                     value={draft}
                     disabled={busy}
                     placeholder={recipient ? "Introduce yourself…" : "Write a private message…"}
-                    onChange={(e) => {
+                    onValue={(next) => {
                       draftVersion.current++;
-                      setDraft(e.target.value);
+                      setDraft(next);
                     }}
                   />
                   <ComposerSend
