@@ -2814,6 +2814,8 @@ function PublicChatContent({
             : room === "mgmt"
               ? "Mgmt chat"
               : "Rob Booker Chat";
+  const onlineRows = useMemo(() => desktopJuniper && theme === "rowan" && presenceReady
+    ? { ids: onlineMemberIds, messages } : undefined, [desktopJuniper, theme, presenceReady, onlineMemberIds, messages]);
   const roomPresence = roomPaused ? "Paused" : presenceReady ? `${chatterCount} online` : "Connecting…";
 
   const feedback = useMemo(() => {
@@ -3336,7 +3338,8 @@ function PublicChatContent({
           >
           <RoomNav
             juniper={juniper}
-            layout={chatLayoutOf(theme)}
+            layout={juniper ? chatLayoutOf(theme) : null}
+            onlineRows={onlineRows}
             watchHost={watchHost}
             liveHere={stage.state === "live" || stage.studio}
             phoneWatch={stagePhone && stageVideoHere ? (stage.state === "live" ? goLive : stage.studio ? watchStudio : undefined) : undefined}
@@ -3411,7 +3414,7 @@ function PublicChatContent({
             <ChatHeaderGuard room={room} onShowRooms={phone ? phoneBack : mobileReplies ? () => setMobileNavOpen(true) : undefined}>
             <ChatHeader
               juniper={juniper ? {
-                theme, host: desktopJuniper ? barHost : null, caption: roomCaption, online: onlineMemberIds, messages,
+                theme, jump: () => setSwitcherOpen(true), host: desktopJuniper ? barHost : null, caption: roomCaption, online: onlineMemberIds, messages,
                 search: (query) => {
                   requestSearch({ query });
                   setRoomSelection((value) => value + 1);
@@ -3557,7 +3560,7 @@ function PublicChatContent({
               {chatPage!.id === FAQ_CHAT_PAGE ? (
                 <PanelErrorBoundary key="faq" name="FAQ page"><ChatFaqPage /></PanelErrorBoundary>
               ) : chatPage!.id === GAINERS_TABLE_PAGE ? (
-                <PanelErrorBoundary key="gainers-table" name="Gainers Table page"><ChatGainersTable juniper={!!chatLayoutOf(theme)} /></PanelErrorBoundary>
+                <PanelErrorBoundary key="gainers-table" name="Gainers Table page"><ChatGainersTable layout={chatLayoutOf(theme)} /></PanelErrorBoundary>
               ) : chatPage!.id === NEWS_FEED_PAGE ? (
                 <PanelErrorBoundary key="news-feed" name="News Feed page"><ChatNewsFeed /></PanelErrorBoundary>
               ) : chatPage!.id === READER_PAGE ? (

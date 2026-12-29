@@ -9,7 +9,7 @@ import { useSidebarOrder } from "../SidebarFold";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import { studioLink } from "../juniper/layout";
 import ChatIcon from "../ChatIcon";
-import { destination, menuShape } from "./menu";
+import { destination, menuShape, supportsMenu } from "./menu";
 import s from "./MultiNav.module.css";
 
 function subscribe(update: () => void) {
@@ -18,7 +18,7 @@ function subscribe(update: () => void) {
 }
 const inactive = () => () => {};
 export function useMenuShape(theme: string, view: Parameters<typeof menuShape>[1]) {
-  return useSyncExternalStore(menuShape(theme, view, 1920) ? subscribe : inactive,
+  return useSyncExternalStore(supportsMenu(theme) ? subscribe : inactive,
     () => menuShape(theme, view, window.innerWidth), () => null);
 }
 
@@ -27,6 +27,7 @@ type Props = {
   rooms: ChatRoom[];
   memberId?: string;
   isAdmin?: boolean;
+  gainers: boolean;
   studioHost?: boolean;
   studioMemberRooms?: readonly ChatRoom[];
   live: ReadonlySet<ChatRoom>;
@@ -81,7 +82,7 @@ export default function MultiNav(p: Props) {
     );
   }
   const links = (compact: boolean) => <>
-    {p.rooms.includes("gainers") && <button aria-label="Gainers Table" onClick={() => pick("gainers-table")}>
+    {p.gainers && <button aria-label="Gainers Table" onClick={() => pick("gainers-table")}>
       <ChatIcon name="grid" />{compact ? "Gainers" : "Gainers Table"}
     </button>}
     {p.dms && <button aria-label={"Direct messages, " + unread + " unread"} onClick={() => { close(); p.dms?.(); }}>

@@ -23,7 +23,7 @@ import puppeteer from 'puppeteer';
 import {signIn} from './browser-login.mjs';
 const base=process.env.CHAT_TEST_URL||'http://localhost:3420',fixture=process.env.CHAT_FIXTURE_URL||'http://127.0.0.1:54620';
 for(const url of [base,fixture])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
-const shots=process.env.CHAT_SHOT_DIR;
+const shots=process.env.CHAT_SHOT_DIR||process.env.SCREENS;
 const shot=async(page,name)=>{if(shots){await sleep(500);await page.screenshot({path:path.join(shots,name)});}};
 const control=async(p,body={})=>{const r=await fetch(fixture+'/test/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),text=await r.text();assert.equal(r.status,200,text);return JSON.parse(text);};
 const sql=(text,args=[])=>control('sql',{sql:text,args});
@@ -96,6 +96,8 @@ try{
  // Each swatch is drawn in its own colours, whatever is on screen.
  const swatch=await page.$eval('dialog[open] button[data-look="paper"] [data-theme]',e=>({theme:e.dataset.theme,palette:e.dataset.palette,bg:getComputedStyle(e).backgroundColor}));
  assert.deepEqual(swatch,{theme:'light',palette:'paper',bg:rgb(paper['--chat-bg'])});
+ assert.equal(await page.$eval('[data-look="rowan"] [data-theme="rowan"]',e=>getComputedStyle(e).backgroundColor),rgb('#08090a'));
+ assert.equal(await page.$('style[data-chat-rowan-font]'),null,'the preview does not register a font');
  await shot(page,'t420-look-desktop.png');
 
  // Picking a combination: the room and the open dialog change at once, on the standard (Dark) look.
@@ -172,6 +174,12 @@ try{
  assert.ok((await surfaces(other)).length>1,'Quad has several themed surfaces');
  assert.equal(await other.$eval('body [data-theme]',e=>getComputedStyle(e).getPropertyValue('--chat-bg').trim()),plum['--chat-bg']);
  await shot(other,'t420-quad-plum.png');
+ await pick(other,'rowan');
+ await allAre(other,'rowan|',3000);
+ assert.deepEqual(await pressed(other),['rowan']);
+ await shot(other,'rowan-quad-picker.png');
+ await pick(other,'plum');
+ await allAre(other,'dark|plum',3000);
  // One of the four themes clears the combination: on screen, on this device and on the account.
  posted=savedToAccount(other);
  await pick(other,'blade-runner');

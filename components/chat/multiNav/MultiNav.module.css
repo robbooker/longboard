@@ -14,3 +14,11 @@
 .menu b,.list small { background:var(--chat-palm-fill); color:var(--chat-on-fill); padding:2px 5px; border-radius:5px; font-size:calc(11px * var(--chat-text-scale, 1)); }
 .strip b { position:absolute; top:1px; right:0; }
 @media(pointer:coarse){ .list :is(button,a) { min-height:44px; } }
+
+[data-theme="rowan"] .menu { background:var(--chat-bg); border:none; }
+[data-theme="rowan"] .list:not([popover]) { background:var(--chat-bg); }
+[data-theme="rowan"] .list [data-menu-room]::before { content:"#"; color:var(--chat-muted); font-size:calc(16px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] .list [aria-current] { color:#f7f8f8; background:#1c1d21; }
+[data-theme="rowan"] .list [data-shown]:not([aria-current]) small { background:#24262c; color:var(--chat-text); }
+[data-theme="rowan"] .strip { color:var(--chat-muted); }
+[data-theme="rowan"] .strip button:first-child { color:#f7f8f8; background:#1c1d21; }

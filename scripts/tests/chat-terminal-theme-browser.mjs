@@ -44,7 +44,7 @@ import puppeteer from 'puppeteer';
 import {signIn} from './browser-login.mjs';
 const base=process.env.CHAT_TEST_URL||'http://localhost:3388',fixture=process.env.CHAT_FIXTURE_URL||'http://127.0.0.1:54388';
 for(const url of [base,fixture])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
-const shots=process.env.CHAT_SHOT_DIR;
+const shots=process.env.CHAT_SHOT_DIR||process.env.SCREENS;
 const shot=(page,name)=>shots?page.screenshot({path:path.join(shots,name)}):null;
 const control=async(p,body={})=>{const r=await fetch(fixture+'/test/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),text=await r.text();assert.equal(r.status,200,text);return JSON.parse(text);};
 const sql=(text,args=[])=>control('sql',{sql:text,args});
@@ -498,6 +498,10 @@ try{
    here:{fill:'rgb(255, 255, 255)',words:'rgb(58, 73, 212)',mark:/rgba\(52, 62, 92, 0\.09\) 0px 0px 0px 1px/},
    box:{edge:'rgb(75, 95, 230)',ring:/^rgba\(75, 95, 230, 0\.22\) 0px 0px 0px 4px$/,radius:8},
    page:l=>l.panel>0.95&&l.page>0.85&&l.page<l.panel,pageSays:'a white panel on a cool grey page'},
+  {id:'rowan',label:'Rowan',from:'linden',font:'Rowan Inter',file:'/fonts/inter/Inter-var-latin.woff2',rule:'data-chat-rowan-font',shell:'8px',heading:'none',
+   here:{fill:'rgb(27, 28, 31)',words:'rgb(247, 248, 248)',mark:/rgb\(41, 42, 46\) 0px 0px 0px 1px inset/},
+   box:{edge:'rgb(94, 106, 210)',ring:/^rgba\(94, 106, 210, 0\.22\) 0px 0px 0px 3px$/,radius:8},
+   page:l=>l.page<0.02&&l.panel<0.02,pageSays:'a dark conversation on a dark page'},
  ]){
   const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -520,7 +524,10 @@ try{
   const rows=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>{const tops=bs.map(b=>Math.round(b.getBoundingClientRect().top));return [...new Set(tops)].map(t=>tops.filter(x=>x===t).length);});
   assert.deepEqual(rows,[3,3,3,2],`the theme grid ${rows}`);
   await page.evaluate(()=>document.fonts.ready);await sleep(300);
-  assert.deepEqual(ownFiles(),[],`${L.from} does not download ${L.label}'s font`);
+  if(L.id==='rowan'){
+   assert.equal(await page.$('style[data-chat-rowan-font]'),null);
+   assert.equal(ownFiles().length,1,'Linden already uses the Inter file');
+  }else assert.deepEqual(ownFiles(),[],`${L.from} does not download ${L.label}'s font`);
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
   await page.click(button);
   await page.waitForFunction(t=>document.querySelector('main[data-theme]').dataset.theme===t,{},L.id);
@@ -548,7 +555,7 @@ try{
     return {page:lum(getComputedStyle(main).backgroundColor),panel:lum(card.backgroundColor),text:article?lum(getComputedStyle(article).color):null,shell:card.borderTopLeftRadius,
      here:here?{fill:getComputedStyle(here).backgroundColor,words:getComputedStyle(here).color,mark:getComputedStyle(here).boxShadow}:null};});
    assert.ok(L.page(l),`${L.pageSays} ${JSON.stringify(l)}`);
-   assert.ok(l.text!==null&&l.text<0.05,`dark ink ${JSON.stringify(l)}`);
+   assert.ok(l.text!==null&&(L.id==='rowan'?l.text>0.5:l.text<0.05),`dark ink ${JSON.stringify(l)}`);
    assert.equal(l.shell,L.shell,`a ${L.shell} panel ${JSON.stringify(l)}`);
    assert.ok(l.here,'the room you are in is marked');
    assert.equal(l.here.fill,L.here.fill,`the room you are in: its fill ${JSON.stringify(l.here)}`);
@@ -578,7 +585,7 @@ try{
   assert.equal(await theme(page),L.id,`still ${L.label} after the reload`);
   await look();
   // The Gainers Table: its light look, with this look's headings.
-  if(L.id==='juniper')await page.waitForSelector('#chat-room-navigation:not([inert])',{visible:true});
+  if(['juniper','rowan'].includes(L.id))await page.waitForSelector('#chat-room-navigation:not([inert])',{visible:true});
   await openPage(page,'data-chat-gainers-table');
   await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:30000});
   assert.equal(await page.$eval('[data-gainers-table] thead th',th=>getComputedStyle(th).textTransform),L.heading,`${L.label}: table headings`);

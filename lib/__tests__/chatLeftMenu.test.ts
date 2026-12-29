@@ -1,6 +1,10 @@
-import { expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import MultiNav from "@/components/chat/multiNav/MultiNav";
+import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
+import { expect, it, vi } from "vitest";
 import { CHAT_THEME_VALUES } from "@/lib/chatTheme";
-import { chatLayoutOf, pieces, showChatLayout } from "@/components/chat/juniper/layout";
+import { chatLayoutOf, pieces, recentOnline, showChatLayout } from "@/components/chat/juniper/layout";
 import { destination, menuShape } from "@/components/chat/multiNav/menu";
 
 it("isolates the shared layout from ordinary rooms, stages and popouts", () => {
@@ -35,4 +39,37 @@ it("keeps 640 pixels for the conversation beside either new rail", () => {
     expect(pieces(threshold - 1, false, true, true, undefined, 240, id).table).toBe(false);
     expect(pieces(threshold, false, true, true, undefined, 240, id).table).toBe(true);
   }
+});
+
+vi.mock("@/components/chat/SidebarFold", () => ({ useSidebarOrder: () => ({ saved: ["community", "lb"] }) }));
+vi.mock("@/components/chat/ChatActivityContext", () => ({
+  useSharedChatActivity: () => ({ data: {
+    roomMessageCounts: { social: 3, main: 5 }, roomCounts: {}, roomLevels: { main: "muted" },
+  } }),
+}));
+
+it("renders allowed rooms in saved order with activity, pane and host information", () => {
+  const render = (studioHost: boolean) => renderToStaticMarkup(createElement(MultiNav, {
+    shape: "full", rooms: ["main", "social"], studioHost, studioMemberRooms: ["main"],
+    gainers: false, live: new Set<ChatRoom>(["main"]), shown: ["main", "social"], active: 1,
+    place: () => true, focus: () => {}, guard: () => true,
+  }));
+  const html = render(true);
+  expect(html.match(/data-menu-room="[^"]+"/g)).toEqual(['data-menu-room="social"', 'data-menu-room="main"']);
+  expect(html).toContain('aria-label="Rooms. Open in pane 2"');
+  expect(html).toMatch(/data-menu-room="social"[^>]*data-unread="3"[^>]*aria-current="true"/);
+  expect(html).not.toContain('data-unread="5"');
+  expect(html).toContain("On air");
+  expect(html).toContain("/chat/studio?room=main");
+  expect(render(false)).not.toContain("/chat/studio");
+});
+
+it("identifies online members by their most recent human message", () => {
+  const messages = [
+    { member_id: "a" }, { member_id: "b" }, { member_id: "a", author_label: "New" },
+    { member_id: "c", bot_slug: "helper" }, { member_id: "d" },
+  ] as PublicChatMessage[];
+  const ids = new Set(["a", "b", "c", "unknown"]);
+  expect(recentOnline(ids, messages, 8)).toEqual([["a", messages[2]], ["b", messages[1]]]);
+  expect(recentOnline(ids, messages, 1)).toEqual([["a", messages[2]]]);
 });

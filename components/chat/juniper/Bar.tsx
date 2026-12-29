@@ -7,6 +7,7 @@ import ChatHeaderMenu from "../ChatHeaderMenu";
 import ChatActivityBell from "../ChatActivityBell";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import Icon from "./Icon";
+import { recentOnline } from "./layout";
 import { layoutStyles } from "./styles";
 
 type Guard = () => boolean;
@@ -23,7 +24,7 @@ export function Brand({ guard, theme }: { guard?: Guard; theme?: string }) {
       }}
     >
       <i>
-        {theme === "alder" ? "BA" : <Icon name="chat" />}
+        {theme === "alder" ? "BA" : theme === "rowan" ? "B" : <Icon name="chat" />}
       </i>
       Booker App
     </a>
@@ -47,36 +48,22 @@ export function Face({ member, theme }: { member?: ChatMember | null; theme?: st
 export function Members({
   theme,
   online,
+  count,
   messages,
 }: {
   theme?: string;
   online: Set<string>;
+  count?: number;
   messages: readonly PublicChatMessage[];
 }) {
   const s = layoutStyles(theme);
-  const seen = new Set<string>();
-  const faces = [];
-  for (let i = messages.length - 1; i >= 0 && faces.length < 4; i--) {
-    const m = messages[i],
-      id = m.member_id;
-    if (!id || m.bot_slug || m.agent || !online.has(id) || seen.has(id)) continue;
-    seen.add(id);
-    faces.push(
-      <AvatarTile
-        key={id}
-        className={s.face}
-        name={m.author_label}
-        memberId={id}
-        path={m.author_avatar}
-        colorKey={id}
-      />,
-    );
-  }
+  const faces = recentOnline(online, messages, 4).map(([id, m]) => (
+    <AvatarTile key={id} className={s.face} name={m.author_label} memberId={id} path={m.author_avatar} colorKey={id} />
+  ));
   return (
     <>
       <span className={s.faces}>{faces}</span>
-      <Icon name="club" />
-      Members
+      {theme === "rowan" && count !== undefined ? count + " online" : <><Icon name="club" />Members</>}
     </>
   );
 }
@@ -106,6 +93,8 @@ function Bell({ updates, superstar }: { updates: boolean; superstar: boolean }) 
 }
 type Props = {
   theme: string;
+  locationLabel?: string;
+  jump?: () => void;
   view: "Single" | "Dual" | "Quad" | "Six";
   guard?: Guard;
   member?: ChatMember | null;
@@ -115,7 +104,7 @@ type Props = {
   updates?: boolean;
   superstar?: boolean;
 };
-export default function Bar({ theme, view, guard, member, children, actions, search, updates, superstar }: Props) {
+export default function Bar({ theme, locationLabel, jump, view, guard, member, children, actions, search, updates, superstar }: Props) {
   const s = layoutStyles(theme);
   const field = useRef<HTMLInputElement>(null);
   const initial = useRef(search);
@@ -127,9 +116,12 @@ export default function Bar({ theme, view, guard, member, children, actions, sea
   }, []);
   return (
     <div className={s.bar} data-juniper-bar={view}>
-      <div className={s.brandSlot}>
+      {(theme !== "rowan" || view !== "Single") && <div className={s.brandSlot}>
         <Brand theme={theme} guard={guard} />
-      </div>
+      </div>}
+      {theme === "rowan" && <div className={s.crumb}>
+        {view === "Single" ? <><span>Rooms</span> › {locationLabel}</> : <><Icon name={view} size={15} />{view} view</>}
+      </div>}
       <form
         role="search"
         onSubmit={(e) => {
@@ -140,10 +132,13 @@ export default function Bar({ theme, view, guard, member, children, actions, sea
             location.assign("/chat#" + new URLSearchParams({ "search-messages": query }));
         }}
       >
-        <input maxLength={200} ref={field} aria-label="Search messages" placeholder="Search messages" />
+        <input maxLength={200} ref={field} aria-label="Search messages" placeholder={theme === "rowan" ? "Search or jump to" : "Search messages"} />
         <button aria-label="Open message search">
           <Icon name="search" size={17} />
         </button>
+        {theme === "rowan" && jump && <button type="button" onClick={jump} aria-label="Jump to room">
+          <kbd>Ctrl</kbd><kbd>K</kbd>
+        </button>}
       </form>
       <nav aria-label="Chat view">
         {(["Single", "Dual", "Quad", "Six"] as const).map((v) => (
@@ -156,7 +151,7 @@ export default function Bar({ theme, view, guard, member, children, actions, sea
               else if (v === "Single") chooseDualView(false);
             }}
           >
-            {v}
+            {theme === "rowan" && <Icon name={v} size={14} />}{v}
           </a>
         ))}
       </nav>

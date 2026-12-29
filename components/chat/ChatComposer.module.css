@@ -75,3 +75,12 @@
 [data-theme="juniper"] .bar :is(.add,.send,.mic){width:44px;height:44px}
 [data-theme="juniper"] .bar:has(textarea:focus-visible) .field{outline:none}
 [data-theme="juniper"][data-pane="true"] .bar:not(:focus-within){background:var(--chat-panel-raised);box-shadow:none;border-color:transparent}
+
+[data-theme="rowan"] .field { border-radius:8px; background:var(--chat-panel-raised); }
+[data-theme="rowan"] .field:focus-within { outline:none; border-color:#5e6ad2; box-shadow:0 0 0 3px rgba(94,106,210,.22); }
+[data-theme="rowan"] .field .input:focus-visible { outline:none; }
+[data-theme="rowan"] :is(.mic,.send,.add) { border-radius:6px; }
+[data-theme="rowan"] .add { color:var(--chat-muted); background:none; border-color:transparent; }
+[data-theme="rowan"] .send[data-state="error"] { color:var(--chat-bg); }
+@media(pointer:fine) { [data-theme="rowan"] .input { font-size:calc(14px * var(--chat-text-scale, 1)); } }
+@media(pointer:coarse) { [data-theme="rowan"] :is(.mic,.send,.add) { width:44px; height:44px; } }

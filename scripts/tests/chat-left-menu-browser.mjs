@@ -39,7 +39,7 @@ await layoutFixture(async ({open, base, visible, errors, setLive, resetCards}) =
           await page.keyboard.press('Escape');
           await page.waitForSelector(list, {hidden:true});
           await show();
-          await page.mouse.click(width - 40, 100);
+          await page.mouse.click(width - 300, 500);
           await page.waitForSelector(list, {hidden:true});
           await page.click(second + ' textarea[aria-label^="Message "]');
           await show();

@@ -60,3 +60,7 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+[data-theme="rowan"] .card { border-radius:8px; background:var(--chat-panel-raised); border:1px solid var(--chat-line); }
+[data-theme="rowan"] .actions button { border-radius:5px; }
+[data-theme="rowan"] .ring { border-radius:8px; }

@@ -385,7 +385,7 @@ function cell(key: GainersColumnKey, row: GainersTableRow, minutes: number, now:
   }
 }
 
-export default function ChatGainersTable({ juniper }: { juniper?: boolean }) {
+export default function ChatGainersTable({ layout }: { layout?: string | null }) {
   const [data, setData] = useState<GainersTableData | null>(null);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -459,6 +459,7 @@ export default function ChatGainersTable({ juniper }: { juniper?: boolean }) {
       return next;
     });
   };
+  const selected = layout === "rowan" && !phone && newsOpen ? rows.find(r => r.sym === newsOpen) : undefined;
   const toggleNews = (sym: string) => {
     if (newsOpen !== sym) loadNews(sym);
     setNewsOpen((current) => (current === sym ? null : sym));
@@ -478,6 +479,11 @@ export default function ChatGainersTable({ juniper }: { juniper?: boolean }) {
   return (
     <div className={pageStyles.page} data-gainers-table data-day={data.day}>
       <div className={styles.column}>
+        {layout === "rowan" && <div className={styles.overview}>
+          <strong>Gainers Table</strong>
+          <span>{rows.length} {rows.length === 1 ? "stock" : "stocks"}</span>
+          {sort && <span>Sorted by {[{ key: "symbol", name: "symbol" }, ...GAINERS_COLUMNS].find(c => c.key === sort.key)?.name ?? sort.key} {sort.dir === "desc" ? "↓" : "↑"}</span>}
+        </div>}
         {/* #476: the heading folds into one slim "About this table" bar (ChatGainersTableAbout.tsx). */}
         <GainersTableAbout>
           <p className={styles.intro}>
@@ -583,12 +589,15 @@ export default function ChatGainersTable({ juniper }: { juniper?: boolean }) {
                             </button>
                           )}
                           <CountryMark row={row} />
+                          {layout === "rowan" && phone && <span className={styles.summary}>
+                            Vol {volumeLabel(row.quote)} · Float {floatLabel(row)}
+                          </span>}
                         </th>
                         {columns.map(({ key, number }) => {
                           const { className, attrs, content } = cell(key, row, minutes, now);
                           return (
                             <td key={key} className={classes(number && styles.number, className)} {...attrs}>
-                              {juniper && key === "change" && className === styles.up ? <span className={styles.gain}>{content}</span> : content}
+                              {layout && key === "change" && className === styles.up ? <span className={styles.gain}>{content}</span> : content}
                             </td>
                           );
                         })}
@@ -634,6 +643,19 @@ export default function ChatGainersTable({ juniper }: { juniper?: boolean }) {
           </div>
         )}
       </div>
+      {selected && <aside className={styles.facts} aria-label={selected.sym + " properties"}>
+        <h2>${selected.sym}</h2>
+        <strong>{priceLabel(selected.quote)}</strong>
+        <span data-change={changeTone(selected.quote)}>{changeLabel(selected.quote)}</span>
+        <h3>Properties</h3>
+        <dl>
+          <dt>Volume</dt><dd>{volumeLabel(selected.quote)}</dd>
+          <dt>Float</dt><dd>{floatLabel(selected)}</dd>
+          <dt>Country</dt><dd>{selected.country || "Unknown"}</dd>
+          <dt>Institutional ownership</dt><dd>{instOwnLabel(selected)}</dd>
+          <dt>Borrow cost</dt><dd>{borrowTableLabel(selected.borrow)}</dd>
+        </dl>
+      </aside>}
     </div>
   );
 }

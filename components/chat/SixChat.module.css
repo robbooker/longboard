@@ -139,3 +139,11 @@
 
 .grid[data-menu] { position:relative; padding-left:76px; }
 .grid[data-menu="full"] { padding-left:252px; }
+
+[data-theme="rowan"] .cardTitle { color:#f7f8f8; min-width:72px; font-size:calc(13px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] :is(.viewSwitch,.viewSwitch a,.headerButton,.typeOption,.pickerActions button,.cardKind,.bell > div > button:first-child) { border-radius:5px; box-shadow:none; }
+[data-theme="rowan"] :is(.viewSwitch a[aria-current],.typeOption:has(input:checked)) { background:#202137; color:var(--chat-palm); border-color:var(--chat-palm-fill); }
+[data-theme="rowan"] .pickerActions .primary { background:var(--chat-palm-fill); color:white; border-color:transparent; }
+[data-theme="rowan"] .edge:focus-visible::before { background:var(--chat-palm); }
+[data-theme="rowan"] .picker :is(button,select,.typeOption) { min-height:36px; }
+@media(pointer:coarse) { [data-theme="rowan"] .picker :is(button,select,.typeOption) { min-height:44px; } }

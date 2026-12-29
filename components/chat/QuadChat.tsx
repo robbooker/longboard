@@ -446,7 +446,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
       ) : (
         <StageRoomsContext.Provider value={stageRooms}>
         <div className={styles.grid} data-menu={menu ?? undefined} data-expanded={expanded !== null}>
-          {menu && <MultiNav shape={menu} rooms={menuRooms} memberId={member?.id}
+          {menu && <MultiNav gainers={choices.some(c => c.gainersTable)} shape={menu} rooms={menuRooms} memberId={member?.id}
             isAdmin={props.isAdmin} studioHost={props.studioHost} studioMemberRooms={props.studioMemberRooms}
             live={liveRooms} active={(expanded ?? touched)} shown={layout.map(key => key.startsWith("room:") ? key.slice(5) : key)}
             guard={guard} dms={props.canUseDms === false ? undefined : dms.show}
@@ -457,7 +457,8 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
               setExpanded(now => now === null ? null : index);
               requestAnimationFrame(() => {
                 const pane = root.current?.querySelector<HTMLElement>(`[data-menu-pane="${index + 1}"]`);
-                pane?.querySelector<HTMLElement>("textarea:not(:disabled), select, button:not(:disabled)")?.focus({ preventScroll: true });
+                const input = pane?.querySelector<HTMLElement>("textarea:not(:disabled)");
+                (input ?? pane?.querySelector<HTMLElement>("select, button:not(:disabled)"))?.focus({ preventScroll: true });
               });
             }}
           />}

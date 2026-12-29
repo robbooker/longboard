@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type RefObj
 import { createPortal } from "react-dom";
 import { isStageRoom } from "@/lib/chatStageLive";
 import { stageWatchLink, stageWatchClick } from "@/lib/chatStageWindow";
-import type { ChatRoom } from "@/lib/publicChat";
+import { AvatarTile } from "../ChatAvatar";
+import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
 import {
   changeLabel,
   changeTone,
@@ -18,6 +19,7 @@ import { layoutStyles } from "./styles";
 type Row = { slug: ChatRoom; label: string };
 type Props = {
   theme?: string;
+  onlineRows?: [string, PublicChatMessage][];
   rows: Row[];
   room: ChatRoom;
   active: boolean;
@@ -85,7 +87,7 @@ function Gainers({ show, theme }: { show: () => void; theme?: string }) {
             show();
           }}
         >
-          {theme === "alder" ? "Full table" : "Show all" + (data ? " " + data.rows.length : "")}
+          {theme === "alder" ? "Full table" : theme === "rowan" ? "View all" : "Show all" + (data ? " " + data.rows.length : "")}
         </a>
       </header>
       {!data
@@ -143,13 +145,14 @@ export default function Navigation(p: Props) {
       )
     : undefined;
   const label = live === "main" ? "LB Room" : p.rows.find((r) => r.slug === live)?.label;
-  const { desktop, studio, table, phoneWatch } = pieces(width, p.phone, p.active, p.gainers, live, navWidth, p.theme);
+  const { desktop, studio, table, phoneWatch } = pieces(width, p.phone, p.active, p.gainers || !!p.onlineRows?.length, live, navWidth, p.theme);
   // Which rooms are live is asked again when a room opens: keep the last answer until this one is in.
   useEffect(() => {
     if (!desktop || live) return onLive(desktop ? live : undefined);
     const timer = setTimeout(() => onLive(undefined), 3000);
     return () => clearTimeout(timer);
   }, [desktop, live, onLive]);
+  const people = table ? p.onlineRows : undefined;
   const watch =
     live && p.phone && live === p.room && p.watchHere ? (
       <button data-juniper-watch onClick={p.watchHere}>
@@ -157,7 +160,7 @@ export default function Navigation(p: Props) {
       </button>
     ) : (
       live && (
-        <a data-juniper-watch {...stageWatchLink(live)} onClick={(e) => stageWatchClick(e, live)}>
+        <a data-juniper-watch data-layout-watch={p.theme !== "juniper" || undefined} {...stageWatchLink(live)} onClick={(e) => stageWatchClick(e, live)}>
           Watch
         </a>
       )
@@ -175,12 +178,12 @@ export default function Navigation(p: Props) {
       : null;
   return (
     <>
-      {p.showRail && (studio || table) && (
-        <aside className={s.rail} data-juniper-rail>
+      {p.showRail && (studio || (table && p.gainers) || !!people?.length) && (
+        <aside className={s.rail} data-juniper-rail data-layout-rail={p.theme !== "juniper" || undefined}>
           {studio && (
             <section>
               <div className={s.screen}>
-                {live === p.room && <b>On air</b>}
+                {(live === p.room || p.theme === "rowan") && <b>On air</b>}
                 <Icon name="video" size={38} />
               </div>
               <footer>
@@ -193,7 +196,14 @@ export default function Navigation(p: Props) {
               </footer>
             </section>
           )}
-          {table && <Gainers theme={p.theme} show={p.table} />}
+          {table && p.gainers && <Gainers theme={p.theme} show={p.table} />}
+          {!!people?.length && <section className={s.online}>
+            <header>Online now</header>
+            {people.map(([id, m]) => <div key={id}>
+              <AvatarTile className={s.face} name={m.author_label} memberId={id} path={m.author_avatar} colorKey={id} />
+              {m.author_label}
+            </div>)}
+          </section>}
         </aside>
       )}
     </>

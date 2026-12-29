@@ -10,3 +10,5 @@
 /* Linden: an indigo bar down the first unread message's start, under a small indigo-tinted tag. */
 [data-theme="linden"] :global(article):has(> .marker) { outline:0; box-shadow:-3px 0 0 var(--chat-palm-fill); }
 [data-theme="linden"] .marker { border-color:transparent; border-radius:4px; background:color-mix(in srgb, var(--chat-palm-fill) 10%, var(--chat-panel)); color:var(--chat-palm); }
+
+[data-theme="rowan"] .marker { border-radius:4px; background:#202137; color:var(--chat-palm); border-color:var(--chat-palm-fill); }

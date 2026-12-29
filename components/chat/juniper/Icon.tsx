@@ -1,4 +1,8 @@
 const paths: Record<string, string> = {
+  Single: "M3 3h18v18H3z",
+  Dual: "M3 3h18v18H3zM12 3v18",
+  Quad: "M3 3h18v18H3zM12 3v18M3 12h18",
+  Six: "M3 3h18v18H3zM9 3v18M15 3v18M3 12h18",
   chat: "M3 4h18v13H9l-5 4v-4H3Z",
   main: "M2 11 12 2l10 9M5 9v12h14V9M10 21v-7h4v7",
   club: "M2 21a7 7 0 0 1 14 0M9 4a4 4 0 1 0 .01 8A4 4 0 0 0 9 4M16 5a4 4 0 0 1 0 7m1 3q5 0 5 6",

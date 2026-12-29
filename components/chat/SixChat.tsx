@@ -813,7 +813,7 @@ function SixContents(props: PublicChatProps) {
         <p role="status">{error || "Loading your cards…"}</p>
       ) : (
         <div className={styles.grid} data-menu={menu ?? undefined}>
-          {menu && <MultiNav shape={menu} rooms={allowedRooms} memberId={member?.id}
+          {menu && <MultiNav gainers={!!options?.gainersTable} shape={menu} rooms={allowedRooms} memberId={member?.id}
             isAdmin={props.isAdmin} studioHost={props.studioHost} studioMemberRooms={props.studioMemberRooms}
             live={liveRooms} active={touched} shown={layout.map(slot => slot?.type === "room" ? slot.source : slot?.type)}
             guard={guard} dms={props.canUseDms === false ? undefined : dms.show}
@@ -824,7 +824,8 @@ function SixContents(props: PublicChatProps) {
               setPicking(null);
               requestAnimationFrame(() => {
                 const pane = root.current?.querySelector<HTMLElement>(`[data-menu-pane="${index + 1}"]`);
-                pane?.querySelector<HTMLElement>("textarea:not(:disabled), select, button:not(:disabled)")?.focus({ preventScroll: true });
+                const input = pane?.querySelector<HTMLElement>("textarea:not(:disabled)");
+                (input ?? pane?.querySelector<HTMLElement>("select, button:not(:disabled)"))?.focus({ preventScroll: true });
               });
             }}
           />}

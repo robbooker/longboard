@@ -1906,3 +1906,7 @@
 :is([data-theme="juniper"], [data-theme="linden"]) .warnMark { color: #fff; }
 :is([data-theme="juniper"], [data-theme="linden"]) .heroNumber { letter-spacing: -0.025em; }
 :is([data-theme="juniper"], [data-theme="linden"]) .desk { --desk-mono: ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; }
+
+[data-theme="rowan"] .desk { --desk-mono:var(--chat-font-ui); font-variant-numeric:tabular-nums; }
+[data-theme="rowan"] .warnMark { color:var(--chat-bg); }
+[data-theme="rowan"] .heroNumber { letter-spacing:-.025em; }

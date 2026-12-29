@@ -49,7 +49,7 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
 export const COMPACT_LAYOUT = "(max-width: 1099px)";
 
 export type ChatHeaderProps = {
-  juniper?: { theme: string; host: HTMLElement | null; caption: string; online: Set<string>; messages: PublicChatMessage[]; search: (q: string) => void };
+  juniper?: { theme: string; jump: () => void; host: HTMLElement | null; caption: string; online: Set<string>; messages: PublicChatMessage[]; search: (q: string) => void };
   inlineDm: boolean;
   navTrigger: RefObject<HTMLButtonElement | null>;
   room: ChatRoom;
@@ -668,7 +668,7 @@ function ChatHeader({
   if (phone) {
     const page = !inlineDm && pageTitle !== null;
     const title = inlineDm ? (dmView ?? "Direct message") : page ? pageTitle : searchOpen ? "Search" : juniper && room === "main" ? "LB Room" : roomTitle;
-    const subtitle = inlineDm ? "Direct message" : aiPage ? "Private to you" : page ? "Page" : searchOpen ? `From ${roomTitle}` : juniper && !roomPaused ? juniper.caption : presence;
+    const subtitle = inlineDm ? "Direct message" : aiPage ? "Private to you" : page ? "Page" : searchOpen ? `From ${roomTitle}` : juniper && juniper.theme !== "rowan" && !roomPaused ? juniper.caption : presence;
     return (
       <>
         <header
@@ -1090,12 +1090,13 @@ function ChatHeader({
             onClick={openInfoOrSettings}
           >
             {juniper?.host && !inlineDm && !pageTitle && !searchOpen
-              ? <Members theme={juniper.theme} online={juniper.online} messages={juniper.messages} />
+              ? <Members theme={juniper.theme} count={presenceReady ? chatterCount : undefined} online={juniper.online} messages={juniper.messages} />
               : <ChatIcon name="info" size={18} />}
           </button>
         )}
         {juniper?.host ? createPortal(
-          <Bar theme={juniper.theme} view="Single" search={juniper.search}>{bell}{help}{menu}</Bar>, juniper.host
+          <Bar theme={juniper.theme} view="Single" search={juniper.search} jump={juniper.jump}
+            locationLabel={inlineDm ? dmView ?? "Direct messages" : pageTitle ?? (searchOpen ? "Search" : room === "main" ? "LB Room" : roomTitle)}>{juniper.theme === "rowan" && unreadDms}{bell}{help}{menu}</Bar>, juniper.host
         ) : <>{help}{bell}{menu}</>}
       </div>
     </header>

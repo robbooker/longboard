@@ -199,3 +199,7 @@
     transform: none;
   }
 }
+
+[data-theme="rowan"].shell .card { background:var(--chat-panel); border:1px solid var(--chat-line); border-radius:8px; box-shadow:none; }
+[data-theme="rowan"].shell .card:hover { border-color:var(--chat-palm-fill); background:var(--chat-panel-raised); }
+[data-theme="rowan"].shell .backLink { border-radius:5px; }

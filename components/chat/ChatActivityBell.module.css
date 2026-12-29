@@ -55,3 +55,12 @@
 [data-theme="linden"] .panel{border-radius:8px;box-shadow:0 0 0 1px rgba(52,62,92,.05),0 7px 14px rgba(52,62,92,.12),0 3px 6px rgba(0,0,0,.08)}
 [data-theme="linden"] .panel .filters button{border-radius:6px}
 [data-theme="linden"] .panel .filters button[aria-pressed=true]{background:var(--chat-palm-fill);border-color:var(--chat-palm-fill);color:var(--chat-on-fill)}
+
+[data-theme="rowan"] .bell { border-radius:6px; color:var(--chat-muted); }
+[data-theme="rowan"] .panel { border:1px solid var(--chat-line); border-radius:8px; background:var(--chat-panel-raised); box-shadow:0 12px 32px #0008; }
+[data-theme="rowan"] .panel .filters button { min-height:36px; border-radius:5px; }
+[data-theme="rowan"] :is(.badge,.panel .filters button[aria-pressed=true]) { color:white; background:var(--chat-palm-fill); }
+[data-theme="rowan"] .badge[data-important=true] { background:#bd2040; }
+
+[data-theme="rowan"] .root { font-family:var(--chat-font-ui); }
+@media(pointer:coarse) { [data-theme="rowan"] .panel .filters button { min-height:44px; } }

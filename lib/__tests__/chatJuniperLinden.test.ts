@@ -165,6 +165,17 @@ const linden = measure("linden");
 const rowan = measure("rowan");
 const alder = measure("alder");
 
+for (const [surface, color] of Object.entries({
+  active: "#1b1d30", selected: "#1b1c1f", hover: "#1c1d21", control: "#24262c", mention: "#202137",
+})) {
+  for (const token of ["--chat-text", "--chat-muted", "--chat-dim", "--chat-palm", "--chat-error", "--chat-success"])
+    rowan.pairs[token + " on " + surface] = contrast(rowan.t(token), hex(color));
+  rowan.pairs["bright text on " + surface] = contrast(hex("#f7f8f8"), hex(color));
+}
+rowan.pairs["on air"] = contrast(rowan.t("--chat-error"), hex("#341a1d"));
+rowan.pairs["phone gain"] = contrast(rowan.t("--chat-success"), hex("#14251f"));
+rowan.pairs["logo gradient end"] = contrast(WHITE, hex("#4b55b8"));
+alder.pairs["blue toolbar"] = contrast(WHITE, alder.t("--chat-palm-fill"));
 for (const [name, look] of Object.entries({ rowan, alder })) {
   describe(name, () => {
     it.each(Object.entries(look.pairs))("%s reaches 4.5:1", (_, ratio) => {
