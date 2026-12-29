@@ -5,10 +5,14 @@ import { DESIGN_VOTE_ENTRIES, DESIGN_VOTE_OFFER_ON, DESIGN_VOTE_OFFER_URL, DESIG
 import { DESIGN_VOTE_CLOSES_AT, DESIGN_VOTE_PRIZE_LINE, DESIGN_VOTE_RULES, DESIGN_VOTE_RULES_FINAL, DESIGN_VOTE_RULES_TITLE, DESIGN_VOTE_SPONSOR, designVoteClosesLabel } from "@/content/designVoteRules";
 import { designVoteContentProblems } from "../designVote/ballot";
 import { designVoteEnded, designVoteFlags, designVoteOfferUrl } from "../designVote/flags";
+import { extractTrackingFromUrl } from "../webinar/firstTouch";
+import { SECOND_PAYCHECK_WEBINAR } from "../webinar/secondPaycheck";
 
 // Checks the two content files as they are today. Whoever swaps in the real screens, designs and
 // rules gets told here, in plain words, if something is off.
 const root = process.cwd();
+const briefingCloses = Date.parse(SECOND_PAYCHECK_WEBINAR.closesAtIso ?? "");
+const whileOpen = briefingCloses - 1000;
 
 describe("content/designVote.ts", () => {
   it("has no mistakes (ids, screens, pictures, nothing that gives a style away)", () => {
@@ -74,13 +78,35 @@ describe("content/designVote.ts", () => {
     delete process.env.DESIGN_VOTE_TEST_FLAGS;
     const during = Date.parse(DESIGN_VOTE_CLOSES_AT) - 1000;
     expect(designVoteFlags(during)).toEqual({ open: DESIGN_VOTE_OPEN, reveal: DESIGN_VOTE_REVEAL, rulesFinal: DESIGN_VOTE_RULES_FINAL, ended: false });
-    expect(designVoteOfferUrl()).toBe(DESIGN_VOTE_OFFER_ON ? DESIGN_VOTE_OFFER_URL : null);
+    expect(designVoteOfferUrl(whileOpen)).toBe(DESIGN_VOTE_OFFER_ON ? DESIGN_VOTE_OFFER_URL : null);
     if (before !== undefined) process.env.DESIGN_VOTE_TEST_FLAGS = before;
   });
 
   it("the vote is open, with names for finished voters, final rules, and the offer card linking to the video page", () => {
     expect([DESIGN_VOTE_OPEN, DESIGN_VOTE_REVEAL, DESIGN_VOTE_RULES_FINAL, DESIGN_VOTE_OFFER_ON]).toEqual([true, true, true, true]);
-    expect(DESIGN_VOTE_OFFER_URL).toBe("/webinar");
+    // The briefing's own page, tagged so its sign-ups are credited to the vote on the registrations page.
+    const [path, query] = DESIGN_VOTE_OFFER_URL.split("?");
+    expect(path).toBe("/webinar");
+    expect(extractTrackingFromUrl(query)).toEqual({ utm_source: "robbooker", utm_medium: "design_vote", utm_campaign: "second_paycheck_20261218", utm_content: "design_vote" });
+  });
+
+  it("the offer card goes away when the briefing closes, while the vote is still open", () => {
+    const before = process.env.DESIGN_VOTE_TEST_FLAGS;
+    delete process.env.DESIGN_VOTE_TEST_FLAGS;
+    expect(briefingCloses).toBeLessThan(Date.parse(DESIGN_VOTE_CLOSES_AT));
+    expect([designVoteOfferUrl(briefingCloses - 1), designVoteOfferUrl(briefingCloses)]).toEqual([DESIGN_VOTE_OFFER_URL, null]);
+    expect(designVoteFlags(briefingCloses)).toMatchObject({ open: true, ended: false });
+    // The browser test's switch: both stay open after their closing times, outside production only.
+    const after = Date.parse(DESIGN_VOTE_CLOSES_AT) + 60_000;
+    process.env.DESIGN_VOTE_TEST_FLAGS = "in-date";
+    expect([designVoteFlags(after).ended, designVoteOfferUrl(after)]).toEqual([false, DESIGN_VOTE_OFFER_URL]);
+    const env = process.env as Record<string, string | undefined>;
+    const node = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    expect([designVoteFlags(after).ended, designVoteOfferUrl(after)]).toEqual([true, null]);
+    env.NODE_ENV = node;
+    if (before === undefined) delete process.env.DESIGN_VOTE_TEST_FLAGS;
+    else process.env.DESIGN_VOTE_TEST_FLAGS = before;
   });
 
   it("closes by itself: open through the closing minute, ended from the minute after", () => {
@@ -101,10 +127,10 @@ describe("content/designVote.ts", () => {
     // Outside production the test switches can also force each state the other way.
     env.DESIGN_VOTE_TEST_FLAGS = "closed,no-reveal,draft-rules,ended,no-offer";
     expect(designVoteFlags(during)).toEqual({ open: false, reveal: false, rulesFinal: false, ended: true });
-    expect(designVoteOfferUrl()).toBeNull();
+    expect(designVoteOfferUrl(whileOpen)).toBeNull();
     env.NODE_ENV = "production";
     expect(designVoteFlags(during)).toEqual({ open: DESIGN_VOTE_OPEN, reveal: DESIGN_VOTE_REVEAL, rulesFinal: DESIGN_VOTE_RULES_FINAL, ended: false });
-    expect(designVoteOfferUrl()).toBe(DESIGN_VOTE_OFFER_ON ? DESIGN_VOTE_OFFER_URL : null);
+    expect(designVoteOfferUrl(whileOpen)).toBe(DESIGN_VOTE_OFFER_ON ? DESIGN_VOTE_OFFER_URL : null);
     env.NODE_ENV = before.node;
     if (before.flags === undefined) delete env.DESIGN_VOTE_TEST_FLAGS;
     else env.DESIGN_VOTE_TEST_FLAGS = before.flags;

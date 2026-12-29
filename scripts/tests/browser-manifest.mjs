@@ -50,6 +50,8 @@ export const PRESETS = {
   // #663: the sidebar as members get it (groups start folded); every other test starts with them open.
   sidebarFolded: { NEXT_PUBLIC_CHAT_SIDEBAR_START: 'folded' },
   tourLaunch: { CHAT_TOUR_FIXTURE_DAY: '2024-01-01' },
+  // The design vote closes on Jan 8, 2027 and its video on Jan 2: this keeps the vote's test running after both.
+  designVoteInDate: { DESIGN_VOTE_TEST_FLAGS: 'in-date' },
   // Goal Grid Tips: a made-up key so Tips are on; chat-goal-grid-preload.mjs answers generativelanguage.googleapis.com.
   goalGridTips: { GEMINI_API_KEY: 'synthetic-gemini-key-never-a-production-secret' },
   cron: { CRON_SECRET: 'synthetic-local-cron' },
@@ -575,7 +577,7 @@ export const TESTS = [
   // a forged pick refused, tall phone pictures never cropped, the finished page (code names only once finished, runners-up,
   // every design, how everyone voted, the one question, the prize draw, the offer card), a phone, no code name or email
   // in anything an unfinished voter's browser is sent, results and the CSV file for admins only, the draw shut until voting closes.
-  { name: 'chat-design-vote', area: 'designvote', timeout: 600 },
+  { name: 'chat-design-vote', area: 'designvote', env: ['designVoteInDate'], timeout: 600 },
   // Goal Grid (/chat/goal-grid): fill cells (an area's two linked cells), keys, done, Saved, a reload keeps it; Tips with the
   // model stood in for (chat-goal-grid-preload.mjs): Add to grid fills the next empty cell, a friendly failure, what was sent;
   // zoom, Start over's two steps, print on one page; and on a phone the Grid and Tips tabs.
