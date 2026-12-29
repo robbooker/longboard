@@ -621,6 +621,7 @@ try{
    for(const [where,family] of Object.entries(f))assert.doesNotMatch(family??'',/mono|JetBrains/i,`phone ${where} is not monospace: ${family}`);
    assert.ok((await overflow(page))<=0,'room: no sideways scroll on a phone');
    if(L.id==='alder'){
+    await page.waitForSelector('header[data-phone="true"]',{timeout:30000});
     assert.equal(await page.$eval('header[data-phone="true"]',e=>getComputedStyle(e).backgroundColor),'rgb(21, 101, 192)');
     assert.equal(await page.$eval('textarea[aria-label^="Message "]',e=>getComputedStyle(e.parentElement).borderRadius),'28px');
    }
