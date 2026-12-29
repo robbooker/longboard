@@ -363,7 +363,8 @@ export const TESTS = [
   // The same card during a Studio broadcast, for a member: its own stand-in for the Studio's LiveKit connection.
   { name: 'chat-studio-card', area: 'studio', fixture: 'none' },
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
-  { name: 'chat-multiview-theme', fixture: 'none' },
+  // Its messages are 10, 20 and 30 minutes old: just after midnight a date line would sit between them.
+  { name: 'chat-multiview-theme', fixture: 'none', clock: '12:00' },
   { name: 'chat-juniper-layout', area: 'juniper', fixture: 'none' },
   // #660: the Unread DMs button and the Direct messages card in Quad, Six and on a phone.
   { name: 'chat-multiview-dms', area: 'dms', fixture: 'none' },
