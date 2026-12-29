@@ -75,3 +75,23 @@
 [data-theme="juniper"] .bar :is(.add,.send,.mic){width:44px;height:44px}
 [data-theme="juniper"] .bar:has(textarea:focus-visible) .field{outline:none}
 [data-theme="juniper"][data-pane="true"] .bar:not(:focus-within){background:var(--chat-panel-raised);box-shadow:none;border-color:transparent}
+
+.editField { position: relative; }
+.styleTools {
+  position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 6;
+  display: flex; flex-wrap: wrap; width: max-content; max-width: 100%; box-sizing: border-box;
+  padding: 2px; border: 1px solid var(--chat-line); border-radius: 10px;
+  background: var(--chat-panel); color: var(--chat-text); box-shadow: 0 4px 14px var(--chat-shadow);
+}
+.styleTools button {
+  min-width: 36px; min-height: 36px; border: none; border-radius: 7px; cursor: pointer;
+  padding: 0; background: transparent; color: inherit; font: calc(16px * var(--chat-text-scale, 1)) var(--chat-font-ui);
+}
+.styleTools button:hover { background: var(--chat-palm-soft); }
+.styleTools button[aria-pressed="true"] { background: var(--chat-palm-fill, var(--chat-palm)); color: var(--chat-on-fill, #102017); }
+.styleTools button:focus-visible { outline: 2px solid var(--chat-palm); }
+@media (pointer: coarse) {
+  .styleTools { position: static; order: 5; flex: 1 0 100%; justify-content: center; box-shadow: none; border: 0; padding: 0; }
+  .styleTools button { min-width: 44px; min-height: 44px; }
+  .bar:has(.styleTools), .bar .field:has(.styleTools) { border-radius: 14px; }
+}

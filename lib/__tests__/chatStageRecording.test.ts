@@ -271,3 +271,7 @@ describe("the player card", () => {
     expect(recordingVideosFromText("club", `Watch ${YT}`)).toEqual([]);
   });
 });
+
+it("reads the styled recording address when attaching a broadcast on the server", () => {
+  expect(stageRecordingFromPost("lb-recordings", "**Morning show https://youtu.be/dQw4w9WgXcQ**")?.url).toBe(YT);
+});

@@ -1,4 +1,5 @@
 "use client";
+import { StyleTextarea } from "./TextStyleTools";
 import {
   useEffect,
   useId,
@@ -45,6 +46,7 @@ export default function MentionTextarea({
   }, true);
   const localRef = useRef<HTMLTextAreaElement>(null);
   const ref = inputRef ?? localRef;
+  const tagged = useMentionMembers(value);
   const listId = useId();
   const [cursor, setCursor] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -81,7 +83,7 @@ export default function MentionTextarea({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, buddyEnabled, nameVersion]);
+  }, [query, buddyEnabled, nameVersion, room]);
   function choose(person: Member) {
     if (!range) return;
     const next = insertMemberMention(value, range, person.display_name);
@@ -104,17 +106,19 @@ export default function MentionTextarea({
   }
   return (
     <>
-      <ComposerTags value={value} input={ref} />
-      <textarea
+      <ComposerTags value={value} input={ref} members={tagged} />
+      <StyleTextarea
+        mentionNames={[...tagged.keys()]}
+        listOpen={!!range && members.length > 0}
         {...props}
-        ref={ref}
+        inputRef={ref}
         value={value}
         aria-autocomplete={enabled ? "list" : undefined}
         aria-controls={members.length && range ? listId : undefined}
         aria-activedescendant={members.length && range ? `${listId}-${active}` : undefined}
-        onChange={(event) => {
-          onValue(event.target.value);
-          setCursor(event.target.selectionStart);
+        onValue={(next, position) => {
+          onValue(next);
+          setCursor(position);
           setDismissed(false);
           setActive(0);
         }}
@@ -219,8 +223,7 @@ const COPIED = [
   "borderBottomWidth",
   "borderLeftWidth",
 ] as const;
-function ComposerTags({ value, input }: { value: string; input: RefObject<HTMLTextAreaElement | null> }) {
-  const members = useMentionMembers(value);
+function ComposerTags({ value, input, members }: { value: string; input: RefObject<HTMLTextAreaElement | null>; members: ReturnType<typeof useMentionMembers> }) {
   const layer = useRef<HTMLDivElement>(null);
   const shown = members.size > 0;
   useLayoutEffect(() => {

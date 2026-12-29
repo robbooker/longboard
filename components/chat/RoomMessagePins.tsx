@@ -1,4 +1,5 @@
 "use client";
+import { plainChatText } from "@/lib/chatTextStyle";
 import { useId, useState } from "react";
 import type { RoomMessagePin } from "@/lib/chatRoomMessagePins";
 import type { PublicChatMessage } from "@/lib/publicChat";
@@ -47,11 +48,12 @@ function Pin({
   onOpen: (pin: RoomMessagePin, trigger: HTMLButtonElement) => void;
   controls: MessagePinControls;
 }) {
+  const preview = plainChatText(pin.preview, pin.clipped);
   const personalAi = pin.agent?.kind === "personal" ? pin.agent : undefined;
   const author = useChatDisplayName(pin.agent ? null : pin.memberId, pin.agent?.name ?? pin.authorLabel);
   const jumpLabel = personalAi
-    ? `Go to pinned message by ${author}, AI: ${pin.preview}`
-    : `Go to pinned message by ${author}: ${pin.preview}`;
+    ? `Go to pinned message by ${author}, AI: ${preview}`
+    : `Go to pinned message by ${author}: ${preview}`;
   return (
     <li data-pinned-message-id={pin.messageId}>
       <button
@@ -65,7 +67,7 @@ function Pin({
           <strong>{author}</strong>
           {personalAi && <AgentByline agent={personalAi} />}
         </div>
-        <span className={styles.preview}>{pin.preview}</span>
+        <span className={styles.preview}>{preview}</span>
       </button>
       {controls.canManagePins && (
         <button

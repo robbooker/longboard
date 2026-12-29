@@ -1,4 +1,5 @@
 "use client";
+import { chatPreviewText } from "@/lib/chatTextStyle";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { isAnnouncementRoom, isRecordingRoom, type ChatRoom } from "@/lib/publicChat";
@@ -383,11 +384,11 @@ function Bell({
                         }`}
                   </strong>
                   <span className={styles.preview}>
-                    {live ? `${stageLiveLine(live.roomName)} ${live.label}` : n.preview || "Shared an attachment"}
+                    {live ? `${stageLiveLine(live.roomName)} ${live.label}` : chatPreviewText(n.preview || "") || "Shared an attachment"}
                   </span>
                   {n.category === "reply" && (
                     <span className={styles.context}>
-                      Reply to: {n.parentPreview || "An attachment or deleted message"}
+                      Reply to: {chatPreviewText(n.parentPreview || "", 96) || "An attachment or deleted message"}
                     </span>
                   )}
                 </>
@@ -460,7 +461,7 @@ function Bell({
                       DM – {dm.name} – {dm.pending ? "sent a request" : "sent a message"}{" "}
                       {dm.unread > 0 && <span className={styles.badge}>{dm.unread}</span>}
                     </strong>
-                    <span className={styles.preview}>{dm.preview || "Open conversation"}</span>
+                    <span className={styles.preview}>{chatPreviewText(dm.preview || "") || "Open conversation"}</span>
                   </button>
                   {dm.unread === 0 ? (
                     <span className={styles.read}>Read</span>
@@ -497,7 +498,7 @@ function Bell({
                     <ReactionIcon notification={n} />
                     <span className={styles.reactionLabel}>{CHAT_REACTION_LABELS[n.emoji]}</span>
                   </strong>
-                  <span className={styles.preview}>{n.preview || "Shared an attachment"}</span>
+                  <span className={styles.preview}>{chatPreviewText(n.preview || "") || "Shared an attachment"}</span>
                   <span className={styles.context}>Reaction to your message</span>
                 </button>
                 {n.read ? (

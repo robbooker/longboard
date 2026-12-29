@@ -1,4 +1,7 @@
 "use client";
+import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
+import { StyleTextarea } from "./TextStyleTools";
+import StyledText from "./StyledText";
 import { noteChatDmSignalExpected } from "@/lib/chatRealtimeDm";
 import ComposerLinkPreview from "./ComposerLinkPreview";
 import { useRef, useState, type ReactNode } from "react";
@@ -54,7 +57,7 @@ export default function DirectMessageActions({
           target: conversationId,
           messageId: message.id,
           expectedRevision: next === "edit" ? revision : (message.revision ?? 0),
-          body,
+          body: next === "edit" ? tidyTextStyles(body) : body,
         }),
       });
       const result = await response.json();
@@ -126,10 +129,10 @@ export default function DirectMessageActions({
           {action === "edit" ? (
             <>
               <label htmlFor={`dm-edit-${message.id}`}>Message</label>
-              <textarea
+              <StyleTextarea
                 id={`dm-edit-${message.id}`}
                 value={body}
-                onChange={(event) => setBody(event.target.value)}
+                onValue={setBody}
                 rows={5}
                 autoFocus
                 disabled={busy}
@@ -147,7 +150,7 @@ export default function DirectMessageActions({
           ) : (
             <>
               <p>This replaces the message with “Message deleted” for both people. This cannot be undone.</p>
-              <blockquote>{message.body}</blockquote>
+              <blockquote><StyledText text={message.body} /></blockquote>
             </>
           )}
           {error && <p role="alert">{error}</p>}

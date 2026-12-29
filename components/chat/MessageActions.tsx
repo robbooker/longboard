@@ -1,4 +1,7 @@
 "use client";
+import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
+import { StyleTextarea } from "./TextStyleTools";
+import StyledText from "./StyledText";
 import { isPollBody } from "@/lib/chatPollsText";
 import ComposerLinkPreview from "./ComposerLinkPreview";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -99,7 +102,7 @@ export default function MessageActions({
           action: next,
           room,
           messageId: message.id,
-          body,
+          body: next === "edit" ? tidyTextStyles(body) : body,
           expectedBody: original,
           expectedRevision: next === "edit" ? revision : (message.revision ?? 0),
         }),
@@ -189,10 +192,10 @@ export default function MessageActions({
             {action === "edit" ? (
               <>
                 <label htmlFor={`edit-${instanceId}`}>Message</label>
-                <textarea
+                <StyleTextarea
                   id={`edit-${instanceId}`}
                   value={body}
-                  onChange={(event) => setBody(event.target.value)}
+                  onValue={setBody}
                   rows={5}
                   autoFocus
                   onKeyDown={(event) => {
@@ -209,7 +212,7 @@ export default function MessageActions({
             ) : (
               <>
                 <p>This removes the message from the room and search. This cannot be undone.</p>
-                <blockquote>{message.body}</blockquote>
+                <blockquote><StyledText text={message.body} /></blockquote>
               </>
             )}
             {error && <p role="alert">{error}</p>}

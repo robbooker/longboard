@@ -1,3 +1,4 @@
+import { chatPreviewText } from "./chatTextStyle";
 import type { ChatActivity } from "./chatActivity";
 import { changeLabel, priceLabel } from "./chatGainersFacts";
 import { isStageNoticeStoredAuthor, stageLiveNotice } from "./chatStageNotice";
@@ -207,7 +208,7 @@ export function diffChatToasts(
           id: `mention:${item.id}`,
           kind: "mentions",
           title: `${item.author} in ${roomLabel(item.room)}`,
-          text: item.preview || "Shared an attachment",
+          text: chatPreviewText(item.preview || "") || "Shared an attachment",
           target: {
             type: "mention",
             id: item.id,
@@ -232,7 +233,7 @@ export function diffChatToasts(
         id: `dm:${dm.id}:${dm.throughSeq}`,
         kind: "mentions",
         title: dm.name,
-        text: dm.preview || "Open conversation",
+        text: chatPreviewText(dm.preview || "") || "Open conversation",
         target: {
           type: "dm",
           id: dm.id,

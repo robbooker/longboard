@@ -148,6 +148,15 @@ On a large screen the replies open in a side panel next to the room. On a smalle
 
 There are no replies in Gainers, Recordings or What's New?. In announcement rooms, only admins can start replies.
 
+## Text styles
+Select words in a room, reply, private message or edit box. Choose B for bold, I for italic or S
+to cross them out. Choose the same button again to take that style off. On a phone the buttons
+appear below the message. You can also open + and choose Bold, italic, strikethrough before typing.
+In a private chat with your bot, use the three dots. Close the buttons with × or Escape.
+
+On a computer use Ctrl+B, Ctrl+I or Ctrl+Shift+X. On a Mac use Command in place of Ctrl.
+The marks around the words stay visible while you type. Send the message to see the styles.
+
 ## Reactions
 
 Choose Add reaction on a message, then Like, Heart, Laughing, Hand clap, Congratulations or Rob. It appears when you hover over a message on a computer. Choose a reaction already showing to add yours, and choose it again to take yours off. To see everyone who reacted, press and hold it on a touch screen, or press Shift+F10 on a keyboard. You can react in DMs too.
