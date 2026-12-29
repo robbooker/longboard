@@ -6,3 +6,8 @@
 [data-theme="linden"] .button.button{border-color:transparent;border-radius:6px;background:var(--chat-panel);color:var(--chat-text);box-shadow:0 0 0 1px rgba(52,62,92,.16),0 1px 1px rgba(0,0,0,.08)}
 
 [data-theme="rowan"] .button.button { border-radius:5px; border-color:var(--chat-line); background:var(--chat-panel-raised); color:var(--chat-text); box-shadow:none; }
+/* Alder */
+[data-theme="alder"] .button.button {
+  border-color: transparent; border-radius: 50%; background: var(--chat-panel); color: var(--chat-palm);
+  min-width: var(--alder-target); min-height: var(--alder-target); box-shadow: var(--alder-shadow);
+}

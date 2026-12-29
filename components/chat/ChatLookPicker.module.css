@@ -38,3 +38,6 @@
 .look .swatch[data-theme="rowan"] { border-radius:6px; }
 .look .swatch[data-theme="rowan"] .panel { border-radius:4px; }
 .look .swatch[data-theme="rowan"] .accent { border-radius:3px; }
+/* Alder */
+.look .swatch[data-theme="alder"] { border-radius: 4px; border-top: 6px solid var(--chat-palm-fill); padding-top: 3px; }
+.swatch[data-theme="alder"] :is(.panel,.accent) { border-radius: 3px; }

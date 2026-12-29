@@ -26,13 +26,14 @@
 //   (with --before: t407-before-*.png, no checks).
 import {build} from 'esbuild';
 import {createServer} from 'node:http';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import puppeteer from 'puppeteer';
 const args=process.argv.slice(2),arg=n=>args.includes(n)?args[args.indexOf(n)+1]:null,shots=arg('--shots')||process.env.CHAT_SHOT_DIR||process.env.SCREENS,before=args.includes('--before'),quadShotOnly=false;
+if(shots)await mkdir(shots,{recursive:true});
 // --root <checkout> bundles another checkout's components (used for before pictures; --before skips the checks).
 const root=arg('--root')||new URL('../../',import.meta.url).pathname,dir=await mkdtemp(join(tmpdir(),'six-test-'));
 const member={id:'11111111-1111-4111-8111-111111111111',display_name:'Alice',accepts_requests:true};
@@ -81,7 +82,7 @@ const server=createServer(async(req,res)=>{
  if(['/bundle.js','/bundle.css'].includes(req.url)){res.setHeader('Content-Type',req.url.endsWith('css')?'text/css':'text/javascript');return res.end(await readFile(join(dir,req.url.slice(1))));}
  if(req.url==='/chat-sw.js'){res.setHeader('Content-Type','text/javascript');return res.end('');}
  // Linden's font, served as the app serves it (public/fonts), and counted: no other theme asks for it.
- if(['/fonts/inter/Inter-var-latin.woff2','/fonts/figtree/Figtree-var-latin.woff2'].includes(req.url)){fontRequests.push(req.url);res.setHeader('Content-Type','font/woff2');return res.end(await readFile(join(root,'public',req.url)));}
+ if(['/fonts/inter/Inter-var-latin.woff2','/fonts/figtree/Figtree-var-latin.woff2','/fonts/roboto/Roboto-var-latin.woff2','/fonts/roboto/RobotoMono-var-latin.woff2'].includes(req.url)){fontRequests.push(req.url);res.setHeader('Content-Type','font/woff2');return res.end(await readFile(join(root,'public',req.url)));}
  if(req.url.startsWith('/api/chat/card-layout')){
   if(layoutStatus!==200)return send({error:'layout_unavailable'},layoutStatus);
   if(req.method==='GET')return send({layout:saved?saved.map(c=>allowed(c)?c:null):null,saved:!!saved});
@@ -243,6 +244,7 @@ try{
    {id:'juniper',label:'Juniper',tint:'rgb(220, 22, 80)',ring:/^rgb\(220, 22, 80\) 0px 0px 0px 2px, rgba\(220, 22, 80, 0\.18\) 0px 10px 28px 0px$/,radius:'20px',font:/^"Juniper Figtree", /,file:'/fonts/figtree/Figtree-var-latin.woff2',rules:['data-chat-juniper-font']},
    {id:'linden',label:'Linden',tint:'rgb(75, 95, 230)',ring:/^rgb\(75, 95, 230\) 0px 0px 0px 2px, rgba\(75, 95, 230, 0\.2\) 0px 0px 0px 6px, /,radius:'8px',font:/^"Linden Inter", /,file:'/fonts/inter/Inter-var-latin.woff2',rules:['data-chat-juniper-font','data-chat-linden-font']},
    {id:'rowan',label:'Rowan',tint:'rgb(94, 106, 210)',ring:/^rgba\(94, 106, 210, 0\.22\) 0px 0px 0px 3px$/,radius:'8px',font:/^"Rowan Inter", /,file:'/fonts/inter/Inter-var-latin.woff2',rules:['data-chat-linden-font','data-chat-rowan-font']},
+   {id:'alder',label:'Alder',tint:'rgb(21, 101, 192)',ring:/^rgb\(21, 101, 192\) 0px 0px 0px 1px, /,radius:'6px',font:/^"Alder Roboto", /,file:'/fonts/roboto/Roboto-var-latin.woff2',rules:['data-chat-rowan-font','data-chat-alder-font']},
   ]){
    await p.setViewport({width:1440,height:900});
    await p.goto(base+'/chat/quad');await p.waitForSelector('select');await dmShown(p);await pause(300);
@@ -255,7 +257,7 @@ try{
    // Juniper is picked first on a page opened in Clean, so nothing has asked for Linden's file by then;
    // Linden is picked on a page that opened in Juniper, so that page has both rules.
    await p.evaluate(()=>document.fonts.ready);await pause(300);
-   assert.deepEqual(await p.evaluate(()=>['data-chat-juniper-font','data-chat-linden-font','data-chat-rowan-font'].flatMap(a=>[...document.querySelectorAll(`style[${a}]`)].map(()=>a))),L.rules,`${L.label}: the font rules`);
+   assert.deepEqual(await p.evaluate(()=>['data-chat-juniper-font','data-chat-linden-font','data-chat-rowan-font','data-chat-alder-font'].flatMap(a=>[...document.querySelectorAll(`style[${a}]`)].map(()=>a))),L.rules,`${L.label}: the font rules`);
    assert.ok(fontRequests.includes(L.file),`${L.label}: its font file ${fontRequests}`);
    if(L.id==='juniper')assert.ok(!fontRequests.includes('/fonts/inter/Inter-var-latin.woff2'),'nothing before Linden asks for its font');
    const lightLook=async where=>{
@@ -270,6 +272,11 @@ try{
     const all=await panes(),typing=all.filter(x=>x.typing);
     assert.equal(typing.length,1,`${where}: one pane holds the keyboard ${JSON.stringify(all)}`);
     assert.equal(typing[0].edge,L.tint,`${where}: the pane being typed in has the accent edge`);
+    if(L.id==='alder'){
+     assert.equal(await p.$$eval('[data-menu-pane][data-current]',els=>els.length),1);
+     assert.equal(await p.$eval('[data-current] > header',e=>getComputedStyle(e).backgroundColor),'rgb(227, 242, 253)');
+     assert.ok(await p.$eval('[data-current] > header',e=>e.innerText.includes('TYPING HERE')));
+    }
     assert.match(typing[0].ring,L.ring,`${where}: and its ring`);
     for(const other of all.filter(x=>!x.typing)){assert.notEqual(other.edge,L.tint,`${where}: no accent edge on the other panes`);assert.doesNotMatch(other.ring,L.ring,`${where}: no ring on the other panes`);}
     assert.ok(all.every(x=>x.radius===L.radius),`${where}: ${L.radius} panes ${JSON.stringify(all.map(x=>x.radius))}`);
@@ -277,7 +284,12 @@ try{
    await lightLook(`Quad in ${L.label}`);
    await linedUp(p,`Quad in ${L.label}`);
    if(L.id==='rowan')assert.deepEqual((await panes()).map(x=>x.edge===L.tint),[true,false,false,false],'first pane is the initial destination');
-   else assert.ok((await panes()).every(x=>!x.typing&&x.edge!==L.tint),`${L.label}: no pane is marked before one is typed in`);
+   else if(L.id==='alder'){
+    const initial=await panes();
+    assert.ok(initial.every(x=>!x.typing));
+    assert.deepEqual(initial.map(x=>x.edge===L.tint),[true,false,false,false]);
+    assert.ok(fontRequests.includes('/fonts/roboto/RobotoMono-var-latin.woff2'));
+   }else assert.ok((await panes()).every(x=>!x.typing&&x.edge!==L.tint),`${L.label}: no pane is marked before one is typed in`);
    await box('section[aria-label^="Pane 1:"]');await p.keyboard.type('Typing in pane one');await pause(300);
    await marked(`Quad in ${L.label}`);
    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0,`Quad in ${L.label}: no sideways scroll`);

@@ -86,3 +86,8 @@
 [data-theme="rowan"] .footer button[aria-pressed=true] { background:#202137; border-color:var(--chat-palm-fill); color:var(--chat-palm); }
 [data-theme="rowan"] :is(.picker,.details) { border-radius:8px; background:var(--chat-panel-raised); border-color:var(--chat-line); box-shadow:0 10px 24px #0008; }
 @media(pointer:coarse) { [data-theme="rowan"] :is(.footer button,.options button,.details > button) { min-height:44px; min-width:44px; } }
+/* Alder */
+[data-theme="alder"] .footer button { background: var(--chat-panel); border-radius: 20px; min-height: var(--alder-target); }
+[data-theme="alder"] .footer button[aria-pressed=true] { border-color: var(--chat-palm-fill); background: var(--alder-tint); color: var(--chat-palm); }
+[data-theme="alder"] :is(.picker,.details) { border-radius: 6px; background: var(--chat-panel); box-shadow: var(--alder-shadow); }
+[data-theme="alder"] :is(.picker,.details) button { border-radius: 4px; min-height: var(--alder-target); }

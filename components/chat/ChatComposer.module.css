@@ -84,3 +84,24 @@
 [data-theme="rowan"] .send[data-state="error"] { color:var(--chat-bg); }
 @media(pointer:fine) { [data-theme="rowan"] .input { font-size:calc(14px * var(--chat-text-scale, 1)); } }
 @media(pointer:coarse) { [data-theme="rowan"] :is(.mic,.send,.add) { width:44px; height:44px; } }
+/* Alder */
+[data-theme="alder"] .field { border-radius: 4px; background: var(--chat-panel); }
+[data-theme="alder"] .field:focus-within {
+  border-color: var(--chat-palm-fill); outline: 0; box-shadow: 0 0 0 1px var(--chat-palm-fill);
+}
+[data-theme="alder"] .field .input:focus-visible { outline: none; }
+[data-theme="alder"] :is(.add,.mic,.send) { min-height: var(--alder-target); min-width: var(--alder-target); border-radius: 4px; }
+[data-theme="alder"] .send { box-shadow: var(--alder-shadow); text-transform: uppercase; }
+[data-theme="alder"] .send:focus-visible { outline-color: var(--chat-on-fill); }
+@media (max-width: 760px) {
+  [data-theme="alder"] .field:not(:has([role="listbox"])):not(:has([data-voice-state]:not([data-voice-state="idle"]))) { border-radius: 28px; }
+  [data-theme="alder"] :is(.add,.mic,.send) { border-radius: 50%; }
+}
+@media (min-width: 761px) {
+  [data-theme="alder"] .send:not([hidden]) {
+    display: inline-flex; justify-content: center; gap: 6px; width: auto; padding-inline: 10px;
+    font: 500 calc(12px * var(--chat-text-scale, 1))/1 var(--chat-font-ui); letter-spacing: .04em;
+  }
+  [data-theme="alder"] .send .srOnly { position: static; width: auto; height: auto; clip-path: none; }
+  [data-theme="alder"] .send svg { order: 1; transform: rotate(90deg); }
+}

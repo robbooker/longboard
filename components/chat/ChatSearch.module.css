@@ -30,3 +30,11 @@
 [data-theme="rowan"] .results article { padding:12px 0; }
 [data-theme="rowan"] .results mark { background:#202137; color:var(--chat-palm); }
 @media(pointer:coarse) { [data-theme="rowan"] .search :is(button,input,select) { min-height:44px; } }
+/* Alder */
+[data-theme="alder"] .search :is(input,select,button) { border-radius: 4px; min-height: var(--alder-target); }
+[data-theme="alder"] .controls button {
+  background: var(--chat-palm-fill); color: var(--chat-on-fill); text-transform: uppercase; font-weight: 500;
+  border-color: transparent; box-shadow: var(--alder-shadow);
+}
+[data-theme="alder"] .controls button:focus-visible { outline-color: var(--chat-on-fill); }
+[data-theme="alder"] .results article[data-target="true"] { background: var(--alder-tint); box-shadow: inset 3px 0 var(--chat-palm-fill); }

@@ -83,3 +83,6 @@
 @media (prefers-reduced-motion:reduce) {
   [data-theme="rowan"] .bookLink:hover .cover { transform:none; transition:none; }
 }
+/* Alder */
+[data-theme="alder"] .cover { border-radius: 4px; box-shadow: var(--alder-shadow); }
+[data-theme="alder"] .bookLink:hover { color: var(--chat-palm); }
