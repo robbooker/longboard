@@ -1,0 +1,144 @@
+/* Alder */
+.host { display: none; }
+@media (min-width: 1100px) {
+  .host { display: block; position: absolute; inset: 0 0 auto; height: var(--top); z-index: 20; }
+}
+.bar, .logo, .bar nav, .bar form, .account, .profile, .faces, .phone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bar {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0 16px;
+  color: var(--chat-on-fill);
+  background: var(--chat-palm-fill);
+  box-shadow: 0 4px 8px rgba(0,0,0,.16), 0 2px 4px rgba(0,0,0,.12);
+  font: 500 calc(13px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui);
+}
+.brandSlot { margin-right: auto; white-space: nowrap; }
+.logo.logo {
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+  min-height: var(--alder-target);
+  font: 500 calc(19px * var(--chat-text-scale, 1))/1.1 var(--chat-font-ui);
+}
+.logo i {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: var(--chat-panel);
+  color: var(--chat-palm-fill);
+  border-radius: 4px;
+  font: 700 calc(14px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+}
+.bar form { flex: 0 1 360px; min-width: 98px; gap: 0; background: var(--alder-search); border-radius: 4px; }
+.bar input { flex: 1; min-width: 0; font: inherit; font-weight: 400; background: transparent; border: 0; color: inherit; }
+.bar input::placeholder { color: inherit; opacity: 1; }
+.bar form button { order: -1; }
+.bar nav { margin-right: auto; padding: 2px; gap: 0; border-radius: 4px; background: var(--chat-palm); }
+.bar nav a, .bar form button, .profile button,
+[data-theme="alder"] .bar :is(button[aria-label="Chat settings"], [aria-label="Ask Booker Bot"], [data-tour="bell"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--alder-target);
+  min-width: var(--alder-target);
+  width: auto;
+  padding: 0 6px;
+  background: transparent;
+  color: var(--chat-on-fill);
+  border: none;
+  border-radius: 4px;
+  font: inherit;
+  text-decoration: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+.bar nav a, .rail a, .phone :is(button,a) {
+  text-transform: uppercase;
+  font-size: calc(12px * var(--chat-text-scale, 1));
+  letter-spacing: .04em;
+  font-weight: 500;
+  padding-inline: clamp(6px, .8vw, 14px);
+}
+.bar nav a[aria-current] { background: var(--chat-panel); color: var(--chat-palm); box-shadow: var(--alder-shadow); }
+[data-theme="alder"] .bar [aria-label="Ask Booker Bot"] { background: var(--alder-search); border-radius: 24px; padding-inline: 12px; }
+@media (min-width: 1240px) {
+  .bar [aria-label="Ask Booker Bot"]::after { content: "Booker Bot"; white-space: nowrap; }
+}
+.bar nav a:not([aria-current]):hover, .bar form button:hover { background: var(--alder-search); }
+[data-theme="alder"] .bar :is(input,button,a):focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.face.face {
+  color: var(--chat-on-fill);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--chat-line);
+  font: 600 calc(12px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+}
+.faces { padding-left: 8px; gap: 0; }
+.faces .face { margin-left: -8px; border-color: var(--chat-panel); width: 26px; height: 26px; }
+.profile { position: relative; }
+.profile button { width: var(--alder-target); overflow: hidden; text-indent: -999px; }
+.profile .face { position: absolute; inset: 0; margin: auto; pointer-events: none; }
+.actions button {
+  width: 100%; display: block; cursor: pointer; padding: 8px; font: inherit;
+  min-height: var(--alder-target); text-align: left; border: 0; color: var(--chat-text); background: var(--chat-panel);
+}
+.actions button:hover { background: var(--alder-tint); }
+.rail {
+  position: absolute;
+  inset: var(--top) var(--gutter) 0 auto;
+  width: var(--rail-width);
+  padding: 16px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: auto;
+  font: 400 calc(13px * var(--chat-text-scale, 1))/1.45 var(--chat-font-ui);
+}
+.rail section { flex: none; background: var(--chat-panel); padding: 16px; box-shadow: var(--alder-shadow); border-radius: 4px; }
+.rail .table { flex: 1 0 auto; }
+.screen { display: grid; place-items: center; position: relative; height: 116px; border-radius: 4px; background: var(--chat-text); color: var(--chat-panel); }
+.screen b { position: absolute; top: 10px; left: 10px; }
+.screen b, .phone b, .typing {
+  background: var(--chat-error); color: var(--chat-on-fill); padding: 3px 6px; white-space: nowrap; border-radius: 3px;
+  text-transform: uppercase; letter-spacing: .04em; font: 600 calc(10px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui);
+}
+.rail footer, .table header, .table > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.rail footer { margin-top: 12px; }
+.rail footer, .table header { color: var(--chat-muted); }
+.rail footer strong, .table header strong { text-transform: uppercase; font-weight: 500; letter-spacing: .06em; }
+.rail a, .phone :is(button,a) {
+  display: inline-flex; align-items: center; justify-content: center; color: var(--chat-palm);
+  min-height: var(--alder-target); background: transparent; border: none; cursor: pointer; text-decoration: none;
+}
+.rail footer a { border: 1px solid var(--chat-palm-fill); border-radius: 4px; }
+.rail a:hover, .phone :is(button,a):hover { text-decoration: underline; }
+.table header a { padding-inline: 0; }
+.table > div { min-height: 40px; font-family: var(--alder-mono); border-bottom: 1px solid var(--chat-line); }
+.table > div:last-child { border-bottom: none; }
+.table small { color: var(--chat-muted); }
+.table b { flex: 1; color: var(--chat-palm); font-weight: 600; }
+.table [data-change] { min-width: 7ch; text-align: right; padding: 2px 6px; border-radius: 3px; }
+.table [data-change="up"] { background: var(--alder-gain); color: var(--chat-success); }
+.table [data-change="down"] { color: var(--chat-error); }
+.number { color: var(--chat-muted); font: 500 calc(11px * var(--chat-text-scale, 1))/1 var(--alder-mono); }
+.typing { display: none; background: var(--chat-palm-fill); align-items: center; gap: 4px; }
+[data-current] .typing { display: inline-flex; }
+.phone { padding: 0 12px; background: var(--alder-tint); color: var(--chat-text); font-size: calc(13px * var(--chat-text-scale, 1)); }
+.phone span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone :is(button,a) { margin-left: auto; }
+@media (max-width: 480px) {
+  .logo.logo { gap: 6px; font-size: calc(16px * var(--chat-text-scale, 1)); }
+  .logo i { width: 26px; height: 26px; font-size: calc(12px * var(--chat-text-scale, 1)); }
+}

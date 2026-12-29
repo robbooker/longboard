@@ -1,9 +1,10 @@
 "use client";
-import { studioLink } from "../juniper/layout";
+import { recentOnline, studioLink } from "../juniper/layout";
 import { Brand, Navigation } from "../juniper/lazy";
 import { chatAvatarColor } from "@/lib/chatAvatar";
 import type { ChatMember } from "@/lib/chatDirectMessages";
-import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
+import { AvatarTile } from "../ChatAvatar";
+import { CHAT_ROOMS, type ChatRoom, type PublicChatMessage } from "@/lib/publicChat";
 import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { DEV_BOARD_LINK, showFeaturesLink } from "@/lib/chatDevBoard";
 import { CHAT_USAGE_LINK, showChatUsageLink } from "@/lib/chatUsageLink";
@@ -97,6 +98,8 @@ type DmTarget = { id: string; name: string };
 
 export type RoomNavProps = FindActions & {
   juniper?: boolean;
+  layout?: string | null;
+  onlineRows?: { ids: Set<string>; messages: readonly PublicChatMessage[] };
   liveHere?: boolean;
   phoneWatch?: () => void;
   watchHost?: HTMLElement | null;
@@ -195,7 +198,7 @@ function roomInitials(label: string) {
 /** The room sidebar: pins, room groups, search, new DM and the DM list host. Members and
  * settings live in the info sheets (SIDEBAR-REST). */
 function RoomNav({
-  juniper, liveHere, watchHost, phoneWatch,
+  juniper, layout, onlineRows, liveHere, watchHost, phoneWatch,
   navRef,
   room,
   roomCaption,
@@ -543,7 +546,7 @@ function RoomNav({
               )}
             </span>
             {live === option.slug && (
-              <span className={styles.activityBadge}>{live === room ? "Live" : "On air"}</span>
+              <span className={styles.activityBadge} data-broadcast={layout === "rowan" || undefined}>{live === room && layout !== "rowan" ? "Live" : "On air"}</span>
             )}
             {roomNotifyLevel(roomLevels, option.slug) === "muted" && (
               <span className={styles.roomMuted} title="Muted" aria-label="Muted">
@@ -1067,6 +1070,9 @@ function RoomNav({
   const foldable = visible.filter(isSidebarFoldGroup);
   const collapse = foldable.some((id) => !folded.has(id));
   const conversation = !searchOpen && !inlineDm && !openPageId && !roomDenied;
+  const people = useMemo(() => onlineRows && conversation && !replyOpen
+    ? recentOnline(onlineRows.ids, onlineRows.messages, 8) : undefined,
+    [onlineRows, conversation, replyOpen]);
   const stageRooms = juniper ? shown.flatMap((id): SidebarProductRow[] =>
     id === "top" ? [{ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false }]
       : visibleGroups.find(group => group.fold === id)?.rows ?? []
@@ -1076,7 +1082,8 @@ function RoomNav({
     <nav
       ref={navRef}
       id="chat-room-navigation"
-      data-juniper-table={juniper && conversation && !replyOpen && showGainersPages || undefined}
+      data-juniper-table={layout === "juniper" && conversation && !replyOpen && showGainersPages || undefined}
+      data-layout-table={(layout === "rowan" || layout === "alder") && conversation && !replyOpen && (showGainersPages || !!people?.length) || undefined}
       className={styles.roomTabs}
       aria-label="Chat rooms"
       inert={sheetOpen || (mobileReplies && (!mobileNavOpen || (replyOpen && !inlineDm)))}
@@ -1093,7 +1100,7 @@ function RoomNav({
           navRef.current?.querySelectorAll<HTMLElement>(
             "a[href],button:not(:disabled),input:not(:disabled)",
           ) ?? [],
-        );
+        ).filter((control) => control.getClientRects().length > 0);
         const first = controls[0],
           last = controls[controls.length - 1];
         if (event.shiftKey && document.activeElement === first) {
@@ -1106,10 +1113,11 @@ function RoomNav({
         }
       }}
     >
+      {layout === "rowan" && <div className={styles.rowanBrand}><Brand theme={layout} /></div>}
       {(phone || phoneStart) && (
         <>
           <div className={styles.phoneListBar} data-tour="list-bar">
-            <h1>{juniper ? <Brand /> : "Chat"}</h1>
+            <h1>{juniper ? <Brand theme={layout ?? undefined} /> : "Chat"}</h1>
             {/* The bell and the ••• menu render here from the header (one instance each), once this is a phone. */}
             <div ref={phone ? setListBarHost : undefined} className={styles.phoneListActions} />
           </div>
@@ -1150,10 +1158,15 @@ function RoomNav({
         </Fragment>
       ))}
       {canArrange && <ArrangeButton open={arranging} onToggle={() => setSidebarArranging(!arranging)} />}
+      {layout === "rowan" && member && <button className={styles.rowanAccount}
+        onClick={() => window.dispatchEvent(new Event("chat-open-profile-settings"))}>
+        <AvatarTile memberId={member.id} path={member.avatar_path} name={member.display_name || "Member"} colorKey={member.id} />
+        {member.display_name || "Profile settings"} <ChatIcon name="settings" />
+      </button>}
     </nav>
     {/* After the navbar: it measures the navbar, which has to be on the page first. */}
     {juniper && (phone || !mobileReplies) && (
-      <Navigation rows={stageRooms} room={room} active={conversation}
+      <Navigation onlineRows={people} theme={layout ?? undefined} rows={stageRooms} room={room} active={conversation}
         navRef={navRef} onLive={showBroadcast}
         gainers={!!showGainersPages} stage={!!stageVideo} here={!!liveHere} known={known}
         watchHere={phoneWatch}

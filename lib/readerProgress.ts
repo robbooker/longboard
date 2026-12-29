@@ -109,7 +109,7 @@ export function parsePrefs(raw: string | null | undefined): ReaderPrefs {
  */
 export function themeFromChat(chatTheme: unknown, prefersLight = false): ReaderTheme {
   const theme = parseChatTheme(chatTheme);
-  if (theme === "light" || theme === "clean" || theme === "juniper" || theme === "linden") return "light";
+  if (theme === "light" || theme === "clean" || theme === "juniper" || theme === "linden" || theme === "alder") return "light";
   if (theme === "paper-terminal" || theme === "paper-mono") return "sepia";
   if (theme === "terminal") return "terminal";
   if (theme) return "dark";

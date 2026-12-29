@@ -368,6 +368,7 @@ export const TESTS = [
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   // Its messages are 10, 20 and 30 minutes old: just after midnight a date line would sit between them.
   { name: 'chat-multiview-theme', fixture: 'none', clock: '12:00' },
+  { name: 'chat-left-menu', area: 'looks', fixture: 'none', timeout: 360 },
   { name: 'chat-juniper-layout', area: 'juniper', fixture: 'none' },
   // #660: the Unread DMs button and the Direct messages card in Quad, Six and on a phone.
   { name: 'chat-multiview-dms', area: 'dms', fixture: 'none' },

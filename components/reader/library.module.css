@@ -66,3 +66,23 @@
 .iconButton { min-width: 32px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--chat-line); border-radius: 6px; background: transparent; color: var(--chat-text); font: 600 12px/1 var(--chat-font-ui, system-ui, sans-serif); cursor: pointer; }
 .iconButton:disabled { opacity: 0.35; cursor: default; }
 .danger { color: var(--chat-error); }
+
+[data-theme="rowan"] .bookLink { gap:6px; }
+[data-theme="rowan"] .cover { border:1px solid var(--chat-line); box-shadow:none; border-radius:6px; }
+[data-theme="rowan"] .coverPlain { background:var(--chat-panel-raised); color:var(--chat-text); text-shadow:none; }
+[data-theme="rowan"] .coverPlainTitle { font:600 calc(15px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui); }
+[data-theme="rowan"] :is(.coverPlainAuthor,.badge,.percent) { font-size:calc(11px * var(--chat-text-scale, 1)); opacity:1; }
+[data-theme="rowan"] .badge { color:var(--chat-text); background:var(--chat-bg); }
+[data-theme="rowan"] :is(.author,.field,.note,.iconButton) { font-size:calc(12px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] :is(.intro,.title,.manageName,.field input[type="file"]) { font-size:calc(13px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] :is(.adminTitle,.field input[type="text"]) { font-size:calc(14px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] :is(.iconButton,.field input) { min-height:36px; min-width:36px; }
+@media (pointer:coarse) {
+  [data-theme="rowan"] :is(.iconButton,.field input) { min-height:44px; min-width:44px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  [data-theme="rowan"] .bookLink:hover .cover { transform:none; transition:none; }
+}
+/* Alder */
+[data-theme="alder"] .cover { border-radius: 4px; box-shadow: var(--alder-shadow); }
+[data-theme="alder"] .bookLink:hover { color: var(--chat-palm); }

@@ -269,3 +269,36 @@
   [data-theme="juniper"] .message[data-own] { --face:40px; padding-left:52px; }
 }
 [data-theme="juniper"] .embedded[data-quad="true"] .message[data-own] { --face:30px; padding-left:40px; }
+
+[data-theme="rowan"] .message[data-own] {
+  --face:24px; position:relative; padding:4px 0 8px 34px; min-height:32px;
+  border:0; border-radius:0; background:transparent; color:var(--chat-text);
+}
+[data-theme="rowan"] .message .face {
+  position:absolute; inset:4px auto auto 0; display:grid; place-items:center;
+  width:var(--face); height:var(--face); border-radius:50%; color:white;
+  font:600 calc(10px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+}
+[data-theme="rowan"] .message p { font-size:calc(14px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] .message time { color:var(--chat-muted); font-size:calc(12px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] .message:not([data-continued]) > .headerActions { height:calc(19px * var(--chat-text-scale, 1)); align-self:center; flex-wrap:nowrap; }
+[data-theme="rowan"] .message[data-continued] { min-height:0; padding-block:0 6px; }
+[data-theme="rowan"] .embedded[data-quad="true"] .message[data-own] { --face:20px; padding-left:28px; }
+@media(hover:hover) and (pointer:fine) {
+  [data-theme="rowan"] .message:not(:hover,:focus-within,[data-reaction-open]) > .headerActions:not(:has(details[open],dialog[open],[data-feedback="true"])) { opacity:0; }
+}
+/* Alder */
+[data-theme="alder"] .message { border-radius: 6px; }
+[data-theme="alder"] .message[data-own] { --face: 32px; position: relative; min-height: 40px; padding-inline-start: calc(var(--face) + 20px); }
+[data-theme="alder"] .message .face {
+  position: absolute; inset: 8px auto auto 10px; display: grid; place-items: center; width: var(--face); height: var(--face);
+  font: 500 calc(12px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+}
+[data-theme="alder"] .message[data-continued] { min-height: 0; }
+[data-theme="alder"] .embedded[data-quad="true"] .message[data-own] { --face: 24px; }
+[data-theme="alder"] .message time { font-family: var(--alder-mono); font-size: calc(11px * var(--chat-text-scale, 1)); }
+[data-theme="alder"] .message [data-avatar] { border-radius: 50%; color: var(--chat-on-fill); }
+[data-theme="alder"] .navigationList .item[data-active="true"] {
+  background: var(--alder-tint); color: var(--chat-palm); box-shadow: inset 3px 0 var(--chat-palm-fill); border-radius: 0 24px 24px 0;
+}
+[data-theme="alder"] .navigationList .badge { background: var(--chat-palm-fill); color: var(--chat-on-fill); font-family: var(--alder-mono); }

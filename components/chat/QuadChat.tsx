@@ -1,4 +1,6 @@
 "use client";
+import MultiNav, { useMenuShape } from "./multiNav/MultiNav";
+import { isStageRoom } from "@/lib/chatStageLive";
 import { Bar, Card, useDesktop } from "./juniper/lazy";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -46,6 +48,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
   // #407: the same app-wide theme as the single chat; the toolbar, card headers and every card follow it.
   const { theme, palette } = useChatTheme(props.initialTheme, props.accountId);
   const juniper = useDesktop(theme);
+  const menu = useMenuShape(theme, dual ? "dual" : "quad");
   const updates = useChatUpdates()!;
   const identity = useChatIdentity();
   const member =
@@ -285,8 +288,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     () => layout.flatMap((key) => choices.find((c) => c.key === key)?.video ?? []),
     [layout, choices],
   );
+  const menuRooms = choices.flatMap(c => c.room ?? []);
   const stageRooms = useStageLiveRooms(
-    ready ? [...(props.stageVideo && !mobile ? paneRooms : []), ...videoRooms] : null,
+    ready ? [...(props.stageVideo && !mobile ? menu ? menuRooms.filter(isStageRoom) : paneRooms : []), ...videoRooms] : null,
   );
   const liveRooms = stageRooms.live;
   // #415: the Gainers pane carries the Trader Radio control; the toolbar marker covers the rest.
@@ -393,7 +397,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
       )}
       <header data-news-header className={styles.toolbar}>
         {juniper ? (
-          <Bar view={dual ? "Dual" : "Quad"} guard={guard} member={member} updates={!!props.bootstrap?.featureChannel} superstar={choices.some(c => c.app === "superstar")} actions={actions}>
+          <Bar theme={theme} view={dual ? "Dual" : "Quad"} guard={guard} member={member} updates={!!props.bootstrap?.featureChannel} superstar={choices.some(c => c.app === "superstar")} actions={actions}>
             {indicators}{tools}
           </Bar>
         ) : (
@@ -441,7 +445,24 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
         <p role="status">{error || "Loading your conversations…"}</p>
       ) : (
         <StageRoomsContext.Provider value={stageRooms}>
-        <div className={styles.grid} data-expanded={expanded !== null}>
+        <div className={styles.grid} data-menu={menu ?? undefined} data-expanded={expanded !== null}>
+          {menu && <MultiNav gainers={choices.some(c => c.gainersTable)} shape={menu} rooms={menuRooms} memberId={member?.id}
+            isAdmin={props.isAdmin} studioHost={props.studioHost} studioMemberRooms={props.studioMemberRooms}
+            live={liveRooms} active={(expanded ?? touched)} shown={layout.map(key => key.startsWith("room:") ? key.slice(5) : key)}
+            guard={guard} dms={props.canUseDms === false ? undefined : dms.show}
+            place={(index, room) => place(index, room === "gainers-table" ? room : `room:${room}`)}
+            focus={index => {
+              setActive(index);
+              setTouched(index);
+              setExpanded(now => now === null ? null : index);
+              requestAnimationFrame(() => {
+                const pane = root.current?.querySelector<HTMLElement>(`[data-menu-pane="${index + 1}"]`);
+                const input = pane?.querySelector<HTMLElement>("textarea:not(:disabled)");
+                // Nowhere to type here: the pane itself takes the focus, never its room picker, which a key would change.
+                (input ?? pane)?.focus({ preventScroll: true });
+              });
+            }}
+          />}
           {layout.map((key, index) => {
             const choice = choices.find((c) => c.key === key);
             const visible = mobile ? index === active : expanded === null || expanded === index;
@@ -450,6 +471,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
               <section
                 key={index}
                 className={styles.pane}
+                  data-menu-pane={menu ? index + 1 : undefined}
+                  tabIndex={menu ? -1 : undefined}
+                  data-current={menu && (expanded ?? touched) === index || undefined}
                 onFocusCapture={() => {
                   setActive(index);
                   setTouched(index);
@@ -475,7 +499,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   headerClassName={styles.paneHeader}
                   bodyClassName={styles.body}
                   header={<>
-                  {juniper && <Card name={choice?.room ?? choice?.app ?? (choice?.video ? "video" : choice?.gainersTable ? choice.key : "chat")} />}
+                  {juniper && <Card theme={theme} number={index + 1} name={choice?.room ?? choice?.app ?? (choice?.video ? "video" : choice?.gainersTable ? choice.key : "chat")} />}
                   <label className={styles.selectLabel}>
                     <span className={styles.srOnly}>Conversation in pane {index + 1}</span>
                     <select value={key} onChange={(e) => change(index, e.target.value)}>

@@ -66,3 +66,66 @@
     background:var(--chat-panel-raised);
   }
 }
+
+.grid[data-menu] { position:relative; padding-left:76px; }
+.grid[data-menu="full"] { padding-left:252px; }
+
+.page[data-theme="rowan"] { padding:4px 8px 8px; gap:6px; }
+.page[data-theme="rowan"] .grid { gap:8px; }
+.page[data-theme="rowan"] .pane { border-radius:8px; border:1px solid var(--chat-line); }
+.page[data-theme="rowan"] .paneHeader { gap:6px; padding:2px 8px; background:var(--chat-panel); flex-wrap:wrap; }
+.page[data-theme="rowan"] .paneHeader > :is(button,a) { order:2; flex:none; }
+.page[data-theme="rowan"] .selectLabel { min-width:84px; }
+.page[data-theme="rowan"] .selectLabel select { background:transparent; min-height:36px; font-size:calc(13px * var(--chat-text-scale, 1)); padding:3px; }
+.page[data-theme="rowan"] .paneHeader > button { min-width:36px; min-height:36px; padding:3px 6px; border-radius:5px; box-shadow:none; }
+.page[data-theme="rowan"] .paneHeader > button:not(:hover,:focus-visible) { background:transparent; border-color:transparent; color:var(--chat-muted); }
+.page[data-theme="rowan"] .pane:is([data-current],:focus-within) {
+  border-color:#5e6ad2; box-shadow:0 0 0 3px rgba(94,106,210,.22);
+}
+.page[data-theme="rowan"] .pane:is([data-current],:focus-within) .paneHeader {
+  background:#1b1d30; border-bottom-color:#393d63; color:#f7f8f8;
+}
+.page[data-theme="rowan"] .tabs button { border-radius:5px; background:var(--chat-panel); }
+.page[data-theme="rowan"] .tabs button[aria-pressed=true] { color:var(--chat-palm); background:#202137; }
+@media(min-width:1100px) {
+  .page[data-theme="rowan"] .toolbar { height:44px; z-index:10; }
+  .page[data-theme="rowan"] .pane { container-type:inline-size; }
+}
+@media(pointer:coarse) {
+  .page[data-theme="rowan"] :is(.paneHeader,.tabs,.toolbar) :is(button,a,select) { min-width:44px; min-height:44px; }
+}
+.pane[data-menu-pane]:focus{outline:none}
+/* Alder */
+@media (min-width: 1100px) {
+  .page[data-theme="alder"] { padding: 0 10px 10px 0; gap: 10px; }
+  .page[data-theme="alder"] .toolbar { height: 56px; margin-right: -10px; z-index: 10; }
+  .page[data-theme="alder"][data-panes="2"] .grid { gap: 12px; }
+  .page[data-theme="alder"][data-panes="2"] .paneHeader { min-height: 48px; }
+}
+.page[data-theme="alder"] .pane {
+  border: 1px solid var(--chat-line); border-radius: 6px; box-shadow: var(--alder-shadow);
+}
+.page[data-theme="alder"] .pane:is([data-current],:focus-within) {
+  border-color: var(--chat-palm-fill); box-shadow: 0 0 0 1px var(--chat-palm-fill), 0 4px 12px var(--chat-shadow);
+}
+.page[data-theme="alder"] .paneHeader {
+  min-height: 40px; padding: 2px 8px; gap: 5px; flex-wrap: wrap; background: var(--chat-panel-raised);
+}
+.page[data-theme="alder"] .pane:is([data-current],:focus-within) .paneHeader {
+  background: var(--alder-tint); box-shadow: inset 0 3px var(--chat-palm-fill);
+}
+.page[data-theme="alder"] .selectLabel { min-width: 88px; }
+.page[data-theme="alder"] .selectLabel select {
+  min-height: var(--alder-target); font-weight: 500; background: transparent; border-radius: 4px; padding: 4px;
+}
+.page[data-theme="alder"] .paneHeader > :is(button,a),
+.page[data-theme="alder"] .tabs button {
+  min-height: var(--alder-target); min-width: var(--alder-target); border-radius: 4px;
+}
+.page[data-theme="alder"] :is(.expand,.popout) {
+  border-color: transparent; background: transparent; padding: 4px; font: 500 calc(12px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui);
+}
+.page[data-theme="alder"] .paneHeader > button:hover,
+.page[data-theme="alder"] .tabs button[aria-pressed=true] { background: var(--alder-tint); color: var(--chat-palm); }
+.page[data-theme="alder"] [data-card-strip] button { min-width: var(--alder-target); min-height: var(--alder-target); }
+.page[data-theme="alder"] [data-card-strip] { overflow-x: auto; }

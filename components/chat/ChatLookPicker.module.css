@@ -3,7 +3,7 @@
    scope, so the tokens inside it are that look's colours, not the ones on screen. */
 .look { display: grid; gap: .7rem; min-width: 0; }
 .themes, .palettes { display: grid; gap: .5rem; min-width: 0; }
-/* Nine themes: three rows of three, on a computer and on a phone (six across broke the monospace themes' names mid-word). */
+/* Eleven themes: three across, on a computer and on a phone (six across broke the monospace themes' names mid-word). */
 .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 30rem) { .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* The combinations: three across on a 320px phone, five on a computer. */
@@ -34,3 +34,10 @@
 .size[aria-pressed="true"] .sizeName { font-weight: 700; }
 /* The chat's own message size (15px), at the chosen step. */
 .preview { margin: 0; padding: .6rem .75rem; border: 1px solid var(--chat-line); border-radius: 10px; background: var(--chat-bg); color: var(--chat-text); font-size: calc(15px * var(--chat-text-scale, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+
+.look .swatch[data-theme="rowan"] { border-radius:6px; }
+.look .swatch[data-theme="rowan"] .panel { border-radius:4px; }
+.look .swatch[data-theme="rowan"] .accent { border-radius:3px; }
+/* Alder */
+.look .swatch[data-theme="alder"] { border-radius: 4px; border-top: 6px solid var(--chat-palm-fill); padding-top: 3px; }
+.swatch[data-theme="alder"] :is(.panel,.accent) { border-radius: 3px; }

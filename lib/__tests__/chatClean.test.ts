@@ -135,7 +135,7 @@ describe("Clean", () => {
   it("is listed as a theme, after Paper Mono, and offered by the Helper", () => {
     // It was the last when it was added; Juniper and Linden came later (chatJuniperLinden.test.ts).
     expect(CHAT_THEME_VALUES.indexOf("clean")).toBe(CHAT_THEME_VALUES.indexOf("paper-mono") + 1);
-    expect(CHAT_THEME_VALUES.slice(CHAT_THEME_VALUES.indexOf("clean") + 1)).toEqual(["juniper", "linden"]);
+    expect(CHAT_THEME_VALUES.slice(CHAT_THEME_VALUES.indexOf("clean") + 1)).toEqual(["juniper", "linden", "rowan", "alder"]);
     expect(CHAT_HELPER_THEMES).toContainEqual({ id: "clean", label: "Clean", tone: "light", kind: "theme" });
     expect(CHAT_PALETTES.map((palette) => palette.id as string)).not.toContain("clean");
   });
@@ -143,7 +143,12 @@ describe("Clean", () => {
   it("is a light theme: the Gainers Table and the gainers pages use their light look", () => {
     expect(isLightChatTheme("clean")).toBe(true);
     expect(gainersThemeOf("clean")).toBe("light");
-    expect(readFileSync(path.join(root, "components/gainers/GainersPage.tsx"), "utf8")).toContain('s==="clean"?"light"');
+    const page = readFileSync(path.join(root, "components/gainers/GainersPage.tsx"), "utf8");
+    expect(page).toContain('s==="clean"?"light"');
+    // The page's first paint knows every look, so none of them flashes the device's own shade.
+    const script = page.slice(page.indexOf("const themeScript"), page.indexOf("const CountryTag"));
+    const [light, dark] = [script.slice(0, script.indexOf('?"light"')), script.slice(script.indexOf('?"light"'))];
+    for (const theme of CHAT_THEME_VALUES) expect(gainersThemeOf(theme) === "light" ? light : dark, theme).toContain(`s==="${theme}"`);
     expect(luminance(panel)).toBeGreaterThan(0.95);
     expect(luminance(t("--chat-text"))).toBeLessThan(0.02);
   });
