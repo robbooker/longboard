@@ -1,4 +1,5 @@
 "use client";
+import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
 import { showJuniper } from "./juniper/layout";
 import {
   revealPinnedMessage,
@@ -2874,7 +2875,7 @@ function PublicChatContent({
       return;
     }
 
-    const nextBody = body.trim();
+    const nextBody = tidyTextStyles(body.trim());
     if (!nextBody && !uploads.ids.length) {
       setError("Write a message before sending it.");
       setSendState("error");

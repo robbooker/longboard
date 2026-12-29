@@ -1,4 +1,5 @@
 "use client";
+import StyledText from "./StyledText";
 import { chatTimestamp, chatTimestampTitle } from "@/lib/chatTimestamp";
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { stageNoticeAuthor } from "@/lib/chatStageNotice";
@@ -281,7 +282,7 @@ export default function ChatSearch({
                       {chatTimestamp(m.created_at, undefined, timeZone ? { timeZone } : undefined)}
                     </time>
                   </small>
-                  <MessageFold body={m.body}>{m.body}</MessageFold>
+                  <MessageFold body={m.body}><StyledText text={m.body} /></MessageFold>
                   {m.id === context.id && openable(m) ? (
                     <button type="button" onClick={() => goTo(m)}>
                       Go to message in chat
@@ -329,7 +330,7 @@ export default function ChatSearch({
                     {chatTimestamp(m.created_at, undefined, timeZone ? { timeZone } : undefined)}
                   </time>
                 </small>
-                <MessageFold body={m.body}>{m.body}</MessageFold>
+                <MessageFold body={m.body}><StyledText text={m.body} /></MessageFold>
                 <div className={styles.actions}>
                   <button type="button" onClick={() => void showContext(m.id)}>
                     View conversation →

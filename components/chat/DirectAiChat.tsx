@@ -1,4 +1,8 @@
 "use client";
+import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
+import { StyleTextarea, textStyleExtra } from "./TextStyleTools";
+import { plainChatText } from "@/lib/chatTextStyle";
+import StyledText from "./StyledText";
 // The member's private chat with their own bot, drawn as one more conversation: the direct messages'
 // own rows and message box, inside the chat screen or a direct messages card.
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -281,7 +285,7 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
           .find((m) => m.author === "ai" && m.seq > (lastAnnouncedSeqRef.current ?? 0));
         if (newestAi) {
           lastAnnouncedSeqRef.current = newestAi.seq;
-          setAnnouncement(`New reply from ${botNameRef.current}: ${newestAi.text.slice(0, 160)}`);
+          setAnnouncement(`New reply from ${botNameRef.current}: ${plainChatText(newestAi.text).slice(0, 160)}`);
         }
       }
       markReadIfNeeded(merged, data.unread);
@@ -610,7 +614,7 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
   }
 
   async function sendText(raw: string, fromSuggestion = false) {
-    const trimmed = raw.trim();
+    const trimmed = tidyTextStyles(raw.trim());
     if (!trimmed || sending || !open) return;
     // The Send button is disabled while sending, so the box takes the focus for every kind of send.
     textareaRef.current?.focus();
@@ -877,6 +881,14 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
       </button>
       {menuOpen && (
         <div className={styles.menuPanel} role="menu">
+          {open && (
+            <button type="button" role="menuitem" className={styles.menuItem} onClick={() => {
+              setMenuOpen(false);
+              textStyleExtra(textareaRef).onSelect();
+            }}>
+              {textStyleExtra(textareaRef).label}
+            </button>
+          )}
           <a href={botSettingsHref(botId)} className={styles.menuItem} role="menuitem">
             Your Bot settings
           </a>
@@ -1050,7 +1062,6 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
             !fatal &&
             messages.map((msg, index) => {
               const isAi = msg.author === "ai";
-              const parts = isAi ? parseAiMessageText(msg.text) : [{ kind: "text" as const, text: msg.text }];
               const before = messages[index - 1];
               // The same day lines and grouping as every other conversation.
               const { day, continued } = chatMessagePlacement(
@@ -1083,7 +1094,7 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
                   </div>
                   <div className={dm.messageBody}>
                   <p>
-                    {parts.map((part, idx) =>
+                    <StyledText text={msg.text}>{text => isAi ? parseAiMessageText(text).map((part, idx) =>
                       part.kind === "link" ? (
                         <a key={idx} href={part.href} className={styles.msgLink}>
                           {part.label}
@@ -1091,7 +1102,7 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
                       ) : (
                         <span key={idx}>{part.text}</span>
                       ),
-                    )}
+                    ) : text}</StyledText>
                   </p>
                   {isAi && msg.draft && (
                     <YourAiDraftCard
@@ -1256,8 +1267,8 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
               <div className={composer.bar}>
                 {menu}
                 <div className={composer.field}>
-                  <textarea
-                    ref={textareaRef}
+                  <StyleTextarea
+                    inputRef={textareaRef}
                     className={composer.input}
                     rows={1}
                     value={draft}
@@ -1265,9 +1276,9 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
                     aria-label={`Message ${botName}`}
                     maxLength={4000}
                     readOnly={sending}
-                    onChange={(e) => {
+                    onValue={(next) => {
                       if (sending) return;
-                      setDraft(e.target.value);
+                      setDraft(next);
                       if (sendError) setSendError("");
                     }}
                     onKeyDown={(e) => {

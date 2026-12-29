@@ -1,4 +1,6 @@
 "use client";
+import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
+import { textStyleExtra } from "./TextStyleTools";
 import UnreadStart from "./UnreadStart";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
 import { BotBadge } from "./MembershipBadges";
@@ -1037,7 +1039,7 @@ export default function ChatReplyPanel({
     sending.current = true;
     const item: PendingReply = {
       id: crypto.randomUUID(),
-      body: body.trim(),
+      body: tidyTextStyles(body.trim()),
       files: [...uploads.ids],
       names: uploads.files.map((file) => file.name),
       createdAt: new Date().toISOString(),
@@ -1433,6 +1435,7 @@ export default function ChatReplyPanel({
                   buttonClassName={composerStyles.add}
                   disabled={paused || readOnly}
                   extras={[
+                    textStyleExtra(input),
                     ...(canAttach && (body.trim() || uploads.files.length)
                       ? [
                           {

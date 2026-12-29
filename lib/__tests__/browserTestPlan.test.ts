@@ -138,3 +138,9 @@ describe("the parts of chat-room-switch-fast", () => {
     for (const t of claimed) expect(planned).toContain(fullName(t));
   });
 });
+
+it("runs the text style browser test with the current-schema SQL and identity fixture", () => {
+  expect(TESTS.find(t => t.name === "chat-text-style")).toMatchObject({
+    fixture: "chat-search-jump-fixture.mjs", portEnv: true,
+  });
+});

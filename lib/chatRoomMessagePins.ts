@@ -7,6 +7,7 @@ export type RoomMessagePin = {
   memberId: string | null;
   authorLabel: string;
   preview: string;
+  clipped?: boolean;
   pinnedAt: string;
   createdAt: string;
 };
@@ -46,6 +47,7 @@ export function projectRoomMessagePins(value: unknown, admin: boolean): RoomMess
       memberId: typeof item.memberId === "string" && uuid.test(item.memberId) ? item.memberId : null,
       authorLabel: item.authorLabel.slice(0, 100),
       preview: item.preview.slice(0, 240),
+      ...(item.preview.length > 240 || Array.from(item.preview).length === 240 ? { clipped: true } : {}),
       pinnedAt: item.pinnedAt.slice(0, 40),
       createdAt: item.createdAt.slice(0, 40),
     });
@@ -54,6 +56,7 @@ export function projectRoomMessagePins(value: unknown, admin: boolean): RoomMess
   const result = { pins, canManagePins: admin && raw?.canManagePins === true };
   while (new TextEncoder().encode(JSON.stringify(result)).byteLength > ROOM_MESSAGE_PIN_BYTES) {
     for (const pin of pins) {
+      pin.clipped = true;
       pin.preview = pin.preview.slice(0, Math.max(0, pin.preview.length - 20));
       pin.authorLabel = pin.authorLabel.slice(0, 50);
       if (pin.agent && !pin.preview.length) {
