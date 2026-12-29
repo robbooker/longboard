@@ -195,17 +195,20 @@ describe("design vote copy", () => {
     }
   });
 
-  it("the offer card is quiet: the words Rob gave, one button, no hurry and nothing called live", () => {
+  it("the offer card: the words Rob gave, one solid button at the top, no hurry and nothing called live", () => {
     const page = readFileSync(resolve(root, "components/designVote/Finished.tsx"), "utf8");
     expect(page).toContain("<h2>Want to use the Booker App?</h2>");
     expect(page).toContain("<p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>");
     expect(page).toContain("Watch the video");
     expect(page).toContain("href={state.offer.href}");
-    const card = page.slice(page.indexOf("{state.offer && ("), page.indexOf("{zoom && "));
+    const card = page.slice(page.indexOf("{state.offer && ("), page.indexOf("</aside>"));
+    expect(card.length).toBeGreaterThan(200);
+    expect(card).toContain("className={styles.choose}");
     expect(card).not.toMatch(/\blive\b|countdown|hurry|only \d|left|ends|expires|limited|last chance|today|now\b/i);
     expect((card.match(/<a /g) ?? []).length + (card.match(/<button/g) ?? []).length).toBe(1);
-    // It comes last: after the favourites, how everyone voted, and the draw form.
-    for (const earlier of ["<EveryoneVoted", "<DrawForm", "className={styles.favourites}"]) expect(page.indexOf(earlier)).toBeLessThan(page.indexOf("{state.offer && ("));
+    // It comes right after the thank you, above the pages of results, where nobody has to look for it.
+    expect(page.indexOf("Thank you. Your votes are in.")).toBeLessThan(page.indexOf("{state.offer && ("));
+    for (const later of ["className={styles.favourites}", "<EveryoneVoted", "<DrawForm"]) expect(page.indexOf(later)).toBeGreaterThan(page.indexOf("{state.offer && ("));
     // And the voting screen itself never has it.
     expect(readFileSync(resolve(root, "components/designVote/DesignVote.tsx"), "utf8")).not.toMatch(/state\.offer|data-offer|Watch the video/);
   });
