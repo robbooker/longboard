@@ -1,4 +1,5 @@
 "use client";
+import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
 import { StyleTextarea } from "./TextStyleTools";
 import StyledText from "./StyledText";
 import { isPollBody } from "@/lib/chatPollsText";
@@ -101,7 +102,7 @@ export default function MessageActions({
           action: next,
           room,
           messageId: message.id,
-          body,
+          body: next === "edit" ? tidyTextStyles(body) : body,
           expectedBody: original,
           expectedRevision: next === "edit" ? revision : (message.revision ?? 0),
         }),

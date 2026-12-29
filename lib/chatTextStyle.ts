@@ -5,7 +5,9 @@ export type TextStyle = keyof typeof styleMarks;
 type Part = { text: string } & Partial<Record<TextStyle, true>>;
 // What may stand before and after an opening mark. A single star is also used for footnotes, sums and file
 // names in ordinary messages, so it asks for more than the double marks do.
-const NOT_BEFORE_DOUBLE = /[\p{L}\p{N}_@$\p{Pe}]$/u;
+const NOT_BEFORE_DOUBLE = /[\p{L}\p{N}_@$=\p{Pe}]$/u;
+// "src/**/*.ts" is a file path, not an opening.
+const NOT_AFTER_DOUBLE = /^(?:\s|\/|$)/;
 // The emoji stand outside the brackets: inside them, V8 fails to match one right before "$".
 const BEFORE_SINGLE = /(?:[\s\p{Ps}\p{Pi}"'\p{Pd}/:;,.&+|=>\u200d\ufe0f]|\p{Extended_Pictographic}|\p{Regional_Indicator})$/u;
 const AFTER_SINGLE = /^[\p{L}\p{N}$@#\p{Ps}\p{Pi}*]|^\p{Extended_Pictographic}|^\p{Regional_Indicator}|^~~|^["']\S|^(?:[+\-\u2212\p{Pd}&~\u00b1\u2248<>]|\.{2,3}|\u2026) ?[\p{L}\p{N}$@#.]/u;
@@ -53,6 +55,12 @@ export function chatStylePairs(text: string, clipped?: Set<number>) {
       } else {
         let end = i + 1;
         while (end < offset && text[end] === char) end++;
+        // "a b****" is a word somebody blanked out. Nothing here writes more than three in a row.
+        if (end - i > 3) {
+          content = end - 1;
+          i = end;
+          continue;
+        }
         const before = text.slice(Math.max(0, i - 2), i);
         const after = text.slice(end, end + 6);
         let left = end - i;
@@ -60,7 +68,9 @@ export function chatStylePairs(text: string, clipped?: Set<number>) {
         if (!/\s$/.test(before)) {
           while (left) {
             const double = left >= 2 ? heads[char === "*" ? "bold" : "strike"] : undefined;
-            const single = char === "*" && !/^[\p{L}\p{N}]/u.test(after) ? heads.italic : undefined;
+            const italic = char === "*" && !/^[\p{L}\p{N}]/u.test(after) ? heads.italic : undefined;
+            // A comment in code looks like this: /*note*/
+            const single = italic && after[0] === "/" && text[italic.at - 1] === "/" ? undefined : italic;
             // A triple opening can also mean italic around bold: ***one** two*.
             if (left === 2 && single && double && top === single && single.previous === double &&
                 single.at === double.at + 2) {
@@ -89,7 +99,7 @@ export function chatStylePairs(text: string, clipped?: Set<number>) {
         }
         const single = char === "*" && end - i === 1;
         const boundary = !i || i === openedThrough || (single ? BEFORE_SINGLE.test(before) : !NOT_BEFORE_DOUBLE.test(before));
-        const begins = single ? AFTER_SINGLE.test(after) : /^\S/.test(after);
+        const begins = single ? AFTER_SINGLE.test(after) : !NOT_AFTER_DOUBLE.test(after);
         if (!closing.length && token.kind === "text" && boundary && begins) {
           const style = char === "*" ? "bold" : "strike";
           for (let j = i; j + 1 < end; j += 2) open(j, style);

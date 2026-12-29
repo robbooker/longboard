@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { toggleTextStyle, hasTextStyle } from "../chatTextStyleEdit";
+import { toggleTextStyle, hasTextStyle, tidyTextStyles } from "../chatTextStyleEdit";
 import { chatStyledParts, type TextStyle } from "../chatTextStyle";
 
 // Check the actual rendered words after each edit, independently of button state.
@@ -103,4 +103,54 @@ it.each([
     expect(hasTextStyle(on.value, on.start, on.end, style)).toBe(true);
     expect(toggleTextStyle(on.value, on.start, on.end, style).value).toBe(text);
   }
+});
+
+// "B" and "I" press the button, anything else is typed at the caret.
+function type(...steps: string[]) {
+  let now = { value: "", start: 0, end: 0 };
+  for (const step of steps) {
+    const style = ({ B: "bold", I: "italic", S: "strike" } as const)[step];
+    if (style) now = toggleTextStyle(now.value, now.start, now.end, style);
+    else {
+      const at = now.start + step.length;
+      now = { value: now.value.slice(0, now.start) + step + now.value.slice(now.end), start: at, end: at };
+    }
+  }
+  return now.value;
+}
+it.each([
+  [["this is ", "B", "very ", "B", "good"], "this is **very** good"],
+  [["B", "hello ", "B"], "**hello** "],
+  [["this is", "B", " very", "B", " good"], "this is **very** good"],
+  [["I", "one ", "I", "two"], "*one* two"], [["S", "one ", "S", "two"], "~~one~~ two"],
+  [["B", "I", "both ", "I", "bold ", "B", "plain"], "***both* bold** plain"],
+  [["B", " ", "B", "x"], " x"], [["a ", "B", "b", "B", " ", "B", "c", "B"], "a **b** **c**"],
+])("typing %j leaves the style where it was turned off", (steps, value) => {
+  expect(type(...steps)).toBe(value);
+});
+it("shows a button as pressed while the next letter would be styled", () => {
+  expect(hasTextStyle("**word**", 4, 4, "bold")).toBe(true);
+  expect(hasTextStyle("**word **", 7, 7, "bold")).toBe(true);
+  expect(hasTextStyle("****", 2, 2, "bold")).toBe(true);
+  expect(hasTextStyle("**word**", 4, 4, "italic")).toBe(false);
+  expect(hasTextStyle("**word** ", 9, 9, "bold")).toBe(false);
+});
+it.each([
+  ["@Buddy what is the float on TSLA today", "float"], ["long TSLA @ 245 stop 240 target 260", "stop"],
+  ["@Bob thanks for the chart", "chart"], ["@Bob Smith thanks", "thanks"],
+])("styles only the chosen word in %s", (text, word) => {
+  expect(toggle(text, text.indexOf(word), text.indexOf(word) + word.length, "bold").value).toBe(text.replace(word, "**" + word + "**"));
+});
+it.each([
+  ["this is **very good **", "this is **very good**"], ["**one\ntwo**", "**one**\n**two**"], ["*one\n\n two *", "*one*\n\n *two*"],
+  ["~~gone ~~ now", "~~gone~~  now"], ["***both ***", "***both***"], ["**hello **", "**hello**"],
+  ["2 ** 3 ** 4", "2 ** 3 ** 4"], ["5* and 6*", "5* and 6*"], ["* one\n* two", "* one\n* two"], ["**a** **b**", "**a** **b**"],
+  ["f*** this ***", "f*** this ***"], ["*see note", "*see note"], ["plain", "plain"],
+])("tidies %j before it is sent", (text, sent) => {
+  expect(tidyTextStyles(text)).toBe(sent);
+});
+it("tidies a long message quickly", () => {
+  const start = performance.now();
+  for (const piece of ["**a ", "*a\n", "**a **", "~~a\n b~~ ", "*", "(*a "]) tidyTextStyles(piece.repeat(3000).slice(0, 10000));
+  expect(performance.now() - start).toBeLessThan(300);
 });

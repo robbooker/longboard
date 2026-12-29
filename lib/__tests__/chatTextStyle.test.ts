@@ -6,6 +6,7 @@ it.each([
   "*****", "* item one", "*footnote", "$5* and $6*", "~5% to ~10%", "~~ ", "**",
   "é**hi**", "2~~hi~~", "_**hi**", "@*hi*", "$**hi**", "*hi*2", "*hi*é", "**a **",
   "*a\nb*", "**a\nb**", "~~a\rb~~", "~~ ** ~~", "~~**~~", "** a**", "*a *", "*x*abc",
+  "that ****er is a b****", "holy ****ing sh**", "src/**/*.ts and lib/**/*.ts", "/*comment*/", "x=**p; y=**q;",
   "https://x.com/a*b*c/~~x~~", "robbooker.com/a**b**", "https://example.com/*",
 ])("leaves %j intact", text => {
   expect(parts(text)).toEqual([{ text }]);

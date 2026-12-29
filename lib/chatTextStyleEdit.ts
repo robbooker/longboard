@@ -1,6 +1,6 @@
 import { chatStylePairs, styleMarks, type TextStyle } from "./chatTextStyle";
 import { rawChatTokens } from "./chatLinkTokens";
-import { mentionCandidates, splitMemberMentions } from "./publicChatMentions";
+import { splitMemberMentions } from "./publicChatMentions";
 
 type Pairs = ReturnType<typeof chatStylePairs>;
 type Range = { start: number; end: number };
@@ -31,7 +31,19 @@ function covered(value: string, start: number, end: number, style: TextStyle, pa
   return found;
 }
 
+// The spaces just typed before the caret: marks don't close after a space, so they wait outside.
+function spaceBefore(value: string, at: number) {
+  let start = at;
+  while (start > 0 && /[^\S\r\n]/.test(value[start - 1])) start--;
+  return start;
+}
+
 export function hasTextStyle(value: string, start: number, end: number, style: TextStyle) {
+  if (start === end) {
+    // Would the next letter typed here be in this style?
+    const typed = value.slice(0, start) + "x" + value.slice(start);
+    return covered(typed, start, start + 1, style, chatStylePairs(typed));
+  }
   return covered(value, start, end, style, chatStylePairs(value));
 }
 
@@ -55,38 +67,80 @@ function widen(value: string, start: number, end: number, names: string[]) {
     cursor = next;
   }
   if (value.includes("@")) {
-    // Before lookup finishes, protect the longest possible display name.
-    const candidates = names.length ? names : mentionCandidates(value);
-    let offset = 0;
-    for (const part of splitMemberMentions(value, candidates)) {
-      const next = offset + part.text.length;
-      if (part.mention && offset < end && next > start) {
-        start = Math.min(start, offset);
-        end = Math.max(end, next);
+    const keep = (a: number, b: number) => {
+      if (a >= end || b <= start) return;
+      start = Math.min(start, a);
+      end = Math.max(end, b);
+    };
+    if (names.length) {
+      let offset = 0;
+      for (const part of splitMemberMentions(value, names)) {
+        if (part.mention) keep(offset, offset + part.text.length);
+        offset += part.text.length;
       }
-      offset = next;
+    } else {
+      // No names to check against (a direct message, an edit): a name is the word after the "@" and
+      // the capitalized words that follow it.
+      for (const match of value.matchAll(/@[\p{L}\p{N}_][^\s@*~]*(?: \p{Lu}[\p{L}\p{N}'\u2019-]*){0,3}/gu)) keep(match.index, match.index + match[0].length);
     }
   }
   return { start, end };
 }
 
-function caretEdit(value: string, at: number, style: TextStyle, pairs: Pairs) {
+function caretEdit(value: string, caret: number, style: TextStyle) {
+  // "**very |**": step out as "**very** |", so the style ends and the space stays.
+  const at = spaceBefore(value, caret);
+  const spaces = value.slice(at, caret);
+  if (!spaces) return stepOut(value, at, style) ?? caretPair(value, at, style);
+  const rest = value.slice(0, at) + value.slice(caret);
+  const out = stepOut(rest, at, style);
+  if (!out) return caretPair(value, caret, style);
+  const next = out.start + spaces.length;
+  return { value: out.value.slice(0, out.start) + spaces + out.value.slice(out.start), start: next, end: next };
+}
+
+// Leave the style the caret stands at the end of, or take away a pair with nothing in it.
+function stepOut(value: string, at: number, style: TextStyle) {
   const mark = styleMarks[style];
   const size = mark.length;
   // A nested closer can start after another closing mark in the same run.
   let cursor = at;
-  for (const pair of pairs) {
+  for (const pair of chatStylePairs(value)) {
     if (pair.end !== cursor) continue;
     cursor += styleMarks[pair.style].length;
     if (pair.style === style) return { value, start: cursor, end: cursor };
   }
-  const remove = at >= size && value.startsWith(mark + mark, at - size) &&
-    !(style === "italic" && value.slice(at - 2, at + 2) === "****");
-  const next = remove
-    ? value.slice(0, at - size) + value.slice(at + size)
-    : value.slice(0, at) + mark + mark + value.slice(at);
-  const caret = at + (remove ? -size : size);
-  return { value: next, start: caret, end: caret };
+  if (at >= size && value.startsWith(mark + mark, at - size) && !(style === "italic" && value.slice(at - 2, at + 2) === "****"))
+    return { value: value.slice(0, at - size) + value.slice(at + size), start: at - size, end: at - size };
+  // "this is** very|**": the space was typed inside the opening marks. Move it out in front of them.
+  if (!value.startsWith(mark, at)) return null;
+  const line = value.slice(value.lastIndexOf("\n", at - 1) + 1, at);
+  const opener = line.lastIndexOf(mark);
+  const inside = line.slice(opener + size);
+  const words = inside.trimStart();
+  if (opener < 0 || words === inside || !words || /[*~]/.test(inside)) return null;
+  const from = at - line.length + opener;
+  const next = value.slice(0, from) + inside.slice(0, inside.length - words.length) + mark + words + value.slice(at);
+  if (!chatStylePairs(next).some(pair => pair.end === at && pair.style === style)) return null;
+  return { value: next, start: at + size, end: at + size };
+}
+
+function caretPair(value: string, at: number, style: TextStyle) {
+  const mark = styleMarks[style];
+  return { value: value.slice(0, at) + mark + mark + value.slice(at), start: at + mark.length, end: at + mark.length };
+}
+
+/**
+ * What goes out when a message is sent with a style still on: "**very good **" and a style begun on
+ * one line and ended on another would show their marks. Move the spaces out, and give each line its own.
+ */
+export function tidyTextStyles(value: string) {
+  if (!/[*~]/.test(value)) return value;
+  return value
+    .replace(/(?<=^|[\s("'])(\*\*|~~|\*)(?=[^\s*~])([^*~]*\n[^*~]*[^\s*~])[^\S\n]*\1(?=$|\s)/g, (_, mark: string, body: string) =>
+      body.replace(/^([^\S\n]*)(\S(?:.*\S)?)/gm, `$1${mark}$2${mark}`))
+    .replace(/(?<=^|[\s("'])(\*{1,3}|~~)(?=[^\s*~])([^*~\n]*[^\s*~])([^\S\n]+)\1(?=$|\s)/gm, "$1$2$1$3")
+    .trimEnd();
 }
 
 export function toggleTextStyle(value: string, start: number, end: number, style: TextStyle, names: string[] = []) {
@@ -100,8 +154,8 @@ export function toggleTextStyle(value: string, start: number, end: number, style
 }
 
 function toggle(value: string, start: number, end: number, style: TextStyle, names: string[]) {
+  if (start === end) return caretEdit(value, start, style);
   const pairs = chatStylePairs(value);
-  if (start === end) return caretEdit(value, start, style, pairs);
   const remove = covered(value, start, end, style, pairs);
   if (!remove) ({ start, end } = widen(value, start, end, names));
 

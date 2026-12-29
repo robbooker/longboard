@@ -1,4 +1,5 @@
 "use client";
+import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
 import { StyleTextarea, textStyleExtra } from "./TextStyleTools";
 import { plainChatText } from "@/lib/chatTextStyle";
 import StyledText from "./StyledText";
@@ -613,7 +614,7 @@ function Conversation({ accountId, member, visible = true, page, botId }: Props 
   }
 
   async function sendText(raw: string, fromSuggestion = false) {
-    const trimmed = raw.trim();
+    const trimmed = tidyTextStyles(raw.trim());
     if (!trimmed || sending || !open) return;
     // The Send button is disabled while sending, so the box takes the focus for every kind of send.
     textareaRef.current?.focus();

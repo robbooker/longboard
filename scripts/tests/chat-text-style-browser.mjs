@@ -132,9 +132,11 @@ for (const width of process.platform === 'darwin' ? [390, 320] : [1280, 390, 320
       if (mobile) {
         const word = 'Phone' + width + theme;
         await p.tap(bar + ' [aria-label="Bold"]');
-        await p.keyboard.type(word);
+        // Phone keyboards put a space after a word they suggest: turning bold off still ends it at the word.
+        await p.keyboard.type(word + ' ');
+        await visible(bar + ' [aria-label="Bold"][aria-pressed="true"]');
         await p.tap(bar + ' [aria-label="Bold"]');
-        await p.keyboard.type(' more');
+        await p.keyboard.type('more');
         assert.equal(await value(), '**' + word + '** more');
         await p.tap('form:has(' + room + ') button[type="submit"][title="Send"]');
         await styled('article[id^="chat-message-"] strong', word);

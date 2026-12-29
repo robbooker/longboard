@@ -1,4 +1,5 @@
 "use client";
+import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
 import { StyleTextarea } from "./TextStyleTools";
 import StyledText from "./StyledText";
 import { noteChatDmSignalExpected } from "@/lib/chatRealtimeDm";
@@ -56,7 +57,7 @@ export default function DirectMessageActions({
           target: conversationId,
           messageId: message.id,
           expectedRevision: next === "edit" ? revision : (message.revision ?? 0),
-          body,
+          body: next === "edit" ? tidyTextStyles(body) : body,
         }),
       });
       const result = await response.json();

@@ -174,7 +174,7 @@ export function StyleTextarea(props: Props) {
               aria-pressed={hasTextStyle(value, tools.start, tools.end, style)}
               onClick={() => tools.apply(style)}>{icon}</button>
           ))}
-          {tools.pinned && <button type="button" aria-label="Close text style" onClick={tools.close}>×</button>}
+          {tools.pinned && <button type="button" aria-label="Close text style" onClick={() => { tools.close(); input.current?.focus(); }}>×</button>}
         </div>
       )}
     </>
