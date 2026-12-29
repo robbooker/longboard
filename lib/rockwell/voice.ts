@@ -2,13 +2,16 @@
 // must not shorten the four seconds the speaker still has to finish a thought.
 export function recordingTimer(start: number) {
   let heard = false;
+  let loudest = 0;
   let quietAt: number | undefined;
   return {
     keepTalking() {
       quietAt = undefined;
     },
     sample(now: number, level: number) {
-      if (level > 0.025) {
+      loudest = Math.max(loudest, level);
+      // A soft voice is measured against itself, so it doesn't count as silence.
+      if (level > (heard ? Math.min(0.025, Math.max(0.008, loudest / 4)) : 0.015)) {
         heard = true;
         quietAt = undefined;
       } else if (heard) {

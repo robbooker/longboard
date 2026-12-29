@@ -1,4 +1,5 @@
 import {polygonFetch} from "@/lib/polygon-api";
+import {nyDay} from "./calendar";
 import type {Reading} from "./readTrade";
 import type {Quotes} from "./journal";
 type Snapshot={ticker:string;lastTrade?:{p:number;t:number};day?:{c:number};updated:number};
@@ -26,7 +27,7 @@ const contracts=async(query:string)=>(await polygonFetch<{results:Contract[]}>("
 async function checkPut(t:Reading):Promise<Market>{
   const {symbol,strike,expiration,premium}=t;
   if(!symbol||!strike||!expiration) return {};
-  const base="underlying_ticker="+symbol+"&contract_type=put&expiration_date";
+  const base="underlying_ticker="+symbol+(expiration<nyDay(new Date())?"&expired=true":"")+"&contract_type=put&expiration_date";
   const [contract]=await contracts(base+"="+expiration+"&strike_price="+strike);
   if(!contract){
     const offset=(n:number)=>new Date(Date.parse(expiration)+n*86400000).toISOString().slice(0,10);

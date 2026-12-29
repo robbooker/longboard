@@ -7,7 +7,6 @@
   min-height: 0;
   overflow: auto;
   position: relative;
-  container-type: inline-size;
   color: var(--chat-text);
   background: var(--chat-bg);
   font: calc(16px * var(--chat-text-scale, 1))/1.55 var(--chat-font-ui, system-ui);
@@ -15,7 +14,9 @@
   overflow-wrap: anywhere;
 }
 .page *, .page { box-sizing: border-box; }
-.sheet { margin: auto; max-width: 1180px; padding: 28px clamp(16px,4cqw,50px) 120px; }
+.sheet { margin: auto; max-width: 1180px; padding: 28px clamp(16px,4vw,50px) 120px; }
+/* The tab row stays outside: a fixed button inside a measured box scrolls away on older iPhones. */
+.body { container-type: inline-size; }
 .page header, .tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .page header { justify-content: space-between; }
 .page h1,.page h2,.page h3 { line-height: 1.2; text-wrap: balance; font-weight: 650; letter-spacing: -.025em; }
@@ -52,7 +53,7 @@
 .page article { border-top: var(--rule); }
 .head { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 12px; padding: 0 4px 8px; text-align: right; color: var(--chat-muted); font-size: var(--small); }
 .head span:first-child { text-align: left; }
-.page article + header,.sheet > p + header { margin-top: 30px; }
+.page article + header,.body > p + header { margin-top: 30px; }
 .page .line {
   display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); width: 100%; gap: 12px;
   margin: 0; border: 0; border-radius: 0; background: none; padding: 12px 4px; text-align: right;
@@ -97,13 +98,13 @@
   .line span:nth-child(-n+2) { font-size: calc(18px * var(--chat-text-scale, 1)); }
 }
 @container (max-width: 540px) {
+  .totals strong { font-size: calc(18px * var(--chat-text-scale, 1)); }
+}
+@media (max-width: 640px) {
   .page .tabs .add { margin: 0; position: fixed; right: 18px; bottom: calc(20px + env(safe-area-inset-bottom)); border-radius: 50%; width: 60px; height: 60px; z-index: 3; }
   .add span { display: none; }
   .tabs { gap: 0; justify-content: space-between; }
   .tabs button:not(.add) { padding-inline: 4px; }
-  .totals strong { font-size: calc(18px * var(--chat-text-scale, 1)); }
-}
-@media (max-width: 640px) {
   .dialog { width: 100vw; height: 100dvh; max-height: none; max-width: none; border-radius: 0; padding: 16px 16px 80px; }
 }
 @media (prefers-reduced-motion:reduce) {

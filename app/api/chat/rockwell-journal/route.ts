@@ -18,6 +18,7 @@ export function POST(req:NextRequest){
     const {data,error}=await change(db,actor,parsed.data);
     if(error){
       if(error.message.includes("journal_conflict")) return json({error:"Someone changed this entry. Reload to check the latest version."},409);
+      if(error.message.includes("journal_date")) return json({error:"That day hasn't come yet."},400);
       return error.code==="23514"?json({error:"Check the dates and amounts for this trade."},400):unavailable();
     }
     if(parsed.data.action==="add" && data?.[0] && !data[0].retry){

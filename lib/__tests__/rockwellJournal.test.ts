@@ -3,7 +3,8 @@ import {expect,it,vi,beforeEach} from "vitest";
 import {breakEven,credit,finishedTotals,meetingTotals,portfolio,position,rate,result,settlement,type Trade} from "@/lib/rockwell/journal";
 import {readTrade,systemPrompt,tradeSchema} from "@/lib/rockwell/readTrade";
 import {marketCheck,sharedQuotes} from "@/lib/rockwell/market";
-import {ended,calendar} from "@/lib/rockwell/calendar";
+import {ended,calendar,marketClosed,tradingDay} from "@/lib/rockwell/calendar";
+import {card,mergeCards,type Heard} from "@/lib/rockwell/cards";
 const market=vi.hoisted(()=>vi.fn());
 vi.mock("@/lib/polygon-api",()=>({polygonFetch:market}));
 beforeEach(()=>{market.mockReset();});
@@ -40,6 +41,17 @@ it("resets a run, excludes early results, adds a sold loss and uses basis for op
   expect(book.results.map(r=>r.running)).toEqual([870,1050,950,1230]);
   expect(position([held,loss],"AAAA").even).toBe(83.2);
 });
+it("starts a new run when the old shares were sold on the day new ones were assigned",()=>{
+  const sold:Trade={...lot,status:"closed",closed_at:"2026-01-16",close_price:70};
+  const held:Trade={...put,strike:65,premium:1,status:"assigned"};
+  expect(position([sold,held],"AAAA")).toMatchObject({count:100,basis:64,even:64,included:[]});
+  // Assigned early and sold before the expiration date, while other shares were held.
+  const early:Trade={...held,id:3,status:"closed",closed_at:"2026-01-14",close_price:60};
+  expect(position([lot,early],"AAAA")).toMatchObject({count:100,even:95.3,included:[early]});
+  // Sold on the day they came, before the next assignment.
+  const quick:Trade={...held,id:4,status:"closed",closed_at:"2026-01-16",close_price:60};
+  expect(position([quick,{...held,id:5}],"AAAA")).toMatchObject({count:100,even:64,included:[]});
+});
 it("keeps four decimals through total, small and large strikes, locks and yearly rates",()=>{
   expect(credit({...put,premium:.0001})).toBe(.01);
   expect(breakEven({...put,strike:1234.56,premium:.01})).toBe(1234.55);
@@ -62,6 +74,24 @@ it("uses NY days, observed holidays, early closes and refuses uncovered sessions
   expect(over("2026-07-10","2026-07-10T20:00")).toBe(true);
   expect(over("2098-04-01","2099-01-01T00:00")).toBe(false);
   expect(calendar(new Date("2026-12-23T02:00Z"))).toMatchObject({today:"2026-12-22",weekday:"Tuesday"});
+});
+it("knows the days an option cannot expire on",()=>{
+  expect(["2027-01-01","2027-01-02","2026-12-31",""].map(marketClosed)).toEqual([true,true,false,false]);
+  expect(tradingDay("2027-01-01")).toBe("2026-12-31");
+  expect(tradingDay("2027-01-10")).toBe("2027-01-08");
+});
+it("gives another stock its own card and keeps what was typed by hand",()=>{
+  const read=(symbol:string|null,strike:number)=>({...heard,symbol,strike,market:{}}) as Heard;
+  const typed={...card("2026-12-22"),manual:{symbol:"AAAA",strike:"40"}};
+  typed.values={...typed.values,...typed.manual};
+  const two=mergeCards([read("BBBB",20)],[typed],"2026-12-22");
+  expect(two.map(c=>[c.values.symbol,c.values.strike])).toEqual([["BBBB","20"],["AAAA","40"]]);
+  for(const symbol of ["AAAA",null]){
+    const [joined,...rest]=mergeCards([read(symbol,14)],[typed],"2026-12-22");
+    expect(rest).toEqual([]);
+    expect(joined).toMatchObject({key:typed.key,values:{symbol:"AAAA",strike:"40",premium:"0.89"}});
+  }
+  expect(mergeCards([read("BBBB",20)],[card("2026-12-22")],"2026-12-22")).toHaveLength(1);
 });
 const heard={symbol:"AAAA",strike:14,premium:.89,expiration:"2026-12-24",company:null,notes:"Invented words",
   contracts:null,earnings_trade:null,roi_percent:null,missing:[],unsure:[{field:"premium" as const,reason:"Check cents."}],
@@ -105,6 +135,10 @@ it("checks contract, shows price mismatch without changing the reading",async()=
   expect(await marketCheck(heard)).toMatchObject({found:true,price:15,option:.2,warning:expect.stringContaining("$0.89")});
   expect(market.mock.calls[1][0]).toContain("contract_type=put&expiration_date=2026-12-24&strike_price=14");
   expect(heard.premium).toBe(.89);
+  // A trade from an earlier meeting is looked up among the expired contracts.
+  market.mockResolvedValue({results:[{ticker:"O:AAAA"}]});
+  await marketCheck({...heard,expiration:"2020-01-03"});
+  expect(market.mock.calls.some(c=>c[0].includes("expired=true")&&c[0].includes("expiration_date=2020-01-03"))).toBe(true);
 });
 it("suggests nearby real contracts and tolerates failure",async()=>{
   market.mockRejectedValueOnce(Error()).mockResolvedValueOnce({results:[]})
@@ -135,4 +169,10 @@ it("waits for speech, then four full quiet seconds, including after Keep talking
   expect(timer.sample(34000,0).stop).toBe(true);
   expect(timer.sample(240000,.2).stop).toBe(true);
   expect(recordingTimer(10).sample(240010,0).stop).toBe(true);
+  // A soft voice still counts as speech.
+  const soft=recordingTimer(0);
+  soft.sample(1000,.02);
+  expect(soft.sample(5500,.012).quiet).toBe(0);
+  soft.sample(6000,.003);
+  expect(soft.sample(10000,.003).stop).toBe(true);
 });

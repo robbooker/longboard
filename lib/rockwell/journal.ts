@@ -40,6 +40,8 @@ function resultTicks(t: Trade) {
 export const finished = (t:Trade) => t.status === "closed" || t.status === "expired";
 export const result = (t:Trade) => finished(t) ? dollars(resultTicks(t)) : null;
 
+// An early assignment brings the shares before the expiration date.
+const arrived = (t:Trade) => t.closed_at && t.closed_at<t.expiration ? t.closed_at : t.expiration;
 function holding(lots: Terms[], earned: bigint) {
   const count = lots.reduce((n,t)=>n+shares(t),0);
   const total = sum(lots,cost);
@@ -50,17 +52,19 @@ export function position(history: Trade[], symbol: string, price?: number) {
   const lots = rows.filter(t=>t.status==="assigned");
   const puts = rows.filter(pending);
   const past = rows.filter(finished).sort((a,b)=>resultDate(a).localeCompare(resultDate(b)) || a.id-b.id);
-  // With only dates recorded, process assignments together before sales on the same day.
+  // Shares are sold while the market is open and assigned after it closes. Only shares sold on the
+  // day they came must have come first.
   const events = rows.filter(t=>t.status==="assigned" || t.status==="closed").flatMap(t=>[
-    {day:t.expiration, delta:shares(t)},
-    ...(t.closed_at ? [{day:t.closed_at,delta:-shares(t)}] : [])
-  ]).sort((a,b)=>a.day.localeCompare(b.day) || b.delta-a.delta);
-  let start = "", count = 0;
+    {t,day:arrived(t),step:t.closed_at && t.closed_at<=t.expiration ? 0 : 2,delta:shares(t)},
+    ...(t.closed_at ? [{t,day:t.closed_at,step:1,delta:-shares(t)}] : [])
+  ]).sort((a,b)=>a.day.localeCompare(b.day) || a.step-b.step);
+  let start = "", count = 0, run = new Set<number>();
   for (const e of events) {
-    if (!count) start=e.day;
+    if (!count) { start=e.day; run=new Set(); }
     count+=e.delta;
+    run.add(e.t.id);
   }
-  const included = past.filter(t=>count && (t.status==="closed" ? t.expiration>=start : resultDate(t)>start));
+  const included = past.filter(t=>count && (t.status==="closed" ? run.has(t.id) : resultDate(t)>start));
   const earned=sum(included,resultTicks);
   const value=price==null ? null : ticks(price)*BigInt(count);
   return {symbol, lots, puts, past, included, price, ...holding(lots,earned),

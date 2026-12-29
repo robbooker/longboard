@@ -109,13 +109,30 @@ it("settles eligible sessions only with exact unadjusted data and previous versi
   query.range.mockResolvedValueOnce({data:[row,{...row,expiration:"2026-12-25"},{...row,expiration:"2026-12-23"},{...row,expiration:"2026-12-22"}]});
   m.polygon.mockResolvedValueOnce({symbol:"AAAA",from:row.expiration,close:10}).mockRejectedValueOnce(Error()).mockResolvedValueOnce({symbol:"AAAA",from:"2026-12-21",close:11});
   m.rpc.mockResolvedValueOnce({});
-  expect(await (await cron(req())).json()).toEqual({settled:1,failed:0});
+  expect(await (await cron(req())).json()).toEqual({settled:1,failed:0,waiting:2});
   expect(query.is).toHaveBeenCalledWith("deleted_at",null);
   expect(query.is).toHaveBeenCalledWith("settlement_source",null);
   expect(query.in).toHaveBeenCalledWith("status",["planned","open"]);
   expect(m.polygon.mock.calls[0][0]).toContain("/2026-12-24?adjusted=false");
   expect(m.rpc).toHaveBeenCalledTimes(1);
   expect(m.rpc.mock.calls[0][1].command).toMatchObject({status:"assigned",rows:[{id:101,version:3}]});
+});
+it("reports a closing price that is still missing the next morning",async()=>{
+  vi.useFakeTimers();vi.stubEnv("CRON_SECRET","fixture");
+  const row={symbol:"AAAA",strike:10,id:101,version:3,expiration:"2026-12-23"};
+  m.polygon.mockResolvedValue({});
+  for(const [now,status] of [["2026-12-23T23:30Z",200],["2026-12-24T13:30Z",503]] as const){
+    vi.setSystemTime(new Date(now));
+    query.range.mockResolvedValueOnce({data:[row]});
+    expect((await cron(req())).status).toBe(status);
+  }
+  expect(m.rpc).not.toHaveBeenCalled();
+});
+it("refuses an expiration on a day the market is closed",async()=>{
+  auth(true);
+  const fields={symbol:"AAAA",premium:1,contracts:1,strike:10,expiration:"2027-01-01",meeting_date:"2026-12-29",earnings_trade:false,roi_percent:null,notes:""};
+  expect((await POST(req({action:"add",words:"",key:"00000000-0000-4000-8000-000000000001",fields}))).status).toBe(400);
+  expect(m.rpc).not.toHaveBeenCalled();
 });
 it("locks edits, restricts privileges and audits in the mutation function",()=>{
   const sql=readFileSync("supabase/migrations/20270222120000_rockwell_journal.sql","utf8");

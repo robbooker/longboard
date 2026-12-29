@@ -1,46 +1,16 @@
 import {useEffect,useRef,useState} from "react";
 import {credit,estimatedRate,position,type Trade,type Terms} from "@/lib/rockwell/journal";
-import type {Reading} from "@/lib/rockwell/readTrade";
-import type {Market} from "@/lib/rockwell/market";
+import {marketClosed,tradingDay} from "@/lib/rockwell/calendar";
+import {card,mergeCards,type Card,type Field,type Heard,type Values} from "@/lib/rockwell/cards";
 import {day,Dialog,Impact,money,reference,request,today,type Write} from "./common";
 import Mic from "./Mic";
 import s from "./Journal.module.css";
 
-const labels={symbol:"Stock",strike:"Strike",expiration:"Expires",premium:"Premium per share",contracts:"Contracts",meeting_date:"Meeting date",roi_percent:"Yearly rate (%)",earnings_trade:"Earnings trade",notes:"Notes"};
-type Field=keyof typeof labels;
-type Values=Record<Field,string>;
-type Heard=Reading&{market:Market};
-type Card={key:string;values:Values;manual:Partial<Values>;heard?:Heard;saved?:boolean};
+const labels:Record<Field,string>={symbol:"Stock",strike:"Strike",expiration:"Expires",premium:"Premium per share",contracts:"Contracts",meeting_date:"Meeting date",roi_percent:"Yearly rate (%)",earnings_trade:"Earnings trade",notes:"Notes"};
 type Draft={words:string;text:string;cards:Card[]};
 const empty:Draft={words:"",text:"",cards:[]};
-function card(t?:Trade|Heard,old?:Card):Card{
-  if(old?.saved)return old;
-  const values={
-    symbol:t?.symbol??"",strike:String(t?.strike??""),premium:String(t?.premium??""),expiration:t?.expiration??"",
-    contracts:String(t?.contracts??1),earnings_trade:t?.earnings_trade?"yes":"no",roi_percent:String(t?.roi_percent??""),
-    meeting_date:t&&"meeting_date" in t?t.meeting_date:today(),notes:t?.notes??"",...old?.manual
-  };
-  return {key:old?.key??crypto.randomUUID(),manual:old?.manual??{},values,heard:t&&"market" in t?t:undefined};
-}
-// A later sentence may cause the reader to change the order of the puts.
-// Match unchanged terms before falling back to the original reading order.
-function mergeCards(trades:Heard[],cards:Card[]){
-  const remaining=new Set(cards);
-  const matches=trades.map(t=>{
-    const match=cards.find(c=>remaining.has(c)&&c.heard?.symbol===t.symbol&&
-      c.heard.strike===t.strike&&c.heard.expiration===t.expiration);
-    if(match) remaining.delete(match);
-    return match;
-  });
-  const next=trades.map((t,i)=>{
-    const match=matches[i]??[...remaining].find(c=>c.heard?.symbol===t.symbol)??[...remaining][0];
-    if(match) remaining.delete(match);
-    return card(t,match);
-  });
-  return next.length||cards.length?[...next,...remaining]:[card()];
-}
 function terms(v:Values):Terms|null{
-  if(!/^[A-Z][A-Z.\-]{0,9}$/.test(v.symbol)||!(+v.strike>0)||!v.expiration||!v.meeting_date||v.expiration<v.meeting_date||
+  if(!/^[A-Z][A-Z.\-]{0,9}$/.test(v.symbol)||!(+v.strike>0)||!v.expiration||!v.meeting_date||v.expiration<v.meeting_date||marketClosed(v.expiration)||
      !v.premium||+v.premium<0||!Number.isInteger(+v.contracts)||+v.contracts<1||+v.contracts>1000)return null;
   return {...v,strike:+v.strike,contracts:+v.contracts,premium:+v.premium,earnings_trade:v.earnings_trade==="yes",roi_percent:v.roi_percent?+v.roi_percent:null};
 }
@@ -52,6 +22,7 @@ function Fields({c,update,rows,edit}:{c:Card;update:(patch:Partial<Values>)=>voi
   function issue(field:Field){
     if(!v[field] && !["notes","roi_percent"].includes(field)) return "Please fill this in.";
     if(field==="expiration"&&v.expiration<v.meeting_date) return "Expires before the meeting.";
+    if(field==="expiration"&&marketClosed(v.expiration)) return "The market is closed that day.";
     if(field==="premium"&&same&&market?.warning&&!c.manual.premium) return market.warning;
     if(field==="strike"&&same&&market?.found===false) return "No such contract. Check the strike and expiration.";
     if(field==="symbol" && !/^[A-Z][A-Z.\-]{0,9}$/.test(v.symbol)) return "Check the stock symbol.";
@@ -86,6 +57,7 @@ function Fields({c,update,rows,edit}:{c:Card;update:(patch:Partial<Values>)=>voi
             <input {...props} inputMode={["strike","premium","roi_percent"].includes(k)?"decimal":undefined} type={k==="symbol"?"text":k==="meeting_date"||k==="expiration"?"date":"number"} step={k==="contracts"?1:"any"}/>}
           {issue(k)&&<small className={s.check}>{issue(k)}</small>}
           {k==="premium"&&!v.premium&&same&&market?.option!=null&&<button onClick={e=>{e.preventDefault();update({premium:String(market.option)});}}>Use the last trade, {money(market.option)}</button>}
+          {k==="expiration"&&v.expiration&&marketClosed(v.expiration)&&<button onClick={e=>{e.preventDefault();update({expiration:tradingDay(v.expiration)});}}>Use {day(tradingDay(v.expiration))}</button>}
         </label>;
       })}
     </div>
@@ -103,7 +75,7 @@ function Fields({c,update,rows,edit}:{c:Card;update:(patch:Partial<Values>)=>voi
 export default function Entry({user,rows,edit,write,close}:{user:string;rows:Trade[];edit?:Trade;write:Write;close:()=>void}){
   const storage="rockwell-draft:"+user;
   const [draft,set]=useState<Draft>(()=>{
-    if(edit)return {...empty,cards:[card(edit)]};
+    if(edit)return {...empty,cards:[card(today(),edit)]};
     try{return JSON.parse(localStorage.getItem(storage)||"null")??empty;}catch{return empty;}
   });
   const {words,cards,text}=draft;
@@ -115,13 +87,15 @@ export default function Entry({user,rows,edit,write,close}:{user:string;rows:Tra
   const [confirm,ask]=useState("");
   const stopMic=useRef<(()=>void)|null>(null);
   const [duplicate,warn]=useState("");
+  // A recording that could not be read stays here, so nothing has to be said twice.
+  const [unsent,keep]=useState<Blob>();
   const listening=useRef<AbortController|null>(null);
   const alive=useRef(true);
   useEffect(()=>{
     alive.current=true;
     return ()=>{alive.current=false;listening.current?.abort();};
   },[]);
-  const dirty=!!(text||words||recording||busy||cards.some(c=>!c.saved&&(!edit||Object.keys(c.manual).length)));
+  const dirty=!!(text||words||recording||busy||unsent||cards.some(c=>!c.saved&&(!edit||Object.keys(c.manual).length)));
   function store(next:Draft){
     set(next);
     if(!edit)try{
@@ -130,7 +104,7 @@ export default function Entry({user,rows,edit,write,close}:{user:string;rows:Tra
     }catch{fail("This device couldn't keep a draft.");}
   }
   function reset(){
-    store(empty);show(true);type(false);ask("");warn("");fail("");
+    store(empty);keep(undefined);show(true);type(false);ask("");warn("");fail("");
   }
   function update(i:number,patch:Partial<Values>){
     warn("");
@@ -147,12 +121,12 @@ export default function Entry({user,rows,edit,write,close}:{user:string;rows:Tra
     try{
       const data=await request<{words:string;trades:Heard[];error?:string}>("/listen",{method:"POST",body:form,signal:controller.signal});
       if(controller.signal.aborted)return;
-      const next=mergeCards(data.trades,cards);
+      const next=mergeCards(data.trades,cards,today());
       if(data.error)fail(data.error);
       store({words:data.words,text:"",cards:next});
-      show(false);type(false);
+      keep(undefined);show(false);type(false);
     }catch(e){
-      if(!controller.signal.aborted){fail((e as Error).message);type(true);}
+      if(!controller.signal.aborted){fail((e as Error).message);if(blob)keep(blob);type(true);}
     }finally{listening.current=null;wait("");}
   }
   async function save(c:Card){
@@ -177,10 +151,11 @@ export default function Entry({user,rows,edit,write,close}:{user:string;rows:Tra
       <button onClick={()=>ask("")}>Keep editing</button></div>:<>
       {error&&<p role="alert">{error}</p>}
       {busy==="listen"?<div role="status" className={s.skeleton}>Filling it in...</div>:capture?<div>
+        {unsent&&!recording&&<button className={s.primary} onClick={()=>listen(unsent)}>Send the recording again</button>}
         {!typing&&<Mic stopFromPanel={stopMic} send={listen} active={active} refused={()=>{fail("Allow microphone access in your browser’s site settings, or type below.");type(true);}}/>}
         {!recording&&(typing?<><label>Trade details<textarea value={text} rows={5} onChange={e=>store({...draft,text:e.target.value})}/></label>
           <button disabled={!text.trim()} onClick={()=>listen()}>Fill it in</button>
-          <button onClick={()=>{store({...draft,cards:cards.length?cards:[card()],words:[words,text].filter(Boolean).join("\n"),text:""});show(false);}}>Enter fields by hand</button>
+          <button onClick={()=>{store({...draft,cards:cards.length?cards:[card(today())],words:[words,text].filter(Boolean).join("\n"),text:""});show(false);}}>Enter fields by hand</button>
           <button disabled={!!text} onClick={()=>type(false)}>Use microphone</button></>:<button className={s.link} onClick={()=>type(true)}>Type instead</button>)}
         {!recording&&cards.length>0&&<button disabled={!!text} onClick={()=>show(false)}>Back to review</button>}
       </div>:<>

@@ -14,7 +14,7 @@ export async function GET(req:NextRequest){
   const due=await pages<Trade>((a,b)=>db.from(table).select("id,version,symbol,expiration,strike")
     .is("deleted_at",null).is("settlement_source",null).in("status",["planned","open"])
     .lte("expiration",nyDay(now)).order("expiration").order("id").range(a,b));
-  let settled=0,failed=0;
+  let settled=0,failed=0,waiting=0;
   const prices=new Map<string,number|undefined>();
   for(const t of due){
     if(!ended(t.expiration,now)) continue;
@@ -24,10 +24,14 @@ export async function GET(req:NextRequest){
       prices.set(path,quote?.from===t.expiration && quote.symbol===t.symbol && Number.isFinite(quote.close) && quote.close>0 ? quote.close:undefined);
     }
     const price=prices.get(path);
-    if(price==null) continue;
+    if(price==null){
+      // The first evening it may simply be early. By the next morning somebody should know.
+      if(t.expiration<nyDay(now)) waiting++;
+      continue;
+    }
     const {error}=await change(db,"cron",{action:"settle",rows:[{id:t.id,version:t.version}],price,status:settlement(t.strike,price)});
     if(!error) settled++;
     else if(!error.message.includes("journal_conflict")) failed++;
   }
-  return json({settled,failed},failed?503:200);
+  return json({settled,failed,waiting},failed||waiting?503:200);
 }

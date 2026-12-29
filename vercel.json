@@ -1,7 +1,6 @@
 {
   "crons": [
-    { "path": "/api/cron/rockwell-journal", "schedule": "15 21,22 * * 1-5" },
-    { "path": "/api/cron/rockwell-journal", "schedule": "0 13 * * 2-6" },
+    { "path": "/api/cron/rockwell-journal", "schedule": "30 13,22,23 * * 1-6" },
     {
       "path": "/api/research/run-daily",
       "schedule": "30 21 * * 1-5"

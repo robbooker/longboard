@@ -2,13 +2,14 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {breakEven,credit,difference,finishedTotals,meetingTotals,pending,portfolio,rate,result,resultDate,shares,type Quotes,type Trade} from "@/lib/rockwell/journal";
 import {Chart,day,Dialog,Gain,Impact,money,outcome,reference,request,today} from "./common";
+import {ended} from "@/lib/rockwell/calendar";
 import Entry from "./Entry";
 import {Icon} from "./Mic";
 import s from "./Journal.module.css";
 
 type Meeting={meeting_date:string;recording_url:string|null;updated_at:string};
 type Data={trades:Trade[];meetings:Meeting[];admin:boolean;user?:string};
-type Action={action:"sell"|"buyback"|"remove"|"assigned"|"expired";lots:Trade[]};
+type Action={action:"sell"|"buyback"|"remove"|"assigned"|"expired"|"reopen";lots:Trade[]};
 const address=()=>{
   const q=new URLSearchParams(location.search);
   return {view:q.get("view")||"Portfolio",item:q.get("item"),detail:q.get("trade")};
@@ -129,7 +130,7 @@ export default function Journal(){
   const trades=rows.filter(t=>t.meeting_date===date);
   const totals=meetingTotals(trades);
   const meetingResults=finishedTotals(trades);
-  const labels={sell:"Sell shares",buyback:"Bought it back",remove:"Remove",assigned:"I was assigned",expired:"It expired"};
+  const labels={sell:"Sell shares",buyback:"Bought it back",remove:"Remove",assigned:"I was assigned",expired:"It expired",reopen:"Undo this result"};
   function tool(action:Action["action"],lots:Trade[]){
     return admin&&<button key={action} onClick={()=>{problemSet("");act({action,lots});}}>{labels[action]}</button>;
   }
@@ -148,8 +149,8 @@ export default function Journal(){
       {t.closed_at&&<p>{day(t.closed_at)} · {money(t.close_price??t.put_exit_price)} · {t.close_notes}</p>}
       <p>{t.notes}</p>
       {admin&&<div><button onClick={()=>edit(t)}>Edit</button>
-        {pending(t)&&<>{tool("buyback",[t])}{tool("expired",[t])}{tool("assigned",[t])}</>}
-        {t.status==="assigned"&&tool("sell",[t])}{tool("remove",[t])}</div>}
+        {pending(t)&&<>{tool("buyback",[t])}{t.expiration<=today()&&tool("expired",[t])}{tool("assigned",[t])}</>}
+        {t.status==="assigned"&&tool("sell",[t])}{(t.status==="closed"||t.settlement_source==="manual")&&tool("reopen",[t])}{tool("remove",[t])}</div>}
       <Chart trade={t}/>
     </>;
   }
@@ -176,6 +177,7 @@ export default function Journal(){
     <div className={s.tabs}>{["Portfolio","Meetings","Finished"].map(v=><button key={v} aria-current={view===v?"page":undefined} onClick={()=>go(v)}>{v}</button>)}
       {admin&&<button className={s.add} aria-label="Add a trade" onClick={()=>edit("new")}><Icon/><span>Add a trade</span></button>}
     </div>
+    <div className={s.body}>
     {admin&&resume&&!entry&&<button onClick={()=>edit("new")}>Resume unsaved draft</button>}
     {offline&&<p role="status">You’re offline. Prices may be out of date.</p>}
     {error&&<p role="alert">{error} <button onClick={()=>load()}>Retry</button></p>}
@@ -227,7 +229,7 @@ export default function Journal(){
         const p=book.positions.find(p=>p.symbol===t.symbol)!;
         const gap=p.price==null?null:difference(p.price,t.strike);
         return <Line key={t.id} labels={putColumns} open={selected(t)} toggle={()=>toggle(t)}
-          values={[t.symbol,money(t.strike),day(t.expiration),money(t.premium),quote(t.symbol),gap==null?"Price not available":gap===0?"At strike":money(Math.abs(gap))+(gap>0?" above":" below")]}>
+          values={[t.symbol,money(t.strike),day(t.expiration),money(t.premium),quote(t.symbol),ended(t.expiration,new Date())?"Waiting for the closing price":gap==null?"Price not available":gap===0?"At strike":money(Math.abs(gap))+(gap>0?" above":" below")]}>
           <Impact p={p} puts={[t]}/>{p.puts.length>1&&<><h3>All {p.symbol} puts together</h3><Impact p={p} puts={p.puts}/></>}{info(t)}
         </Line>;
       })}
@@ -244,6 +246,7 @@ export default function Journal(){
         {p.past.map(t=><p key={t.id}>{day(resultDate(t))} · {money(t.strike)} · {outcome(t)} <Gain n={result(t)}/></p>)}
       </Line>)}
     </>}
+    </div>
     {admin&&entry&&<Entry user={data.user!} rows={rows} edit={entry==="new"?undefined:entry} write={write} close={()=>edit(undefined)}/>}
     {admin&&(action||recording)&&<Dialog title={action?labels[action.action]:"Recording link"} close={()=>{if(!working){act(undefined);record(undefined);problemSet("");}}}>
       <form onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget));}}>

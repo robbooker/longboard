@@ -2,6 +2,14 @@ import {isUsMarketHoliday,isUsMarketEarlyClose,usMarketCalendarCovers} from "@/l
 const timeZone="America/New_York";
 export const nyDay=(now:Date)=>now.toLocaleDateString("sv-SE",{timeZone});
 const session=(day:string)=>![0,6].includes(new Date(day).getUTCDay())&&!isUsMarketHoliday(day);
+/** A put cannot expire on such a day. */
+export const marketClosed=(day:string)=>!session(day);
+/** The last trading day of a closed day's week, when its options really expire. */
+export function tradingDay(day:string){
+  let at=day;
+  while(!session(at)) at=new Date(Date.parse(at)-86400000).toISOString().slice(0,10);
+  return at;
+}
 export function ended(day:string,now:Date){
   if(!usMarketCalendarCovers(day)||!session(day)) return false;
   const today=nyDay(now);

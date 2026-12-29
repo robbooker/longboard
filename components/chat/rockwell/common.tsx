@@ -44,7 +44,9 @@ export function Dialog({title,close,children}:{title:string;close:()=>void;child
       if(document.activeElement===document.body)document.querySelector<HTMLElement>("[data-journal]")?.focus({preventScroll:true});
     };
   },[]);
-  return <dialog ref={ref} className={s.dialog} aria-label={title} onCancel={e=>{e.preventDefault();close();}}>
+  return <dialog ref={ref} className={s.dialog} aria-label={title} onCancel={e=>{e.preventDefault();close();}}
+    // A browser may close it on a second Escape without asking. Show it again, with the question.
+    onClose={()=>{if(ref.current?.isConnected&&!ref.current.open){ref.current.showModal();close();}}}>
     <header><h2>{title}</h2><button onClick={close}>Close</button></header>{children}
   </dialog>;
 }
