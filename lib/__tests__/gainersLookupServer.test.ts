@@ -699,10 +699,15 @@ describe("IB's file over Node's own sockets (#664)", () => {
   beforeEach(async () => {
     commands.length = 0;
     let waitingData: ((socket: Socket) => void) | null = null;
-    data = createServer((socket) => waitingData?.(socket));
+    data = createServer((socket) => {
+      socket.on("error", () => {});
+      waitingData?.(socket);
+    });
     await new Promise<void>((resolve) => data.listen(0, "127.0.0.1", resolve));
     const dataPort = (data.address() as { port: number }).port;
     server = createServer((socket) => {
+      // The reader hangs up when it has what it needs; that is not an error here.
+      socket.on("error", () => {});
       socket.setEncoding("latin1");
       socket.write("220-IB short stock\r\n220 ready\r\n");
       socket.on("data", (chunk: string) => {

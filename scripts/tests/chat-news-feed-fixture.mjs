@@ -17,6 +17,10 @@ addArticle({ tickers: ['ABCD'], minutes: 6, title: 'ABCD jumps after FDA clears 
 addArticle({ tickers: ['ABCD', 'WXYZ'], minutes: 42, title: 'ABCD and WXYZ sign a supply deal', publisher: 'Benzinga' });
 addArticle({ tickers: ['WXYZ'], minutes: 180, title: 'WXYZ prices a $5 million offering', description: 'Registered direct offering at $1.10 per share.' });
 for (let i = 0; i < 30; i++) addArticle({ tickers: i % 3 ? ['SPY'] : [], minutes: 2 + i * 9, title: `Market update number ${i + 1}: stocks move as traders weigh the latest economic data`, description: i % 2 ? 'Indexes were mixed in early trading.' : null });
+// Law firms' ads, one from each source: never shown (lib/lawFirmNotice.ts).
+export const lawFirmAd = (n) => `ABCD Investor News: If You Have Suffered Losses in ABCD Corp. (NASDAQ: ABCD), You Are Encouraged to Contact The Rosen Law Firm (${n})`;
+addArticle({ tickers: ['ABCD'], minutes: 3, title: lawFirmAd('Polygon, a gainer') });
+addArticle({ minutes: 1, title: lawFirmAd('Polygon, the market') });
 
 // #387: DilutionTracker's saved releases (public.chat_gainers_news_for rows). ABCD's pricing release
 // Polygon never had; WXYZ's offering is the same story Polygon has (shown once, with DT's wire);
@@ -25,6 +29,7 @@ const dtRow = (ticker, key, minutes, title, source) => ({ ticker, item_key: `dt:
 export const dtRows = [
   dtRow('ABCD', 'synthabcd0001', 12, 'ABCD Announces Pricing of $4 Million Registered Direct Offering', 'ACCESS Newswire'),
   dtRow('WXYZ', 'synthwxyz0001', 181, 'WXYZ Prices a $5 Million Offering', 'GlobeNewswire'),
+  dtRow('ABCD', 'synthabcd0003', 9, lawFirmAd('saved earlier'), 'GlobeNewswire'),
   dtRow('ABCD', 'synthabcd0002', 5 * 1440, 'ABCD Regains Compliance With Nasdaq Listing Rule', 'ACCESS Newswire'),
 ];
 
@@ -38,6 +43,7 @@ export const fmpGeneral = [
   fmp(3, 12, 'Market update number 2: stocks move as traders weigh the latest economic data', 'Some Site', 'https://news.invalid/fmp-dup'),
 ];
 export const fmpStock = [
+  fmp(6, 5, lawFirmAd('FMP'), 'GlobeNewswire', 'https://www.globenewswire.com/synthetic-fmp-6', 'ABCD'),
   fmp(4, 15, 'Chipmaker shares rise after an upbeat forecast', 'Business Wire', 'https://www.businesswire.com/news/home/synthetic-fmp-4', 'CHPS'),
   fmp(5, 70, 'Retailer cuts its outlook as shoppers pull back', 'Seeking Alpha', 'https://seekingalpha.com/news/synthetic-fmp-5', 'SHOP'),
 ];

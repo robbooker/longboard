@@ -5,6 +5,8 @@
 // (withGainersAlertNews) and the room shows it under the alert's text (GainersAlertNews.tsx).
 // DilutionTracker releases only: nothing here ever reads another news source.
 
+import { isLawFirmRelease } from "@/lib/lawFirmNotice";
+
 /** One posted headline, as it rides on its alert. */
 export type GainersAlertNews = { title: string; url: string; source: string; published_at: string };
 
@@ -58,6 +60,7 @@ const safeUrl = (value: unknown) => {
 /**
  * Gainers room only: each alert that has a posted headline gets it as `gainers_news`. Any other
  * room, or a failed read (the migration not applied yet included), leaves the messages as they are.
+ * A law firm's ad posted before they were left out is not shown.
  */
 export async function withGainersAlertNews<T extends { id: string; removed?: boolean | null }>(
   client: { from: unknown },
@@ -82,6 +85,7 @@ export async function withGainersAlertNews<T extends { id: string; removed?: boo
         typeof row.alert_message_id !== "string" ||
         typeof row.title !== "string" ||
         !row.title.trim() ||
+        isLawFirmRelease(row.title) ||
         url === null
       )
         continue;

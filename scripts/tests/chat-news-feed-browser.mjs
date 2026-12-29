@@ -51,7 +51,7 @@ const bootstrap={accountId:'test-account',room:'main',member,roomState,messages:
 await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import PublicChat from './components/chat/PublicChat';import SixChat from './components/chat/SixChat';
 const rooms=JSON.parse(new URLSearchParams(location.search).get('rooms')||'null')||${JSON.stringify(rooms)};
 const props={accountId:'test-account',bootstrap:${JSON.stringify(bootstrap)},allowedRooms:rooms,serverSession:false,room:'main',fontVariableClass:'',appVersion:'test'};
-createRoot(document.getElementById('root')).render(location.pathname==='/chat/six'?<SixChat {...props} popout/>:<PublicChat {...props} popout={false}/>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),alias:{'@':root},loader:{'.module.css':'local-css'},define:{'process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
+createRoot(document.getElementById('root')).render(location.pathname==='/chat/six'?<SixChat {...props} popout/>:<PublicChat {...props} popout={false}/>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),alias:{'@':root},loader:{'.module.css':'local-css'},define:{'process.env.NEXT_PUBLIC_CHAT_SIDEBAR_START':'"open"','process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
  b.onResolve({filter:/^(next\/(link|image|dynamic|navigation)|@\/lib\/supabase\/client)$/},a=>({path:a.path,namespace:'mock'}));
  b.onLoad({filter:/.*/,namespace:'mock'},a=>({loader:'tsx',resolveDir:root,contents:a.path==='next/dynamic'?`import React from 'react';export default function dynamic(load){const C=React.lazy(load);return props=><React.Suspense fallback={<p>Loading…</p>}><C {...props}/></React.Suspense>;}`:a.path==='next/navigation'?`export const useRouter=()=>({push:url=>location.href=url,refresh:()=>{}});export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>location.pathname;`:a.path.includes('supabase')?`export function createClient(){const channel={on(){return this},subscribe(cb){cb?.('SUBSCRIBED');return this},track:async()=>{},presenceState:()=>({})};return {channel:()=>channel,removeChannel:()=>{},auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}}`:`import React from 'react';export default function Component({children,unoptimized,fill,priority,scroll,prefetch,...props}){return React.createElement(${a.path==='next/link'?"'a'":"'img'"},props,children);}`}));
 }}]});
@@ -106,6 +106,7 @@ try{
  assert.ok(items.slice(0,4).every(i=>i.gainer)&&items.slice(4).every(i=>!i.gainer));
  // 4 gainer stories + 30 Polygon market + 5 FMP - 1 headline both have; the 5-day-old release waits under its chip.
  assert.equal(items.length,38,'every story once (shared, cross-source and market copies are deduped)');
+ assert.deepEqual(items.filter(i=>/suffered losses|law firm/i.test(i.title)),[],'no law firm\'s ad, from any source');
  assert.deepEqual(items.slice(0,5).map(i=>i.time),['6m','12m','42m','3h','2m']);
  // #387: DilutionTracker's releases carry the wire's name; the one Polygon also has shows once, with Polygon's summary.
  assert.deepEqual(items.filter(i=>i.origin==='dt').map(i=>[i.title,i.source]),[['ABCD Announces Pricing of $4 Million Registered Direct Offering','ACCESS Newswire'],['WXYZ Prices a $5 Million Offering','GlobeNewswire']]);
@@ -198,16 +199,16 @@ try{
  const dtPage=await browser.newPage();
  await dtPage.setContent(dtSyntheticPage);
  const first0=await dtPage.evaluate(DT_NEWS_EXPRESSION);
- assert.deepEqual(first0,{tab:true,active:false,headings:[],rows:[]},'first call clicks the News tab');
+ assert.deepEqual(first0,{tab:true,active:false,layout:null,feed:false,headings:[],rows:[]},'first call clicks the News tab');
  await pause(400);
  const snap=await dtPage.evaluate(DT_NEWS_EXPRESSION);
- assert.equal(snap.active,true);assert.deepEqual(snap.headings,['Chart Explorer','PR Releases']);assert.equal(snap.rows.length,3);
+ assert.equal(snap.active,true);assert.equal(snap.layout,'old');assert.deepEqual(snap.headings,['Chart Explorer','PR Releases']);assert.equal(snap.rows.length,3);
  assert.deepEqual(parseDtNews(snap.rows,{now:Date.parse('2026-11-08T17:00:00Z')}),[
   {publishedAt:'2026-11-06T14:15:00.000Z',source:'ACCESS Newswire',title:'Synthetic Co Has a New Passport; SYN is the Stamp',url:'https://dilution.news/synth0001',dtItemId:'synth0001'},
   {publishedAt:'2026-11-05T02:30:00.000Z',source:'ACCESS Newswire',title:'Synthetic Co & Partners Sign a Deal',url:'https://dilution.news/synth0002',dtItemId:'synth0002'},
  ],'the two-year-old release is left out');
  await dtPage.setContent('<!doctype html><p>POPULAR TICKERS</p>');
- assert.deepEqual(await dtPage.evaluate(DT_NEWS_EXPRESSION),{tab:false,active:false,headings:[],rows:[]},'no News tab: nothing clicked');
+ assert.deepEqual(await dtPage.evaluate(DT_NEWS_EXPRESSION),{tab:false,active:false,layout:null,feed:false,headings:[],rows:[]},'no News tab: nothing clicked');
  await dtPage.close();
- console.log('News Feed browser checks passed: row under Gainers Table, gainers first (DilutionTracker with wire names, Polygon), market from Polygon and FMP, cross-source dedupe, new-tab links, filters with older releases under a chip, refresh at top and the N new pill, deep link, phone, Six card, no access without Gainers, and the DilutionTracker News tab reader.');
+ console.log('News Feed browser checks passed: row under Gainers Table, gainers first (DilutionTracker with wire names, Polygon), market from Polygon and FMP, cross-source dedupe, no law firms\' ads, new-tab links, filters with older releases under a chip, refresh at top and the N new pill, deep link, phone, Six card, no access without Gainers, and the DilutionTracker News tab reader.');
 }catch(e){console.error(e);process.exitCode=1;}finally{server.closeAllConnections();await browser?.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}

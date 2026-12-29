@@ -9,6 +9,7 @@
 
 import { alertNewsTime } from "@/lib/chatGainersAlertNews";
 import { sameNewsRelease } from "@/lib/chatNews";
+import { isLawFirmRelease } from "@/lib/lawFirmNotice";
 
 /** How far back a row's panel goes. */
 export const ROW_NEWS_DAYS = 30;
@@ -47,7 +48,7 @@ const optionalHttpUrl = (value: unknown) => {
 /**
  * The saved rows (chat_gainers_news_for) for one ticker, as the panel lists them: that ticker only,
  * the last 30 days, either an http(s) link or no link (#561), newest first, each release once, at
- * most ROW_NEWS_MAX.
+ * most ROW_NEWS_MAX. Law firms' ads are left out.
  */
 export function rowNewsItems(rows: unknown, ticker: string, now = Date.now()): GainersRowNewsItem[] {
   if (!Array.isArray(rows)) return [];
@@ -61,7 +62,7 @@ export function rowNewsItems(rows: unknown, ticker: string, now = Date.now()): G
     const url = optionalHttpUrl(row.url);
     const at = typeof row.published_at === "string" ? Date.parse(row.published_at) : NaN;
     const key = typeof row.item_key === "string" && row.item_key ? row.item_key : url || "";
-    if (!title || url === null || !key || !Number.isFinite(at) || at < since) continue;
+    if (!title || url === null || !key || !Number.isFinite(at) || at < since || isLawFirmRelease(title)) continue;
     parsed.push({
       key,
       title,
