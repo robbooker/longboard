@@ -209,7 +209,8 @@
       ],
       "public": [
         { "file": "lib/webinar/emailFrame.ts", "offers": "The page frame the briefing emails are built in (renderWebinarEmailHtml, escapeHtml, the sender name), for the TV emails that use the same frame. Text only: no database, no network.", "onlyFrom": ["lib/tv/subscribe.ts", "lib/tv/newEpisodeEmail.ts"] },
-        { "file": "lib/webinar/quietHours.ts", "offers": "The quiet-hours rule for email (isFollowupQuietHours, 9 PM to 8 AM Eastern), for the member access reminders that hold their emails overnight the same way. A time check: no database, no network.", "onlyFrom": ["lib/members/accessReminders.ts", "scripts/members/access-reminders-dry-run.ts"] }
+        { "file": "lib/webinar/quietHours.ts", "offers": "The quiet-hours rule for email (isFollowupQuietHours, 9 PM to 8 AM Eastern), for the member access reminders that hold their emails overnight the same way. A time check: no database, no network.", "onlyFrom": ["lib/members/accessReminders.ts", "scripts/members/access-reminders-dry-run.ts"] },
+        { "file": "lib/webinar/secondPaycheck.ts", "offers": "The briefing's dates (hasBriefingClosed), for the design vote, whose last card links to the briefing and goes away once it has closed. Fixed facts and a time check: no database, no network.", "onlyFrom": ["lib/designVote/flags.ts"] }
       ],
       "allowed": [
       ]

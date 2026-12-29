@@ -67,7 +67,7 @@ import { GET as getEveryone } from "@/app/api/design-vote/everyone/route";
 import { POST as postOfferClick } from "@/app/api/design-vote/offer-click/route";
 import { POST as postDraw } from "@/app/api/chat/design-vote/draw/route";
 import { GET as getExport } from "@/app/api/chat/design-vote/export/route";
-import { DESIGN_VOTE_ENTRIES } from "@/content/designVote";
+import { DESIGN_VOTE_ENTRIES, DESIGN_VOTE_OFFER_URL } from "@/content/designVote";
 import { DESIGN_VOTE_CLOSES_AT } from "@/content/designVoteRules";
 import type { DesignVoteState } from "../designVote/types";
 
@@ -516,7 +516,7 @@ describe("design vote routes: a ballot of nothing but skips", () => {
     const visitor = browser();
     await visitor.vote(1);
     const done = await skipAll(visitor);
-    expect(done).toMatchObject({ done: true, skippedAll: false, offer: { href: "/webinar" } });
+    expect(done).toMatchObject({ done: true, skippedAll: false, offer: { href: DESIGN_VOTE_OFFER_URL } });
     expect(done.finale?.length).toBe(3);
     expect((await visitor.comment({ text: "One was enough." })).status).toBe(200);
   });
@@ -1056,19 +1056,19 @@ describe("design vote routes: the offer card", () => {
       expect((await visitor.state()).json.offer).toBeNull();
       await visitor.vote(1);
     }
-    expect((await visitor.state()).json).toMatchObject({ done: true, offer: { href: "/webinar" } });
+    expect((await visitor.state()).json).toMatchObject({ done: true, offer: { href: DESIGN_VOTE_OFFER_URL } });
   });
 
   it("is not shown to a signed-in member who already has the club, and is shown to one who does not", async () => {
     m.auth.mockResolvedValue(clubMember);
     expect((await browser().vote(99)).offer).toBeNull();
     m.auth.mockResolvedValue({ ...clubMember, access: { admin: false, member: ["reader"] } });
-    expect((await browser().vote(99)).offer).toEqual({ href: "/webinar" });
+    expect((await browser().vote(99)).offer).toEqual({ href: DESIGN_VOTE_OFFER_URL });
     m.auth.mockResolvedValue(member());
-    expect((await browser().vote(99)).offer).toEqual({ href: "/webinar" });
+    expect((await browser().vote(99)).offer).toEqual({ href: DESIGN_VOTE_OFFER_URL });
     // A bot or an API token is nobody here: treated as signed out.
     m.auth.mockResolvedValue({ ...clubMember, apiToken: true });
-    expect((await browser().vote(99)).offer).toEqual({ href: "/webinar" });
+    expect((await browser().vote(99)).offer).toEqual({ href: DESIGN_VOTE_OFFER_URL });
   });
 
   it("can be switched off", async () => {

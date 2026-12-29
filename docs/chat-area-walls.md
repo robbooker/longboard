@@ -277,9 +277,10 @@ sign-up uses it too).
 | --- | --- | --- |
 | `lib/webinar/emailFrame.ts` | The page frame the briefing emails are built in, the sender name and HTML escaping; text only, no database | Only `lib/tv/subscribe.ts` and `lib/tv/newEpisodeEmail.ts` |
 | `lib/webinar/quietHours.ts` | The quiet-hours rule for email (9 PM to 8 AM Eastern); a time check, no database | Only `lib/members/accessReminders.ts` and `scripts/members/access-reminders-dry-run.ts` |
+| `lib/webinar/secondPaycheck.ts` | The briefing's dates and whether it has closed; fixed facts and a time check, no database | Only `lib/designVote/flags.ts` |
 
-Both were cut out of larger files unchanged (`register.ts`, `followupEngine.ts`), which pass them
-on, so the webinar code reads them where it always did. The two hour settings behind the
+The first two were cut out of larger files unchanged (`register.ts`, `followupEngine.ts`), which pass
+them on, so the webinar code reads them where it always did. The two hour settings behind the
 quiet-hours rule stay with the other follow-up settings in `lib/webinar/followups.ts`.
 
 Allowed crossings: none.

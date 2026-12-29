@@ -369,7 +369,7 @@ try {
     return { text: card.innerText.trim().replace(/\s+/g, ' '), links: [...card.querySelectorAll('a,button')].map((a) => [a.textContent.trim(), a.getAttribute('href'), a.target]), last: ['[data-finale-screen]', '[data-everyone]', '[data-gallery-toggle]', '[data-comment-sent]', '[data-draw-entered]'].every(after) };
   });
   assert.equal(offer.text, 'Want to use the Booker App? You can get access to the Booker App for $1. Watch the short video to see what is inside. Watch the video');
-  assert.deepEqual(offer.links, [['Watch the video', '/webinar', '']]);
+  assert.deepEqual(offer.links, [['Watch the video', '/webinar?utm_source=robbooker&utm_medium=design_vote&utm_campaign=second_paycheck_20261218&utm_content=design_vote', '']]);
   assert.ok(offer.last, 'the card is below everything else');
   // Pressing it is noted with a bare POST: no body, nothing in the address.
   await ann.page.$eval('[data-offer-link]', (a) => a.addEventListener('click', (event) => event.preventDefault()));
