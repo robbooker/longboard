@@ -1,0 +1,102 @@
+export type Terms = {
+  symbol: string; meeting_date: string; expiration: string; strike: number; premium: number;
+  contracts: number; earnings_trade: boolean; roi_percent: number | null; notes: string;
+};
+export type Trade = Terms & {
+  id: number; version: number; status: "planned" | "open" | "expired" | "assigned" | "closed";
+  close_price: number | null; closed_at: string | null; close_notes: string | null;
+  put_exit_price: number | null; locked_profit: number | null; raw_transcript?: string | null;
+  profit_locked_price?: number | null; profit_locked_at?: string | null;
+  settlement_source: "manual" | "expiration_close" | null;
+};
+export type Quotes = Record<string, {price: number; time: number}>;
+export const pending = (t: Trade) => t.status === "planned" || t.status === "open";
+export const shares = (t: Terms) => t.contracts * 100;
+// Keep all four decimals through multiplication, sales and aggregation. Convert only for display.
+const ticks = (n: number) => BigInt(Math.round(n * 10000));
+const dollars = (n: bigint) => Number(n) / 10000;
+const sum = <T>(rows: T[], f: (row: T) => bigint) => rows.reduce((v,t) => v + f(t), BigInt(0));
+const creditTicks = (t: Terms) => ticks(t.premium) * BigInt(shares(t));
+const capital = (t: Terms) => ticks(t.strike) * BigInt(shares(t));
+const cost = (t: Terms) => capital(t) - creditTicks(t);
+export const credit = (t: Terms) => dollars(creditTicks(t));
+export const difference = (a:number,b:number) => dollars(ticks(a)-ticks(b));
+export const breakEven = (t: Terms) => difference(t.strike,t.premium);
+export function estimatedRate(strike:number,premium:number,meeting:string,expiration:string) {
+  const days=1+(Date.parse(expiration)-Date.parse(meeting))/86400000;
+  return premium/strike*36500/days;
+}
+export const rate = (t: Terms) => t.roi_percent ?? estimatedRate(t.strike,t.premium,t.meeting_date,t.expiration);
+export const settlement = (strike: number, close: number) => close > strike ? "expired" : "assigned";
+export function meetingTotals(rows: Terms[]) {
+  return {credit: dollars(sum(rows, creditTicks)), capital: dollars(sum(rows, capital))/2};
+}
+export const resultDate = (t:Trade) => t.closed_at ?? t.expiration;
+function resultTicks(t: Trade) {
+  if (t.locked_profit != null) return ticks(t.locked_profit);
+  if (t.status === "closed") return ticks(t.close_price!) * BigInt(shares(t)) - cost(t);
+  return creditTicks(t) - ticks(t.put_exit_price ?? 0) * BigInt(shares(t));
+}
+export const finished = (t:Trade) => t.status === "closed" || t.status === "expired";
+export const result = (t:Trade) => finished(t) ? dollars(resultTicks(t)) : null;
+
+function holding(lots: Terms[], earned: bigint) {
+  const count = lots.reduce((n,t)=>n+shares(t),0);
+  const total = sum(lots,cost);
+  return {count, basis: count ? dollars(total)/count : null, even: count ? dollars(total-earned)/count : null};
+}
+export function position(history: Trade[], symbol: string, price?: number) {
+  const rows = history.filter(t=>t.symbol===symbol);
+  const lots = rows.filter(t=>t.status==="assigned");
+  const puts = rows.filter(pending);
+  const past = rows.filter(finished).sort((a,b)=>resultDate(a).localeCompare(resultDate(b)) || a.id-b.id);
+  // With only dates recorded, process assignments together before sales on the same day.
+  const events = rows.filter(t=>t.status==="assigned" || t.status==="closed").flatMap(t=>[
+    {day:t.expiration, delta:shares(t)},
+    ...(t.closed_at ? [{day:t.closed_at,delta:-shares(t)}] : [])
+  ]).sort((a,b)=>a.day.localeCompare(b.day) || b.delta-a.delta);
+  let start = "", count = 0;
+  for (const e of events) {
+    if (!count) start=e.day;
+    count+=e.delta;
+  }
+  const included = past.filter(t=>count && (t.status==="closed" ? t.expiration>=start : resultDate(t)>start));
+  const earned=sum(included,resultTicks);
+  const value=price==null ? null : ticks(price)*BigInt(count);
+  return {symbol, lots, puts, past, included, price, ...holding(lots,earned),
+    value:value==null?null:dollars(value), gain:value==null?null:dollars(value-sum(lots,cost)),
+    scenario(next: Terms[]) {
+      return {expires:holding(lots,earned+sum(next,creditTicks)), assigned:holding([...lots,...next],earned)};
+    }
+  };
+}
+export type Position = ReturnType<typeof position>;
+export function finishedTotals(rows: Trade[]) {
+  const puts = rows.filter(t=>t.status==="expired");
+  const sold = rows.filter(t=>t.status==="closed");
+  const putsResult = sum(puts,resultTicks);
+  const salesResult = sum(sold,resultTicks);
+  return {
+    puts: puts.length, sold: sold.length,
+    putsResult: dollars(putsResult), salesResult: dollars(salesResult),
+    total: dollars(putsResult+salesResult)
+  };
+}
+export function portfolio(rows: Trade[], quotes: Quotes) {
+  const positions = Array.from(new Set(rows.map(t=>t.symbol)),s=>position(rows,s,quotes[s]?.price));
+  const held=positions.filter(p=>p.count);
+  const puts=rows.filter(pending);
+  const lots=rows.filter(t=>t.status==="assigned");
+  const available=held.every(p=>p.price!=null);
+  const value=available ? sum(lots,t=>ticks(quotes[t.symbol].price)*BigInt(shares(t))) : null;
+  const gain=value==null?null:value-sum(lots,cost);
+  let kept=BigInt(0);
+  const results=rows.filter(finished).sort((a,b)=>resultDate(a).localeCompare(resultDate(b)) || a.id-b.id)
+    .map(t=>{const amount=resultTicks(t); kept+=amount; return {t,amount:dollars(amount),running:dollars(kept)};});
+  return {positions,held,puts,results,
+    lotCredit:dollars(sum(lots,creditTicks)),
+    heldShares:lots.reduce((n,t)=>n+shares(t),0),
+    kept:dollars(kept),gain:gain==null?null:dollars(gain),
+    value:value==null?null:dollars(value),whole:gain==null?null:dollars(kept+gain),
+    contracts:puts.reduce((n,t)=>n+t.contracts,0),credit:dollars(sum(puts,creditTicks)),cash:dollars(sum(puts,capital))};
+}

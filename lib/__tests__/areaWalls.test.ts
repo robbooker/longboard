@@ -387,9 +387,9 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.stats.ms).toBeLessThan(10_000);
   });
 
-  it("has the twenty-nine areas, each with files, public files and a reason on every allowed crossing", () => {
+  it("has the thirty areas, each with files, public files and a reason on every allowed crossing", () => {
     const result = checkAreaWalls({ root, config });
-    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "tour"]);
+    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["rockwell-journal", "juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "tour"]);
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
     // Search has one page; nothing outside imports What's New at all; Runner Risk Watch offers the chat one wording file.
     // Tasks has one: who may open it. Its own list is on no page now (the Tasks card shows the owner's task site).
@@ -397,7 +397,7 @@ describe("the real repo", { timeout: 30_000 }, () => {
     // Desk Strip has none: it is a page of its own that nothing else imports. Radio has one: its control.
     // Design Vote has none, like Desk Strip: its own pages, and its content file (the style names) is for nobody else.
     // The Goal Grid has one: who may open it, asked by the chat page to show or hide the link.
-    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1, deskstrip: 0, radio: 1, designvote: 0, goalgrid: 1, tour: 3 };
+    const fewestPublic: Record<string, number> = { "rockwell-journal": 1, billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1, deskstrip: 0, radio: 1, designvote: 0, goalgrid: 1, tour: 3 };
     // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
     // Fifteen by default; the small areas are named with their real sizes (Phone Notifications 13, Short Selling
     // News 12, AI Insights 8, Runner Risk Watch 8, the Helper 12, Feature Requests 10 and Desk Strip 5 are whole features
@@ -407,7 +407,7 @@ describe("the real repo", { timeout: 30_000 }, () => {
     // Radio is 8: three routes, the control, the browser player and three lib files.
     // The Goal Grid is 14: the page, two routes, five page files and six lib files.
     // Juniper is 5: the bar, the icons, the room row, and its two public files.
-    const fewestFiles: Record<string, number> = { juniper: 5, tour: 6, goalgrid: 14, tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8, helper: 12, features: 10, deskstrip: 5, polls: 5, news: 6, clarity: 10, radio: 8 };
+    const fewestFiles: Record<string, number> = { "rockwell-journal": 15, juniper: 5, tour: 6, goalgrid: 14, tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8, helper: 12, features: 10, deskstrip: 5, polls: 5, news: 6, clarity: 10, radio: 8 };
     for (const area of result.areas) {
       expect(area.files.length, area.id).toBeGreaterThanOrEqual(fewestFiles[area.id] ?? 15);
       expect(area.public.length, area.id).toBeGreaterThanOrEqual(fewestPublic[area.id] ?? 2);
@@ -482,8 +482,8 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const areas = testAreas(root);
 
-  it("knows the twenty-nine areas and the Trading Desk", () => {
-    expect(areas.map((area: { id: string }) => area.id)).toEqual(["juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "tour", "desk"]);
+  it("knows the thirty areas and the Trading Desk", () => {
+    expect(areas.map((area: { id: string }) => area.id)).toEqual(["rockwell-journal", "juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "tour", "desk"]);
   });
 
   it("finds an area's unit tests by what they import", () => {
