@@ -55,3 +55,13 @@
 [data-theme="linden"] .panel{border-radius:8px;box-shadow:0 0 0 1px rgba(52,62,92,.05),0 7px 14px rgba(52,62,92,.12),0 3px 6px rgba(0,0,0,.08)}
 [data-theme="linden"] .panel .filters button{border-radius:6px}
 [data-theme="linden"] .panel .filters button[aria-pressed=true]{background:var(--chat-palm-fill);border-color:var(--chat-palm-fill);color:var(--chat-on-fill)}
+
+/* Alder */
+[data-theme="alder"] .root { font-family: var(--chat-font-ui); }
+[data-theme="alder"] .bell { position: relative; border-radius: 4px; min-height: var(--alder-target); }
+[data-theme="alder"] .badge { font-family: var(--alder-mono); border-radius: 12px; }
+[data-theme="alder"] .badge:not([data-important=true]) { background: var(--chat-palm-fill); color: var(--chat-on-fill); }
+[data-theme="alder"] .bell .badge { position: absolute; right: -4px; top: -2px; color: var(--chat-text); background: var(--alder-badge); }
+[data-theme="alder"] .panel { border-radius: 6px; box-shadow: 0 6px 20px var(--chat-shadow); }
+[data-theme="alder"] .panel button { border-radius: 4px; min-height: var(--alder-target); }
+[data-theme="alder"] .panel .filters button[aria-pressed=true] { border-color: var(--chat-palm-fill); background: var(--alder-tint); color: var(--chat-palm); }

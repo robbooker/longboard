@@ -139,3 +139,13 @@
 
 .grid[data-menu] { position:relative; padding-left:76px; }
 .grid[data-menu="full"] { padding-left:252px; }
+
+/* Alder */
+[data-theme="alder"] .cardTitle { min-width: 72px; font-weight: 500; }
+[data-theme="alder"] .cardHeader .headerButton {
+  color: var(--chat-palm); background: transparent; border: 0; padding-inline: 5px; font-size: calc(12px * var(--chat-text-scale, 1));
+}
+[data-theme="alder"] :is(.viewSwitch,.viewSwitch a,.typeOption,.pickerActions button) { border-radius: 4px; min-height: var(--alder-target); }
+[data-theme="alder"] .typeOption:has(input:checked),
+[data-theme="alder"] .viewSwitch a[aria-current="page"] { border-color: var(--chat-palm-fill); color: var(--chat-palm); background: var(--alder-tint); }
+[data-theme="alder"] .pickerActions .primary { background: var(--chat-palm-fill); color: var(--chat-on-fill); text-transform: uppercase; }

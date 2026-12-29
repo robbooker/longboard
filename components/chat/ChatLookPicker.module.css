@@ -34,3 +34,7 @@
 .size[aria-pressed="true"] .sizeName { font-weight: 700; }
 /* The chat's own message size (15px), at the chosen step. */
 .preview { margin: 0; padding: .6rem .75rem; border: 1px solid var(--chat-line); border-radius: 10px; background: var(--chat-bg); color: var(--chat-text); font-size: calc(15px * var(--chat-text-scale, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+
+/* Alder */
+.look .swatch[data-theme="alder"] { border-radius: 4px; border-top: 6px solid var(--chat-palm-fill); padding-top: 3px; }
+.swatch[data-theme="alder"] :is(.panel,.accent) { border-radius: 3px; }

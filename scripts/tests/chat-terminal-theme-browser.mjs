@@ -40,11 +40,13 @@
 // <theme>-phone-gainers.png for Juniper and Linden.
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import {mkdir} from 'node:fs/promises';
 import puppeteer from 'puppeteer';
 import {signIn} from './browser-login.mjs';
 const base=process.env.CHAT_TEST_URL||'http://localhost:3388',fixture=process.env.CHAT_FIXTURE_URL||'http://127.0.0.1:54388';
 for(const url of [base,fixture])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
-const shots=process.env.CHAT_SHOT_DIR;
+const shots=process.env.CHAT_SHOT_DIR || process.env.SCREENS;
+if(shots)await mkdir(shots,{recursive:true});
 const shot=(page,name)=>shots?page.screenshot({path:path.join(shots,name)}):null;
 const control=async(p,body={})=>{const r=await fetch(fixture+'/test/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),text=await r.text();assert.equal(r.status,200,text);return JSON.parse(text);};
 const sql=(text,args=[])=>control('sql',{sql:text,args});
@@ -498,6 +500,10 @@ try{
    here:{fill:'rgb(255, 255, 255)',words:'rgb(58, 73, 212)',mark:/rgba\(52, 62, 92, 0\.09\) 0px 0px 0px 1px/},
    box:{edge:'rgb(75, 95, 230)',ring:/^rgba\(75, 95, 230, 0\.22\) 0px 0px 0px 4px$/,radius:8},
    page:l=>l.panel>0.95&&l.page>0.85&&l.page<l.panel,pageSays:'a white panel on a cool grey page'},
+  {id:'alder',label:'Alder',from:'linden',font:'Alder Roboto',file:'/fonts/roboto/Roboto-var-latin.woff2',rule:'data-chat-alder-font',shell:'0px',heading:'none',
+   here:{fill:'rgb(227, 242, 253)',words:'rgb(13, 71, 161)',mark:/^rgb\(21, 101, 192\) 3px 0px 0px 0px inset$/},
+   box:{edge:'rgb(21, 101, 192)',ring:/^rgb\(21, 101, 192\) 0px 0px 0px 1px$/,radius:4},
+   page:l=>l.page>0.9&&l.panel===l.page,pageSays:'a light grey page and shell behind white cards'},
  ]){
   const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -559,6 +565,13 @@ try{
    assert.ok((await overflow(page))<=0,'no sideways scroll');
   };
   await look();
+  if(L.id==='alder'){
+   await page.waitForSelector('[data-juniper-bar="Single"]',{visible:true});
+   assert.equal(await page.$eval('[data-juniper-bar]',e=>getComputedStyle(e).backgroundColor),'rgb(21, 101, 192)');
+   assert.equal(await page.$eval('[data-juniper-logo] i',e=>e.textContent.trim()),'BA');
+   assert.equal(await page.$eval('main[data-theme] [class*="chat"] > header[data-dm]',e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
+   assert.ok(fontFiles.includes('/fonts/roboto/RobotoMono-var-latin.woff2'));
+  }
   // The message box while it is typed in: the look's own edge and ring, on its own corners.
   await page.click('textarea[aria-label^="Message "]');await page.keyboard.type(`Looks like ${L.label}`);await sleep(300);
   const box=await page.$eval('textarea[aria-label^="Message "]',(e,theme)=>{const c=getComputedStyle(theme==="juniper"?e.parentElement.parentElement:e.parentElement);return {edge:c.borderTopColor,ring:c.boxShadow,radius:parseFloat(c.borderTopLeftRadius)};},L.id);
@@ -599,6 +612,10 @@ try{
    const f=await fonts(page);
    for(const [where,family] of Object.entries(f))assert.doesNotMatch(family??'',/mono|JetBrains/i,`phone ${where} is not monospace: ${family}`);
    assert.ok((await overflow(page))<=0,'room: no sideways scroll on a phone');
+   if(L.id==='alder'){
+    assert.equal(await page.$eval('header[data-phone="true"]',e=>getComputedStyle(e).backgroundColor),'rgb(21, 101, 192)');
+    assert.equal(await page.$eval('textarea[aria-label^="Message "]',e=>getComputedStyle(e.parentElement).borderRadius),'28px');
+   }
    await sleep(600);await shot(page,`${L.id}-phone.png`);
    await page.goto(`${base}/chat?page=gainers-table`,{waitUntil:'domcontentloaded'});
    await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:60000});

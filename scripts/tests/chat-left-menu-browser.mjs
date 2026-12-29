@@ -8,7 +8,7 @@ if (shots) await mkdir(shots, {recursive:true});
 await layoutFixture(async ({open, base, visible, errors, setLive, resetCards}) => {
   setLive('rockwell');
   for (const view of ['dual', 'quad', 'six']) {
-    for (const theme of ['rowan', 'juniper']) {
+    for (const theme of ['rowan', 'juniper', 'alder']) {
       for (const width of [1440, 1920]) {
         resetCards();
         const page = await open(width, theme);

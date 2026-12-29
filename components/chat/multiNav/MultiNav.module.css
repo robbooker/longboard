@@ -14,3 +14,17 @@
 .menu b,.list small { background:var(--chat-palm-fill); color:var(--chat-on-fill); padding:2px 5px; border-radius:5px; font-size:calc(11px * var(--chat-text-scale, 1)); }
 .strip b { position:absolute; top:1px; right:0; }
 @media(pointer:coarse){ .list :is(button,a) { min-height:44px; } }
+
+/* Alder */
+[data-theme="alder"] .menu { top: -10px; bottom: -10px; color: var(--chat-muted); }
+[data-theme="alder"] .strip { padding: 12px 7px; }
+[data-theme="alder"] .strip :is(button,a) {
+  min-height: 48px; margin-bottom: 6px; gap: 2px; border-radius: 8px; font-size: calc(10px * var(--chat-text-scale, 1));
+}
+[data-theme="alder"] .strip button[popovertarget],
+[data-theme="alder"] .list [aria-current] { background: var(--alder-tint); color: var(--chat-palm); }
+[data-theme="alder"] .list[popover] { border: 0; border-radius: 4px; padding-left: 0; box-shadow: 0 5px 20px var(--chat-shadow); }
+[data-theme="alder"] .list :is(button,a) { border-radius: 0 20px 20px 0; padding-inline: 14px; min-height: max(40px, var(--alder-target)); }
+[data-theme="alder"] .list :is(h2,h3) { text-transform: uppercase; letter-spacing: .06em; font-weight: 500; margin-left: 14px; }
+[data-theme="alder"] .menu :is(b,small) { font-family: var(--alder-mono); border-radius: 12px; }
+[data-theme="alder"] .menu strong { text-transform: uppercase; font-size: calc(11px * var(--chat-text-scale, 1)); }

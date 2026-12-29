@@ -2906,53 +2906,6 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   :is(.page, .themeScope)[data-theme="rowan"] *,:is(.page, .themeScope)[data-theme="rowan"] *::before,:is(.page, .themeScope)[data-theme="rowan"] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
 }
 
-:is(.page, .themeScope)[data-theme="alder"] {
-  --chat-bg: #f5f6f8;
-  --chat-panel: #ffffff;
-  --chat-panel-raised: #f1f3f5;
-  --chat-line: #d9dfe6;
-  --chat-text: #202124;
-  --chat-muted: #525963;
-  --chat-dim: #555e69;
-  --chat-palm: #1157a4;
-  --chat-palm-fill: #1565c0;
-  --chat-on-fill: #ffffff;
-  --chat-accent: #1565c0;
-  --chat-success: #096637;
-  --chat-error: #b01831;
-  --chat-draft: #815200;
-  --chat-composer: #ffffff;
-  --chat-dm-sent-bg: #1565c0;
-  --chat-dm-sent-text: #202124;
-  --chat-dm-sent-muted: #525963;
-  --chat-dm-sent-link: #1157a4;
-  --chat-dm-sent-border: #d9dfe6;
-  --chat-dm-received-bg: #f1f3f5;
-  --chat-dm-received-text: #202124;
-  --chat-dm-received-muted: #525963;
-  --chat-dm-received-link: #1157a4;
-  --chat-dm-received-border: #d9dfe6;
-  --chat-header: rgba(255, 255, 255, 0.98);
-  --chat-palm-soft: rgba(21, 101, 192, 0.06);
-  --chat-shadow: rgba(0, 0, 0, 0.2);
-  --chat-grid: transparent;
-  --chat-glow: transparent;
-  --chat-scrim: rgba(0, 0, 0, 0.55);
-  --chat-font-ui: "Alder Roboto", system-ui, sans-serif;
-  --ui-radius-sm: 4px;
-  --ui-radius-md: 6px;
-  background: var(--chat-bg);
-  color: var(--chat-text);
-  font-family: var(--chat-font-ui);
-  font-variant-numeric: tabular-nums;
-}
-:is(.page, .themeScope)[data-theme="alder"] .mention { background: color-mix(in srgb, var(--chat-palm-fill) 10%, var(--chat-panel)); color:var(--chat-palm); }
-:is(.page, .themeScope)[data-theme="alder"] .shell:not([data-phone="true"]) > .roomTabs { background: var(--chat-bg); }
-:is(.page, .themeScope)[data-theme="alder"] :focus-visible { outline:2px solid var(--chat-palm); outline-offset:-2px; }
-@media(prefers-reduced-motion:reduce) {
-  :is(.page, .themeScope)[data-theme="alder"] *,:is(.page, .themeScope)[data-theme="alder"] *::before,:is(.page, .themeScope)[data-theme="alder"] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
-}
-
 @media(min-width:1100px) {
   .page[data-theme="rowan"][data-pane="false"]:not([data-popout="true"]):not([data-stage]) {
     padding:0; --top:56px; --gutter:8px; --rail-width:300px;
@@ -2969,13 +2922,71 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   .page[data-theme="rowan"] .shell:has(> [data-juniper-rail]) > .chat { margin-right:calc(var(--rail-width) + var(--gutter)); }
 }
 
+/* Alder */
+:is(.page, .themeScope)[data-theme="alder"] {
+  --alder-tint: #e3f2fd;
+  --alder-gain: #e8f5e9;
+  --alder-search: #2871c4;
+  --alder-badge: #ffca28;
+  --alder-mono: "Alder Mono", ui-monospace, monospace;
+  --alder-target: 36px;
+  --alder-shadow: 0 2px 4px rgba(0,0,0,.14), 0 3px 6px rgba(0,0,0,.10);
+  --ui-text-body: 14px;
+  --ui-text-name: 14px;
+  --chat-bg: #f5f5f5;
+  --chat-panel: #ffffff;
+  --chat-panel-raised: #fafafa;
+  --chat-line: #e0e0e0;
+  --chat-text: #212121;
+  --chat-muted: #545454;
+  --chat-dim: #616161;
+  --chat-palm: #0d47a1;
+  --chat-palm-fill: #1565c0;
+  --chat-on-fill: #ffffff;
+  --chat-accent: #1565c0;
+  --chat-success: #1b5e20;
+  --chat-error: #c62828;
+  --chat-draft: #815200;
+  --chat-composer: #ffffff;
+  --chat-dm-sent-bg: #1565c0;
+  --chat-dm-sent-text: #212121;
+  --chat-dm-sent-muted: #545454;
+  --chat-dm-sent-link: #0d47a1;
+  --chat-dm-sent-border: #e0e0e0;
+  --chat-dm-received-bg: #fafafa;
+  --chat-dm-received-text: #212121;
+  --chat-dm-received-muted: #545454;
+  --chat-dm-received-link: #0d47a1;
+  --chat-dm-received-border: #e0e0e0;
+  --chat-header: rgba(255, 255, 255, 0.98);
+  --chat-palm-soft: rgba(21, 101, 192, 0.06);
+  --chat-shadow: rgba(0, 0, 0, 0.2);
+  --chat-grid: transparent;
+  --chat-glow: transparent;
+  --chat-scrim: rgba(0, 0, 0, 0.55);
+  --chat-font-ui: "Alder Roboto", system-ui, sans-serif;
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 6px;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font-family: var(--chat-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+:is(.page, .themeScope)[data-theme="alder"] .mention { background: color-mix(in srgb, var(--chat-palm-fill) 10%, var(--chat-panel)); color:var(--chat-palm); }
+:is(.page, .themeScope)[data-theme="alder"] .shell:not([data-phone="true"]) > .roomTabs { background: var(--chat-panel); }
+:is(.page, .themeScope)[data-theme="alder"] :focus-visible { outline:2px solid var(--chat-palm); outline-offset:-2px; }
+@media(prefers-reduced-motion:reduce) {
+  :is(.page, .themeScope)[data-theme="alder"] *,:is(.page, .themeScope)[data-theme="alder"] *::before,:is(.page, .themeScope)[data-theme="alder"] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
+}
+
 @media(min-width:1100px) {
   .page[data-theme="alder"][data-pane="false"]:not([data-popout="true"]):not([data-stage]) {
     padding:0; --top:56px; --gutter:16px; --rail-width:320px;
   }
   .page[data-theme="alder"] .shell:has(> header[data-dm]) {
     max-width:none; height:100dvh; border:none; box-shadow:none;
-    padding:var(--top) var(--gutter) var(--gutter) 0;
+    padding:var(--top) var(--gutter) 0 0;
+    background:var(--chat-bg);
     grid-template-rows:minmax(0,1fr);
   }
   .page[data-theme="alder"] .shell:has(> header[data-dm]) > .chat { margin-left:var(--gutter); }
@@ -2983,4 +2994,119 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
     margin-right:min(calc(var(--rail-width) + var(--gutter)), round(down, 100%, calc(640px + var(--rail-width) + 2 * var(--gutter))));
   }
   .page[data-theme="alder"] .shell:has(> [data-juniper-rail]) > .chat { margin-right:calc(var(--rail-width) + var(--gutter)); }
+}
+@media (pointer: coarse) {
+  :is(.page, .themeScope)[data-theme="alder"] { --alder-target: 44px; }
+}
+.page[data-theme="alder"] .shell { border-radius: 0; border: 0; box-shadow: none; }
+.page[data-theme="alder"] .chat { background: var(--chat-panel); }
+.page[data-theme="alder"] .header,
+.page[data-theme="alder"] .replyPanel > header { background: var(--chat-panel); border-bottom: 1px solid var(--chat-line); box-shadow: none; }
+@media (min-width:1100px) {
+  .page[data-theme="alder"] .shell:has(> header[data-dm]) > .chat { box-shadow: var(--alder-shadow); }
+  .page[data-theme="alder"] .header { min-height: 56px; padding: 6px 16px; flex-wrap: wrap; }
+  .page[data-theme="alder"] .headerActions { max-width: 100%; flex-wrap: wrap; gap: 6px; }
+  .page[data-theme="alder"] .headerActions .headerInfo { width: auto; gap: 6px; padding-inline: 10px; }
+  .page[data-theme="alder"] .roomHeaderTitle h1 { font: 500 calc(18px * var(--chat-text-scale, 1))/1.25 var(--chat-font-ui); }
+  .page[data-theme="alder"] .shell > .roomTabs { padding: 12px 10px 16px 0; gap: 2px; }
+  .page[data-theme="alder"] .roomTabs > .findBox { margin-inline-start: 12px; }
+  .page[data-theme="alder"] .shell > .roomTabs > a { padding-inline-start: 16px; }
+  .page[data-theme="alder"][data-pane="false"] .messages { padding-inline: 24px; }
+}
+.page[data-theme="alder"] .roomTabs :is(.navHeading, [data-dm-list] > h2, [data-chat-pins="sidebar"] h2) {
+  color: var(--chat-dim); padding-inline-start: 16px;
+  font: 500 calc(11px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui);
+  text-transform: uppercase; letter-spacing: .08em;
+}
+.page[data-theme="alder"] .roomTabs > a,
+.page[data-theme="alder"] .roomTabs [data-dm-list] :is(button,a) {
+  min-height: max(40px, var(--alder-target)); color: var(--chat-muted); font-weight: 500; border-radius: 0 24px 24px 0;
+}
+.page[data-theme="alder"] .roomTabs :is(a,button)[aria-current="page"] {
+  background: var(--alder-tint); color: var(--chat-palm); box-shadow: inset 3px 0 0 var(--chat-palm-fill);
+}
+.page[data-theme="alder"] .roomTabs [data-unread] { font-weight: 700; }
+.page[data-theme="alder"] .roomTabs [aria-current="page"] svg { color: var(--chat-palm); }
+.page[data-theme="alder"] .roomTabs :is(.foldAll, [data-sidebar-fold], [aria-haspopup="dialog"], input) { min-height: var(--alder-target); }
+.page[data-theme="alder"] .roomTabs > .findBox { border-radius: 4px; }
+:is(.page, .themeScope)[data-theme="alder"] .activityBadge {
+  background: var(--chat-palm-fill); color: var(--chat-on-fill); border-radius: 12px; font-family: var(--alder-mono);
+}
+:is(.page, .themeScope)[data-theme="alder"] :is(.headerMenuPanel,[role="menu"],.findResults,[data-chat-toast],.messageMeta details[open] > summary + div) {
+  border-color: var(--chat-line); border-radius: 6px; box-shadow: 0 6px 20px var(--chat-shadow);
+  background: var(--chat-panel); color: var(--chat-text); font-family: var(--chat-font-ui);
+}
+:is(.page, .themeScope)[data-theme="alder"] :is(.menuTrigger,.textButton,.primaryButton,.themeButton,.menuItem,.replyPanel > header button,.nameInput,.composer,.jumpPill) {
+  border-radius: 4px; min-height: var(--alder-target);
+}
+.page[data-theme="alder"] .headerActions > button:not([data-unread-dms]) {
+  min-height: var(--alder-target); min-width: var(--alder-target);
+  border-radius: 24px; background: var(--chat-panel-raised); color: var(--chat-muted); border: 1px solid var(--chat-line);
+}
+:is(.page, .themeScope)[data-theme="alder"] :is(.menuItem[aria-pressed="true"],.youTag,.lbMark,.reactionButton[aria-pressed="true"]) {
+  background: var(--alder-tint); color: var(--chat-palm); border-radius: 4px;
+}
+:is(.page, .themeScope)[data-theme="alder"] .primaryButton {
+  border: 0; background: var(--chat-palm-fill); color: var(--chat-on-fill); box-shadow: var(--alder-shadow);
+  text-transform: uppercase; letter-spacing: .04em; font-weight: 500;
+}
+:is(.page, .themeScope)[data-theme="alder"] .primaryButton[data-state="success"] { background: var(--chat-success); }
+:is(.page, .themeScope)[data-theme="alder"] .primaryButton[data-state="error"] { background: var(--chat-error); }
+:is(.page, .themeScope)[data-theme="alder"] .primaryButton:focus-visible { outline-color: var(--chat-on-fill); }
+.page[data-theme="alder"] .composerWrap { border-top: 1px solid var(--chat-line); background: var(--chat-panel-raised); }
+.page[data-theme="alder"] .message { --face: 34px; grid-template-columns: var(--face) minmax(0,1fr) auto; column-gap: 12px; border: 0; }
+.page[data-theme="alder"] .message > .avatar { width: var(--face); height: var(--face); border-radius: 50%; }
+.page[data-theme="alder"] [data-avatar] { border-radius: 50%; }
+.page[data-theme="alder"] [data-avatar="initials"] { color: var(--chat-on-fill); }
+.page[data-theme="alder"] .message .time { font: 400 calc(11px * var(--chat-text-scale, 1))/1.4 var(--alder-mono); color: var(--chat-dim); }
+.page[data-theme="alder"] .message .body { font-size: calc(14px * var(--chat-text-scale, 1)); line-height: 1.45; }
+.page[data-theme="alder"] :is(.author,.memberAuthor) { font-weight: 500; }
+.page[data-theme="alder"][data-pane="true"] .message { --face: 26px; column-gap: 8px; padding: 5px 10px; }
+.page[data-theme="alder"][data-pane="true"] .message .body { font-size: calc(13px * var(--chat-text-scale, 1)); line-height: 1.36; }
+.page[data-theme="alder"] :is(.phoneListBar,.header[data-phone="true"]) {
+  background: var(--chat-palm-fill); color: var(--chat-on-fill); min-height: 56px; border: none;
+}
+.page[data-theme="alder"] :is(.phoneListBar,.header[data-phone="true"]) :is(h1,.onlineCount,.phoneIconButton,.menuTrigger) {
+  color: var(--chat-on-fill); background: transparent; opacity: 1;
+}
+.page[data-theme="alder"] :is(.phoneListBar,.header[data-phone="true"]) :is(button,a):focus-visible { outline-color: currentColor; }
+.page[data-theme="alder"] .phoneTitle .onlineCount { display: block; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.page[data-theme="alder"] .shell[data-phone="true"] .message { --face: 32px; column-gap: 10px; }
+.page[data-theme="alder"] .shell[data-phone="true"] .messages { padding-inline: 14px; }
+:is(.page, .themeScope)[data-theme="alder"] .stageLive {
+  min-height: var(--alder-target); background: transparent; color: var(--chat-palm); border: 0; padding: 0 4px; text-transform: uppercase;
+}
+:is(.page, .themeScope)[data-theme="alder"] .stageLive b {
+  border-radius: 3px; padding: 3px 6px; background: var(--chat-error); color: var(--chat-on-fill); font-size: calc(11px * var(--chat-text-scale, 1));
+}
+:is(.page, .themeScope)[data-theme="alder"] .stageLive b i { background: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="alder"] :is(dialog,[role="dialog"]):not(:has(> [data-tour-ring])) {
+  border-color: var(--chat-line); border-radius: 6px; box-shadow: 0 6px 20px var(--chat-shadow);
+}
+:is(.page, .themeScope)[data-theme="alder"] [data-tour-step] { background: var(--chat-panel); border-radius: 6px; }
+:is(.page, .themeScope)[data-theme="alder"] :is([data-chat-toast],[data-tour-step]) button {
+  min-height: var(--alder-target); min-width: var(--alder-target); border-radius: 4px;
+}
+:is(.page, .themeScope)[data-theme="alder"] [data-tour-step] button:focus-visible { outline-offset: 2px; }
+.page[data-theme="alder"] .shell[data-phone="true"] .roomMark { border-radius: 50%; }
+.page[data-theme="alder"] .phoneListBar h1 { min-width: 0; }
+.page[data-theme="alder"] .phoneListBar [data-tour="bell"] { background: transparent; border: none; color: var(--chat-on-fill); }
+.page[data-theme="alder"] .phoneListBar .phoneIconButton { color: var(--chat-on-fill); background: transparent; }
+.page[data-theme="alder"] .message[data-bot="true"] { margin-inline: 0; background: transparent; padding-inline: 0; }
+.page[data-theme="alder"][data-pane="true"] .message[data-bot="true"] { padding-inline: 10px; }
+.page[data-theme="alder"] .message .messageMeta :is(button,summary) { min-height: var(--alder-target); min-width: var(--alder-target); }
+.page[data-theme="alder"] .message > button.avatar { position: relative; }
+.page[data-theme="alder"] .message > button.avatar::after {
+  content: ""; position: absolute; inset: 50% auto auto 50%; width: var(--alder-target); height: var(--alder-target); transform: translate(-50%,-50%);
+}
+.page[data-theme="alder"] .composerWrap:focus-within { background: var(--chat-palm-soft); }
+.page[data-theme="alder"] .chat:has([data-gainers-table]) { background: var(--chat-bg); }
+@media (min-width: 1100px) {
+  .page[data-theme="alder"] .roomTabs > a[href*="room="]:not([href*="studio"]) .roomMark {
+    background: transparent !important; width: 12px; height: auto; color: inherit;
+  }
+  .page[data-theme="alder"] .roomTabs > a[href*="room="]:not([href*="studio"]) .roomMark::after { content: "#"; }
+}
+.page[data-theme="alder"] .roomTabs a[data-live] > .roomRowText + .activityBadge {
+  background: var(--chat-error); color: var(--chat-on-fill); font-family: var(--chat-font-ui); border-radius: 3px; text-transform: uppercase;
 }

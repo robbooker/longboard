@@ -93,7 +93,7 @@ const server=createServer(async(req,res)=>{
  const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
  if(/^\/chat(?:\?|$|\/(?:six|dual|quad))/.test(req.url)){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}</style><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script src="/bundle.js"></script>');}
  if(['/bundle.js','/bundle.css'].includes(req.url)){res.setHeader('Content-Type',req.url.endsWith('css')?'text/css':'text/javascript');return res.end(await readFile(join(dir,req.url.slice(1))));}
- if(['/fonts/inter/Inter-var-latin.woff2','/fonts/figtree/Figtree-var-latin.woff2'].includes(req.url)){res.setHeader('Content-Type','font/woff2');return res.end(await readFile(join(root,'public',req.url)));}
+ if(['/fonts/inter/Inter-var-latin.woff2','/fonts/figtree/Figtree-var-latin.woff2','/fonts/roboto/Roboto-var-latin.woff2','/fonts/roboto/RobotoMono-var-latin.woff2'].includes(req.url)){res.setHeader('Content-Type','font/woff2');return res.end(await readFile(join(root,'public',req.url)));}
  if(req.url==='/chat-sw.js'){res.setHeader('Content-Type','text/javascript');return res.end('');}
  if(req.url.startsWith('/api/chat/card-layout')){
   if(layoutStatus!==200)return send({error:'layout_unavailable'},layoutStatus);

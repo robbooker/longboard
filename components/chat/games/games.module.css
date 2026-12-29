@@ -199,3 +199,8 @@
     transform: none;
   }
 }
+
+/* Alder */
+.shell[data-theme="alder"] .card { border: 0; border-radius: 6px; background: var(--chat-panel); box-shadow: var(--alder-shadow); }
+.shell[data-theme="alder"] .card:hover { background: var(--alder-tint); }
+.shell[data-theme="alder"] .backLink { color: var(--chat-palm); min-height: var(--alder-target); }
