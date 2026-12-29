@@ -95,7 +95,7 @@ function measure(id: "juniper" | "linden" | "rowan" | "alder") {
     page = t("--chat-bg"),
     raised = t("--chat-panel-raised"),
     header = over(tokens["--chat-header"], panel);
-  const sideRule = rule(css.page, `${SELECTOR} .shell:not([data-phone="true"]) > .roomTabs`);
+  const sideRule = rule(css.page, `${SELECTOR} .shell:not([data-phone="true"]${id === "rowan" || id === "alder" ? ', [data-phone-start="list"]' : ""}) > .roomTabs`);
   // The side bar is painted in one of the look's own tokens (the panel in Juniper, the page in Linden).
   const sideToken = sideRule.background.match(/^var\((--chat-[a-z-]+)\)$/)?.[1];
   if (!sideToken) throw new Error(`the side bar is not a token: ${sideRule.background}`);

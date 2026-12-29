@@ -2900,7 +2900,10 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   font-variant-numeric: tabular-nums;
 }
 :is(.page, .themeScope)[data-theme="rowan"] .mention { background: color-mix(in srgb, var(--chat-palm-fill) 10%, var(--chat-panel)); color:var(--chat-palm); }
-:is(.page, .themeScope)[data-theme="rowan"] .shell:not([data-phone="true"]) > .roomTabs { background: var(--chat-bg); }
+:is(.page, .themeScope)[data-theme="rowan"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs { background: var(--chat-bg); }
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  :is(.page, .themeScope)[data-theme="rowan"] .shell[data-phone-start="list"] > .roomTabs { background: var(--chat-bg); }
+}
 :is(.page, .themeScope)[data-theme="rowan"] :focus-visible { outline:2px solid var(--chat-palm); outline-offset:-2px; }
 @media(prefers-reduced-motion:reduce) {
   :is(.page, .themeScope)[data-theme="rowan"] *,:is(.page, .themeScope)[data-theme="rowan"] *::before,:is(.page, .themeScope)[data-theme="rowan"] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
@@ -2973,7 +2976,10 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   font-variant-numeric: tabular-nums;
 }
 :is(.page, .themeScope)[data-theme="alder"] .mention { background: color-mix(in srgb, var(--chat-palm-fill) 10%, var(--chat-panel)); color:var(--chat-palm); }
-:is(.page, .themeScope)[data-theme="alder"] .shell:not([data-phone="true"]) > .roomTabs { background: var(--chat-panel); }
+:is(.page, .themeScope)[data-theme="alder"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs { background: var(--chat-panel); }
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  :is(.page, .themeScope)[data-theme="alder"] .shell[data-phone-start="list"] > .roomTabs { background: var(--chat-panel); }
+}
 :is(.page, .themeScope)[data-theme="alder"] :focus-visible { outline:2px solid var(--chat-palm); outline-offset:-2px; }
 @media(prefers-reduced-motion:reduce) {
   :is(.page, .themeScope)[data-theme="alder"] *,:is(.page, .themeScope)[data-theme="alder"] *::before,:is(.page, .themeScope)[data-theme="alder"] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
@@ -3132,7 +3138,10 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   .page[data-theme="alder"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] { background: var(--alder-tint); color: var(--chat-palm); box-shadow: inset 3px 0 0 var(--chat-palm-fill); }
 }
 .page[data-theme="alder"] .roomTabs [data-unread] { font-weight: 700; }
-.page[data-theme="alder"] .shell:not([data-phone="true"]) > .roomTabs [aria-current="page"] svg { color: var(--chat-palm); }
+.page[data-theme="alder"] .shell:not([data-phone="true"], [data-phone-start="list"]) > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
+@media not all and (max-width: 40rem) and (pointer: coarse) {
+  .page[data-theme="alder"] .shell[data-phone-start="list"] > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
+}
 .page[data-theme="alder"] .roomTabs :is(.foldAll, [data-sidebar-fold], [aria-haspopup="dialog"], input) { min-height: var(--alder-target); }
 .page[data-theme="alder"] .roomTabs > .findBox { border-radius: 4px; }
 :is(.page, .themeScope)[data-theme="alder"] .activityBadge {
