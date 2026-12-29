@@ -2904,7 +2904,8 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 @media not all and (max-width: 40rem) and (pointer: coarse) {
   :is(.page, .themeScope)[data-theme="rowan"] .shell[data-phone-start="list"] > .roomTabs { background: var(--chat-bg); }
 }
-:is(.page, .themeScope)[data-theme="rowan"] :focus-visible { outline:2px solid var(--chat-palm); outline-offset:-2px; }
+/* The live video's own buttons keep the ring made for the dark picture. */
+:is(.page, .themeScope)[data-theme="rowan"] :focus-visible:not(:where([data-stage-root] *)) { outline:2px solid var(--chat-palm); outline-offset:-2px; }
 @media(prefers-reduced-motion:reduce) {
   :is(.page, .themeScope)[data-theme="rowan"] *,:is(.page, .themeScope)[data-theme="rowan"] *::before,:is(.page, .themeScope)[data-theme="rowan"] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
 }
@@ -2980,7 +2981,8 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 @media not all and (max-width: 40rem) and (pointer: coarse) {
   :is(.page, .themeScope)[data-theme="alder"] .shell[data-phone-start="list"] > .roomTabs { background: var(--chat-panel); }
 }
-:is(.page, .themeScope)[data-theme="alder"] :focus-visible { outline:2px solid var(--chat-palm); outline-offset:-2px; }
+/* The live video's own buttons keep the ring made for the dark picture. */
+:is(.page, .themeScope)[data-theme="alder"] :focus-visible:not(:where([data-stage-root] *)) { outline:2px solid var(--chat-palm); outline-offset:-2px; }
 @media(prefers-reduced-motion:reduce) {
   :is(.page, .themeScope)[data-theme="alder"] *,:is(.page, .themeScope)[data-theme="alder"] *::before,:is(.page, .themeScope)[data-theme="alder"] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
 }
@@ -3091,7 +3093,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page,.themeScope)[data-theme="rowan"] .primaryButton[data-state="error"] { color:var(--chat-bg); background:var(--chat-error); }
 :is(.page,.themeScope)[data-theme="rowan"] .primaryButton[data-state="success"] { color:var(--chat-bg); background:var(--chat-success); }
 @media(max-width:760px) {
-  .page[data-theme="rowan"] :is(.shell,.chat,.messages,.header,.phoneListBar,.composerWrap,.roomTabs) { background:var(--chat-bg); border-radius:0; }
+  .page[data-theme="rowan"]:not([data-stage]) :is(.shell,.chat,.messages,.header,.phoneListBar,.composerWrap,.roomTabs) { background:var(--chat-bg); border-radius:0; }
   .page[data-theme="rowan"] .header[data-phone] { min-height:56px; padding:4px 8px; }
   .page[data-theme="rowan"] .phoneTitle { text-align:left; }
   .page[data-theme="rowan"] .phoneTitle .onlineCount { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; max-width:100%; }
