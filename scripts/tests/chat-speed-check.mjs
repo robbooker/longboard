@@ -61,6 +61,10 @@ async function session(browser) {
   await page.goto(`${APP}/login?next=%2Fchat`); await page.waitForSelector('#li-email'); await page.reload({ waitUntil: 'networkidle0' });
   await page.type('#li-email', 'alice@example.test'); await page.type('#li-password', 'demo-only'); await page.click('button[type="submit"]');
   await page.waitForSelector('textarea[aria-label="Message LB"]');
+  // The fixture's member is brand new, and this is a production build, so the guided tour would open by
+  // itself over the room list. Measure a member who has seen it, as nearly everyone has.
+  const seen = await page.evaluate(async () => (await fetch('/api/chat/tour', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ result: 'skipped' }) })).status);
+  if (seen !== 200) throw Error(`could not mark the tour as seen (${seen})`);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 
   // First load of /chat.
