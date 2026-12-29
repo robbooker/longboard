@@ -195,11 +195,11 @@ describe("design vote copy", () => {
     }
   });
 
-  it("the offer card: the words Rob gave, one solid button at the top, no hurry and nothing called live", () => {
+  it("the offer card: a picture and one solid button at the top, no hurry and nothing called live", () => {
     const page = readFileSync(resolve(root, "components/designVote/Finished.tsx"), "utf8");
-    expect(page).toContain("<h2>Want to use the Booker App?</h2>");
-    expect(page).toContain("<p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>");
-    expect(page).toContain("Watch the video");
+    expect(page).toContain("<h2>Join the Booker Stock Club and get the Booker App for $1</h2>");
+    expect(page).toContain("<p>It is $1, one time. No monthly fees and no renewal. Watch the video to see what is inside.</p>");
+    expect(page).toContain("Watch the free video");
     expect(page).toContain("href={state.offer.href}");
     const card = page.slice(page.indexOf("{state.offer && ("), page.indexOf("</aside>"));
     expect(card.length).toBeGreaterThan(200);
@@ -210,6 +210,6 @@ describe("design vote copy", () => {
     expect(page.indexOf("Thank you. Your votes are in.")).toBeLessThan(page.indexOf("{state.offer && ("));
     for (const later of ["className={styles.favourites}", "<EveryoneVoted", "<DrawForm"]) expect(page.indexOf(later)).toBeGreaterThan(page.indexOf("{state.offer && ("));
     // And the voting screen itself never has it.
-    expect(readFileSync(resolve(root, "components/designVote/DesignVote.tsx"), "utf8")).not.toMatch(/state\.offer|data-offer|Watch the video/);
+    expect(readFileSync(resolve(root, "components/designVote/DesignVote.tsx"), "utf8")).not.toMatch(/state\.offer|data-offer|Watch the free video/);
   });
 });

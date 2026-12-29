@@ -60,7 +60,7 @@ export default function EveryoneVoted({ finale, onSettled }: { finale: FinaleScr
             {results.mostPopular && (
               <li>
                 <strong data-everyone-popular>{results.mostPopular.style}</strong>
-                <span>is the most popular look so far, with {percent(results.mostPopular.share)} of all favourites</span>
+                <span>is the most popular look so far, with {percent(results.mostPopular.share)} of all favorites</span>
               </li>
             )}
           </ul>
@@ -85,11 +85,11 @@ export default function EveryoneVoted({ finale, onSettled }: { finale: FinaleScr
                         <div className={styles.barHead}>
                           <span className={styles.barName}>
                             {design.style ?? "Design"}
-                            {design.id === mine && <em> Your favourite</em>}
+                            {design.id === mine && <em> Your favorite</em>}
                           </span>
-                          <span className={styles.barNumber}>{percent(design.finalShare)} of favourites</span>
+                          <span className={styles.barNumber}>{percent(design.finalShare)} of favorites</span>
                         </div>
-                        <div className={styles.barTrack} role="img" aria-label={`${percent(design.finalShare)} of voters made this their favourite`}>
+                        <div className={styles.barTrack} role="img" aria-label={`${percent(design.finalShare)} of voters made this their favorite`}>
                           <span style={{ width: `${Math.max(1, (design.finalShare / most) * 100)}%` }} />
                         </div>
                         <span className={styles.hint}>{design.winRate === null ? "Not shown yet" : `Picked ${percent(design.winRate)} of the times it was shown`}</span>
