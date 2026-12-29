@@ -15,6 +15,12 @@
 .strip b { position:absolute; top:1px; right:0; }
 @media(pointer:coarse){ .list :is(button,a) { min-height:44px; } }
 
+/* The narrow menu is one more card of the view, with the panes' own edge and corners. */
+[data-theme="juniper"] .menu { border:1px solid var(--chat-line); border-radius:20px; }
+[data-theme="linden"] .menu { border:0; border-radius:8px; box-shadow:0 0 0 1px rgba(52,62,92,.09),0 2px 5px rgba(52,62,92,.08); }
+[data-theme="juniper"] .strip { padding:12px 5px; }
+[data-theme="juniper"] .strip :is(button,a) { border-radius:14px; }
+[data-theme="juniper"] .list[popover] { border-radius:20px; padding:12px; }
 [data-theme="rowan"] .menu { background:var(--chat-bg); border:none; }
 [data-theme="rowan"] .list:not([popover]) { background:var(--chat-bg); }
 [data-theme="rowan"] .list [data-menu-room]::before { content:"#"; color:var(--chat-muted); font-size:calc(16px * var(--chat-text-scale, 1)); }
