@@ -85,7 +85,7 @@
 }
 .styleTools button {
   min-width: 36px; min-height: 36px; border: none; border-radius: 7px; cursor: pointer;
-  padding: 0; background: transparent; color: inherit; font: 16px var(--chat-font-ui);
+  padding: 0; background: transparent; color: inherit; font: calc(16px * var(--chat-text-scale, 1)) var(--chat-font-ui);
 }
 .styleTools button:hover { background: var(--chat-palm-soft); }
 .styleTools button[aria-pressed="true"] { background: var(--chat-palm-fill, var(--chat-palm)); color: var(--chat-on-fill, #102017); }
