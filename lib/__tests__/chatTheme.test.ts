@@ -431,6 +431,8 @@ describe("Clean", () => {
 describe.each([
   ["juniper", "Juniper"],
   ["linden", "Linden"],
+  ["rowan", "Rowan"],
+  ["alder", "Alder"],
 ] as const)("%s", (id, label) => {
   it("is a theme of its own, from storage and from the cookie", () => {
     expect(parseChatTheme(id)).toBe(id);
@@ -455,9 +457,9 @@ describe.each([
     expect(CHAT_PALETTES.map((palette) => palette.id as string)).not.toContain(id);
   });
 
-  it("is drawn light: the gainers pages show it in their light theme", () => {
-    expect(isLightChatTheme(id)).toBe(true);
-    expect(gainersThemeOf(id)).toBe("light");
+  it("uses its own tone on the gainers pages", () => {
+    expect(isLightChatTheme(id)).toBe(id !== "rowan");
+    expect(gainersThemeOf(id)).toBe(id === "rowan" ? "dark" : "light");
   });
 
   it("the store shows, caches and saves it like any theme", () => {

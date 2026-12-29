@@ -1,0 +1,44 @@
+.menu { position:absolute; inset:0 auto 0 0; width:64px; background:var(--chat-panel); border-right:1px solid var(--chat-line); color:var(--chat-text); font:500 calc(13px * var(--chat-text-scale, 1))/1.35 var(--chat-font-ui); }
+.menu[data-multi-nav="full"] { width:240px; }
+.strip,.list { overflow:auto; height:100%; padding:6px; }
+.list { background:var(--chat-panel); color:var(--chat-text); }
+.list[popover] { position:fixed; inset:80px auto 12px 80px; margin:0; height:auto; width:260px; border:1px solid var(--chat-line); border-radius:8px; box-shadow:0 8px 24px var(--chat-shadow); }
+.menu :is(button,a) { position:relative; display:flex; gap:6px; align-items:center; background:none; color:inherit; border:0; padding:6px 8px; min-height:36px; width:100%; font:inherit; text-decoration:none; text-align:left; cursor:pointer; border-radius:6px; }
+.menu :is(button,a):hover,.list [data-shown] { background:var(--chat-palm-soft); }
+.menu :focus-visible { outline:2px solid var(--chat-palm); outline-offset:-2px; }
+.strip :is(button,a) { flex-direction:column; justify-content:center; min-height:62px; font-size:calc(11px * var(--chat-text-scale, 1)); padding:4px 0; }
+.list span { flex:1; overflow-wrap:anywhere; }
+.list .srOnly { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.list strong { color:var(--chat-error); white-space:nowrap; }
+.list h2,.list h3 { margin:14px 8px 4px; color:var(--chat-muted); font-size:calc(12px * var(--chat-text-scale, 1)); }
+.list [aria-current] { color:var(--chat-palm); box-shadow:inset 3px 0 var(--chat-palm-fill); font-weight:650; }
+.menu b,.list small { background:var(--chat-palm-fill); color:var(--chat-on-fill); padding:2px 5px; border-radius:5px; font-size:calc(11px * var(--chat-text-scale, 1)); }
+.strip b { position:absolute; top:1px; right:0; }
+@media(pointer:coarse){ .list :is(button,a) { min-height:44px; } }
+
+/* The narrow menu is one more card of the view, with the panes' own edge and corners. */
+[data-theme="juniper"] .menu { border:1px solid var(--chat-line); border-radius:20px; }
+[data-theme="linden"] .menu { border:0; border-radius:8px; box-shadow:0 0 0 1px rgba(52,62,92,.09),0 2px 5px rgba(52,62,92,.08); }
+[data-theme="juniper"] .strip { padding:12px 5px; }
+[data-theme="juniper"] .strip :is(button,a) { border-radius:14px; }
+[data-theme="juniper"] .list[popover] { border-radius:20px; padding:12px; }
+[data-theme="rowan"] .menu { background:var(--chat-bg); border:none; }
+[data-theme="rowan"] .list:not([popover]) { background:var(--chat-bg); }
+[data-theme="rowan"] .list [data-menu-room]::before { content:"#"; color:var(--chat-muted); font-size:calc(16px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] .list [aria-current] { color:#f7f8f8; background:#1c1d21; }
+[data-theme="rowan"] .list [data-shown]:not([aria-current]) small { background:#24262c; color:var(--chat-text); }
+[data-theme="rowan"] .strip { color:var(--chat-muted); }
+[data-theme="rowan"] .strip button:first-child { color:#f7f8f8; background:#1c1d21; }
+/* Alder */
+[data-theme="alder"] .menu { top: -10px; bottom: -10px; color: var(--chat-muted); }
+[data-theme="alder"] .strip { padding: 12px 7px; }
+[data-theme="alder"] .strip :is(button,a) {
+  min-height: 48px; margin-bottom: 6px; gap: 2px; border-radius: 8px; font-size: calc(10px * var(--chat-text-scale, 1));
+}
+[data-theme="alder"] .strip button[popovertarget],
+[data-theme="alder"] .list [aria-current] { background: var(--alder-tint); color: var(--chat-palm); }
+[data-theme="alder"] .list[popover] { border: 0; border-radius: 4px; padding-left: 0; box-shadow: 0 5px 20px var(--chat-shadow); }
+[data-theme="alder"] .list :is(button,a) { border-radius: 0 20px 20px 0; padding-inline: 14px; min-height: max(40px, var(--alder-target)); }
+[data-theme="alder"] .list :is(h2,h3) { text-transform: uppercase; letter-spacing: .06em; font-weight: 500; margin-left: 14px; }
+[data-theme="alder"] .menu :is(b,small) { font-family: var(--alder-mono); border-radius: 12px; }
+[data-theme="alder"] .menu strong { text-transform: uppercase; font-size: calc(11px * var(--chat-text-scale, 1)); }

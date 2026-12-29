@@ -4,6 +4,19 @@
   "ignore": ["**/__tests__/**","**/*.test.*","scripts/tests/**"],
   "areas": [
     {
+      "id": "looks",
+      "name": "Chat looks and multi-view navigation",
+      "protects": "The room list shared by Dual, Quad and Six and the Rowan and Alder layouts.",
+      "files": ["components/chat/multiNav/**", "components/chat/rowan/**", "components/chat/alder/**"],
+      "public": [
+        { "file": "components/chat/multiNav/MultiNav.tsx", "offers": "The desktop menu and its width hook." },
+        { "file": "components/chat/multiNav/fonts.ts", "offers": "Register the selected fonts." },
+        { "file": "components/chat/rowan/Rowan.module.css", "offers": "Shared layout styles for Rowan." },
+        { "file": "components/chat/alder/Alder.module.css", "offers": "Shared layout styles for Alder." }
+      ],
+      "allowed": []
+    },
+    {
       "id": "juniper",
       "name": "Juniper layout",
       "protects": "The Juniper chat layout, room shortcuts, toolbar and live and gainers cards.",
@@ -344,7 +357,7 @@
         { "file": "lib/chatStageWindow.ts", "offers": "The Watch live link: opens the stage in its own browser tab, one per room. No database, no network." },
         { "file": "lib/chatStageVideo.ts", "offers": "A room's live-video settings (stageVideoConfig), read when a chat page loads and for the card options." },
         { "file": "lib/chatStageMode.ts", "offers": "Whether this member may open a room's stage (stageModeAllowed), asked when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx"] },
-        { "file": "lib/studioServer.ts", "offers": "Whether the Studio is live, and whether this member may host or watch it, read when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx"] },
+        { "file": "lib/studioServer.ts", "offers": "Whether the Studio is live, and whether this member may host or watch it, read when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx", "app/chat/dual/page.tsx", "app/chat/quad/page.tsx", "app/chat/six/page.tsx"] },
         { "file": "lib/chatStageNotify.ts", "offers": "The phone notification for a 'live now' notice, built for the push sender.", "onlyFrom": ["lib/chatPush.ts"] },
         { "file": "lib/chatStageRecordingServer.ts", "offers": "Adds each broadcast's recording to room history when it is read.", "onlyFrom": ["app/api/chat/route.ts"] },
         { "file": "lib/chatStageRemove.ts", "offers": "Takes a member off every live stage when their access is removed (suspension, role change, unlink, entitlement or tag change)." }
@@ -588,7 +601,7 @@
         { "file": "components/chat/RoomNotifyChoice.tsx", "offers": "A room's notify choice (all messages, mentions only, muted), in the room header and the phone's info sheet.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/room/PhoneInfoSheet.tsx"] },
         { "file": "components/chat/hooks/useVisibleChatNotifications.ts", "offers": "Marks a member's notifications read as the messages they point at come on screen, for the three screens that show messages.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatReplyPanel.tsx", "components/chat/DirectInbox.tsx"] },
         { "file": "lib/chatActivity.ts", "offers": "The shape of what the bell reads (ChatActivity) and its empty value. No database, no network.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/ChatTabCount.tsx", "components/chat/GoLiveAlerts.tsx", "lib/chatTabCount.ts"] },
-        { "file": "lib/chatRoomNotify.ts", "offers": "A room's notify level and the badge count that follows from it (roomNotifyLevel, roomBadgeCounts), for the sidebar, the pins and the room switcher. No database, no network.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatPins.tsx", "components/chat/room/RoomNav.tsx"] },
+        { "file": "lib/chatRoomNotify.ts", "offers": "A room's notify level and the badge count that follows from it (roomNotifyLevel, roomBadgeCounts), for the sidebar, the pins and the room switcher. No database, no network.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatPins.tsx", "components/chat/room/RoomNav.tsx", "components/chat/multiNav/MultiNav.tsx"] },
         { "file": "lib/chatToastsSwitches.ts", "offers": "The pop-up alert switches: the kinds a member can turn on and off, reading and saving a member's choices, and the event the club admin panel fires for its own alert. Passes on five names from lib/chatToasts.ts and nothing else." },
         { "file": "lib/chatReads/activity.ts", "offers": "The bell's read, shared with the combined updates route, and the call that drops a member's remembered read after they act on a DM.", "onlyFrom": ["app/api/chat/updates/route.ts", "app/api/chat/inbox/route.ts"] }
       ],

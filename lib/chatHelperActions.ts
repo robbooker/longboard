@@ -39,6 +39,8 @@ export const CHAT_HELPER_THEMES: ReadonlyArray<{
   { id: "clean", label: "Clean", tone: "light", kind: "theme" },
   { id: "juniper", label: "Juniper", tone: "light", kind: "theme" },
   { id: "linden", label: "Linden", tone: "light", kind: "theme" },
+  { id: "rowan", label: "Rowan", tone: "dark", kind: "theme" },
+  { id: "alder", label: "Alder", tone: "light", kind: "theme" },
   ...CHAT_PALETTES.map((palette) => ({
     id: palette.id as ChatLook,
     label: palette.label,

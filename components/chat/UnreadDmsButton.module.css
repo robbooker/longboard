@@ -88,3 +88,16 @@
   [data-theme="juniper"] [data-juniper-bar] .button[data-shape="header"] .words { display:none; }
   [data-theme="juniper"] [data-juniper-bar] .button[data-shape="header"] .short { display:inline; }
 }
+
+[data-theme="rowan"] .button { --unread-dms-bg: #bd2040; --unread-dms-ring: rgba(189,32,64,.4); border-radius:5px; }
+[data-theme="rowan"] .count { color:#bd2040; }
+
+/* Alder */
+[data-theme="alder"] .button { --unread-dms-bg: #bd2040; --unread-dms-ring: rgba(189,32,64,.4); border-radius:5px; }
+[data-theme="alder"] .count { color:#bd2040; }
+[data-theme="alder"] .count { font-family: var(--alder-mono); }
+[data-theme="alder"] .button { min-height: var(--alder-target); }
+@media (max-width: 1350px) {
+  [data-theme="alder"] header .button[data-shape="header"] .words { display: none; }
+  [data-theme="alder"] header .button[data-shape="header"] .short { display: inline; }
+}

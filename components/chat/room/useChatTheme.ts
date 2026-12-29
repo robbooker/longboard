@@ -12,6 +12,7 @@ import {
   type ChatTheme,
 } from "@/lib/chatTheme";
 import { ensureChatJuniperFont } from "@/lib/chatJuniperFont";
+import { ensureLayoutFonts } from "../multiNav/fonts";
 import { ensureChatLindenFont } from "@/lib/chatLindenFont";
 import { ensureChatPaperFont } from "@/lib/chatPaperFont";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -35,6 +36,8 @@ export const CHAT_THEMES: Array<{ value: ChatTheme; label: string; icon: ChatIco
   { value: "juniper", label: "Juniper", icon: "sun" },
   // Precise and cool: white cards with soft shadows on a pale grey page, one indigo, set in Inter.
   { value: "linden", label: "Linden", icon: "sun" },
+  { value: "rowan", label: "Rowan", icon: "moon" },
+  { value: "alder", label: "Alder", icon: "sun" },
 ];
 
 function saved(key: string): string | null {
@@ -171,6 +174,10 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
     // Paper Mono's font is declared only while that theme is the one on screen (lib/chatPaperFont.ts).
     if (paperMono) ensureChatPaperFont();
   }, [paperMono]);
+  const current = parts?.theme;
+  useEffect(() => {
+    if (current === "rowan" || current === "alder") ensureLayoutFonts(current);
+  }, [current]);
   const linden = parts?.theme === "linden";
   useEffect(() => {
     // Linden's font, the same way: declared only while Linden is on screen (lib/chatLindenFont.ts).

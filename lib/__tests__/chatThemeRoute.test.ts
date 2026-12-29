@@ -131,7 +131,7 @@ describe("chat theme route (#407)", () => {
     expect(await (await get()).json()).toEqual({ theme: "clean", palette: null, textSize: null });
   });
 
-  it.each(["juniper", "linden"])("saves %s, with no colour combination on it", async (theme) => {
+  it.each(["juniper", "linden", "rowan", "alder"])("saves %s, with no colour combination on it", async (theme) => {
     const { db, upsert } = fakeDb();
     admin.mockReturnValue(db);
     const response = await post({ theme, palette: "sky" });

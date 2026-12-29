@@ -136,3 +136,23 @@
 [data-theme="linden"] .pickerActions button { border-radius: 6px; }
 [data-theme="linden"] .pickerActions .primary { border-color: transparent; background: var(--chat-palm-fill); color: var(--chat-on-fill); }
 [data-theme="linden"] .bell > div > button:first-child { border-color: transparent; border-radius: 6px; background: var(--chat-panel); box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08); }
+
+.grid[data-menu] { position:relative; padding-left:76px; }
+.grid[data-menu="full"] { padding-left:252px; }
+
+[data-theme="rowan"] .cardTitle { color:#f7f8f8; min-width:72px; font-size:calc(13px * var(--chat-text-scale, 1)); }
+[data-theme="rowan"] :is(.viewSwitch,.viewSwitch a,.headerButton,.typeOption,.pickerActions button,.cardKind,.bell > div > button:first-child) { border-radius:5px; box-shadow:none; }
+[data-theme="rowan"] :is(.viewSwitch a[aria-current],.typeOption:has(input:checked)) { background:#202137; color:var(--chat-palm); border-color:var(--chat-palm-fill); }
+[data-theme="rowan"] .pickerActions .primary { background:var(--chat-palm-fill); color:white; border-color:transparent; }
+[data-theme="rowan"] .edge:focus-visible::before { background:var(--chat-palm); }
+[data-theme="rowan"] .picker :is(button,select,.typeOption) { min-height:36px; }
+@media(pointer:coarse) { [data-theme="rowan"] .picker :is(button,select,.typeOption) { min-height:44px; } }
+/* Alder */
+[data-theme="alder"] .cardTitle { min-width: 72px; font-weight: 500; }
+[data-theme="alder"] .cardHeader .headerButton {
+  color: var(--chat-palm); background: transparent; border: 0; padding-inline: 5px; font-size: calc(12px * var(--chat-text-scale, 1));
+}
+[data-theme="alder"] :is(.viewSwitch,.viewSwitch a,.typeOption,.pickerActions button) { border-radius: 4px; min-height: var(--alder-target); }
+[data-theme="alder"] .typeOption:has(input:checked),
+[data-theme="alder"] .viewSwitch a[aria-current="page"] { border-color: var(--chat-palm-fill); color: var(--chat-palm); background: var(--alder-tint); }
+[data-theme="alder"] .pickerActions .primary { background: var(--chat-palm-fill); color: var(--chat-on-fill); text-transform: uppercase; }

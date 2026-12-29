@@ -71,11 +71,16 @@ export function useStageLiveRooms(rooms: readonly ChatRoom[] | null): StageRooms
     const wanted = new Set<string>();
     let wantedFresh = false;
     const send = () => {
-      const asking = [...wanted];
+      const pending = [...wanted];
       const fresh = wantedFresh;
       wanted.clear();
       wantedFresh = false;
-      if (!asking.length) return;
+      // The status route accepts at most eight rooms per batch.
+      for (let start = 0; start < pending.length; start += 8) {
+        request(pending.slice(start, start + 8), fresh);
+      }
+    };
+    const request = (asking: string[], fresh: boolean) => {
       const at = Date.now();
       fetch(`/api/chat/stage/status?rooms=${asking.map(encodeURIComponent).join(",")}${fresh ? "&fresh=1" : ""}`, { cache: "no-store", signal: controller.signal })
         .then((response) => (response.ok ? response.json() : null))

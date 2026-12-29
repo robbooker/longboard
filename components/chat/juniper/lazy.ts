@@ -1,7 +1,8 @@
 import dynamic from "next/dynamic";
 import { useSyncExternalStore } from "react";
-import styles from "./Juniper.module.css";
-export const topHost = styles.host;
+import { chatLayoutOf } from "./layout";
+import { layoutStyles } from "./styles";
+export const topHost = (theme: string) => layoutStyles(theme).host;
 export const Bar = dynamic(() => import("./Bar"));
 export const Brand = dynamic(() => import("./Bar").then((m) => ({ default: m.Brand })));
 export const Face = dynamic(() => import("./Bar").then((m) => ({ default: m.Face })));
@@ -18,8 +19,8 @@ const inactive = () => () => {};
 const server = () => false;
 export function useDesktop(theme: string) {
   return useSyncExternalStore(
-    theme === "juniper" ? subscribe : inactive,
-    () => theme === "juniper" && desktop().matches,
+    !!chatLayoutOf(theme) ? subscribe : inactive,
+    () => !!chatLayoutOf(theme) && desktop().matches,
     server,
   );
 }

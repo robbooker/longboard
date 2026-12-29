@@ -7,10 +7,12 @@ import ChatHeaderMenu from "../ChatHeaderMenu";
 import ChatActivityBell from "../ChatActivityBell";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import Icon from "./Icon";
-import s from "./Juniper.module.css";
+import { recentOnline } from "./layout";
+import { layoutStyles } from "./styles";
 
 type Guard = () => boolean;
-export function Brand({ guard }: { guard?: Guard }) {
+export function Brand({ guard, theme }: { guard?: Guard; theme?: string }) {
+  const s = layoutStyles(theme);
   return (
     <a
       className={s.logo}
@@ -22,13 +24,14 @@ export function Brand({ guard }: { guard?: Guard }) {
       }}
     >
       <i>
-        <Icon name="chat" />
+        {theme === "alder" ? "BA" : theme === "rowan" ? "B" : <Icon name="chat" />}
       </i>
       Booker App
     </a>
   );
 }
-export function Face({ member }: { member?: ChatMember | null }) {
+export function Face({ member, theme }: { member?: ChatMember | null; theme?: string }) {
+  const s = layoutStyles(theme);
   return (
     <>
       <Icon name="menu" />
@@ -43,42 +46,32 @@ export function Face({ member }: { member?: ChatMember | null }) {
   );
 }
 export function Members({
+  theme,
   online,
+  count,
   messages,
 }: {
+  theme?: string;
   online: Set<string>;
+  count?: number;
   messages: readonly PublicChatMessage[];
 }) {
-  const seen = new Set<string>();
-  const faces = [];
-  for (let i = messages.length - 1; i >= 0 && faces.length < 4; i--) {
-    const m = messages[i],
-      id = m.member_id;
-    if (!id || m.bot_slug || m.agent || !online.has(id) || seen.has(id)) continue;
-    seen.add(id);
-    faces.push(
-      <AvatarTile
-        key={id}
-        className={s.face}
-        name={m.author_label}
-        memberId={id}
-        path={m.author_avatar}
-        colorKey={id}
-      />,
-    );
-  }
+  const s = layoutStyles(theme);
+  const faces = recentOnline(online, messages, 4).map(([id, m]) => (
+    <AvatarTile key={id} className={s.face} name={m.author_label} memberId={id} path={m.author_avatar} colorKey={id} />
+  ));
   return (
     <>
       <span className={s.faces}>{faces}</span>
-      <Icon name="club" />
-      Members
+      {theme === "rowan" && count !== undefined ? count + " online" : <><Icon name="club" />Members</>}
     </>
   );
 }
-export function Card({ name }: { name: string }) {
+export function Card({ name, theme, number }: { name: string; theme: string; number: number }) {
+  const s = layoutStyles(theme);
   return (
     <>
-      <Icon name={name} />
+      {theme === "juniper" ? <Icon name={name} /> : <span className={s.number}>{number}</span>}
       <span className={s.typing}>
         <Icon name="edit" size={14} />
         Typing here
@@ -99,6 +92,9 @@ function Bell({ updates, superstar }: { updates: boolean; superstar: boolean }) 
   );
 }
 type Props = {
+  theme: string;
+  locationLabel?: string;
+  jump?: () => void;
   view: "Single" | "Dual" | "Quad" | "Six";
   guard?: Guard;
   member?: ChatMember | null;
@@ -108,7 +104,8 @@ type Props = {
   updates?: boolean;
   superstar?: boolean;
 };
-export default function Bar({ view, guard, member, children, actions, search, updates, superstar }: Props) {
+export default function Bar({ theme, locationLabel, jump, view, guard, member, children, actions, search, updates, superstar }: Props) {
+  const s = layoutStyles(theme);
   const field = useRef<HTMLInputElement>(null);
   const initial = useRef(search);
   useEffect(() => {
@@ -119,9 +116,12 @@ export default function Bar({ view, guard, member, children, actions, search, up
   }, []);
   return (
     <div className={s.bar} data-juniper-bar={view}>
-      <div className={s.brandSlot}>
-        <Brand guard={guard} />
-      </div>
+      {(theme !== "rowan" || view !== "Single") && <div className={s.brandSlot}>
+        <Brand theme={theme} guard={guard} />
+      </div>}
+      {theme === "rowan" && <div className={s.crumb}>
+        {view === "Single" ? <><span>Rooms</span> › {locationLabel}</> : <><Icon name={view} size={15} />{view} view</>}
+      </div>}
       <form
         role="search"
         onSubmit={(e) => {
@@ -132,10 +132,13 @@ export default function Bar({ view, guard, member, children, actions, search, up
             location.assign("/chat#" + new URLSearchParams({ "search-messages": query }));
         }}
       >
-        <input maxLength={200} ref={field} aria-label="Search messages" placeholder="Search messages" />
+        <input maxLength={200} ref={field} aria-label="Search messages" placeholder={theme === "rowan" ? "Search or jump to" : "Search messages"} />
         <button aria-label="Open message search">
           <Icon name="search" size={17} />
         </button>
+        {theme === "rowan" && jump && <button type="button" onClick={jump} aria-label="Jump to room">
+          <kbd>Ctrl</kbd><kbd>K</kbd>
+        </button>}
       </form>
       <nav aria-label="Chat view">
         {(["Single", "Dual", "Quad", "Six"] as const).map((v) => (
@@ -148,7 +151,7 @@ export default function Bar({ view, guard, member, children, actions, search, up
               else if (v === "Single") chooseDualView(false);
             }}
           >
-            {v}
+            {theme === "rowan" && <Icon name={v} size={14} />}{v}
           </a>
         ))}
       </nav>

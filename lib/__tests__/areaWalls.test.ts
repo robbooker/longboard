@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { checkAreaWalls, formatMap, formatReport } from "../../scripts/area-walls/check.mjs";
@@ -387,9 +387,9 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.stats.ms).toBeLessThan(10_000);
   });
 
-  it("has the twenty-nine areas, each with files, public files and a reason on every allowed crossing", () => {
+  it("has the thirty areas, each with files, public files and a reason on every allowed crossing", () => {
     const result = checkAreaWalls({ root, config });
-    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "tour"]);
+    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["looks", "juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "tour"]);
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
     // Search has one page; nothing outside imports What's New at all; Runner Risk Watch offers the chat one wording file.
     // Tasks has one: who may open it. Its own list is on no page now (the Tasks card shows the owner's task site).
@@ -407,7 +407,7 @@ describe("the real repo", { timeout: 30_000 }, () => {
     // Radio is 8: three routes, the control, the browser player and three lib files.
     // The Goal Grid is 14: the page, two routes, five page files and six lib files.
     // Juniper is 5: the bar, the icons, the room row, and its two public files.
-    const fewestFiles: Record<string, number> = { juniper: 5, tour: 6, goalgrid: 14, tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8, helper: 12, features: 10, deskstrip: 5, polls: 5, news: 6, clarity: 10, radio: 8 };
+    const fewestFiles: Record<string, number> = { looks: 3, juniper: 6, tour: 6, goalgrid: 14, tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8, helper: 12, features: 10, deskstrip: 5, polls: 5, news: 6, clarity: 10, radio: 8 };
     for (const area of result.areas) {
       expect(area.files.length, area.id).toBeGreaterThanOrEqual(fewestFiles[area.id] ?? 15);
       expect(area.public.length, area.id).toBeGreaterThanOrEqual(fewestPublic[area.id] ?? 2);
@@ -467,10 +467,22 @@ describe("the real repo", { timeout: 30_000 }, () => {
   it("the script exits 1 with a plain explanation on a broken wall, and 0 on a clean one", () => {
     const script = resolve(root, "scripts/area-walls/check.mjs");
     const withConfig = (changes: Files) => fixture({ "scripts/area-walls/areas.json": JSON.stringify(CONFIG), ...changes });
-    const clean = spawnSync(process.execPath, [script, withConfig({})], { encoding: "utf8" });
+    // Capture both streams in the disposable fixture. Some worker environments lose piped output.
+    const run = (dir: string) => {
+      const out = join(dir, "stdout.log"), err = join(dir, "stderr.log");
+      const stdout = openSync(out, "w"), stderr = openSync(err, "w");
+      try {
+        const { status } = spawnSync(process.execPath, [script, dir], { stdio: ["ignore", stdout, stderr] });
+        return { status, stdout: readFileSync(out, "utf8"), stderr: readFileSync(err, "utf8") };
+      } finally {
+        closeSync(stdout);
+        closeSync(stderr);
+      }
+    };
+    const clean = run(withConfig({}));
     expect(clean.status, clean.stderr).toBe(0);
     expect(clean.stdout).toMatch(/^Chat area walls: OK\./);
-    const broken = spawnSync(process.execPath, [script, withConfig({ "lib/toasts.ts": `import { cache } from "@/lib/chatDmCache";\nexport const t = cache;\n` })], { encoding: "utf8" });
+    const broken = run(withConfig({ "lib/toasts.ts": `import { cache } from "@/lib/chatDmCache";\nexport const t = cache;\n` }));
     expect(broken.status).toBe(1);
     expect(broken.stderr).toContain("Chat area walls: 1 problem.");
     expect(broken.stderr).toContain("A file outside DMs reaches into it.");
@@ -482,8 +494,8 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const areas = testAreas(root);
 
-  it("knows the twenty-nine areas and the Trading Desk", () => {
-    expect(areas.map((area: { id: string }) => area.id)).toEqual(["juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "tour", "desk"]);
+  it("knows the thirty areas and the Trading Desk", () => {
+    expect(areas.map((area: { id: string }) => area.id)).toEqual(["looks", "juniper", "gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "tour", "desk"]);
   });
 
   it("finds an area's unit tests by what they import", () => {

@@ -124,6 +124,8 @@ try {
     "blade-runner",
     "juniper",
     "linden",
+    "rowan",
+    "alder",
   ]) {
     const theme = look === "paper" ? "light" : look;
     const palette = look === "paper" ? "paper" : null;

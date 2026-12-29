@@ -192,7 +192,7 @@ try {
 
   // ---------- each theme with a mark of its own ----------
   const looks = [];
-  for (const theme of ['clean', 'juniper', 'linden']) {
+  for (const theme of ['clean', 'juniper', 'linden', 'rowan', 'alder']) {
     await setTheme(theme);
     const onPhone = await measure(phoneView, { slow: 1 }), onComputer = await measure(wide, { slow: 1 });
     for (const [where, run] of [['phone', onPhone], ['computer', onComputer]]) {

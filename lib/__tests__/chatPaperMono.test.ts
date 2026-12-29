@@ -198,7 +198,7 @@ describe("Paper Mono", () => {
     // Every theme there was when Paper Mono was added; Clean, Juniper and Linden came later, with
     // migrations of their own (chatClean.test.ts, chatJuniperLinden.test.ts).
     const sql = readFileSync(path.join(root, "supabase/migrations/20270127120000_chat_paper_mono_theme.sql"), "utf8");
-    for (const theme of CHAT_THEME_VALUES.filter((theme) => !["clean", "juniper", "linden"].includes(theme))) expect(sql).toContain(`'${theme}'`);
+    for (const theme of CHAT_THEME_VALUES.filter((theme) => !["clean", "juniper", "linden", "rowan", "alder"].includes(theme))) expect(sql).toContain(`'${theme}'`);
     expect(CHAT_THEME_VALUES.indexOf("clean")).toBeGreaterThan(CHAT_THEME_VALUES.indexOf("paper-mono"));
   });
 });

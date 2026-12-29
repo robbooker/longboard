@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHAT_PALETTES, CHAT_THEME_VALUES, gainersThemeOf, isLightChatTheme } from "@/lib/chatTheme";
+import { chatAvatarColor } from "@/lib/chatAvatar";
 import { CHAT_HELPER_THEMES } from "@/lib/chatHelperActions";
 import { CHAT_JUNIPER_FONT_CSS, CHAT_JUNIPER_FONT_URL, ensureChatJuniperFont } from "@/lib/chatJuniperFont";
 import { CHAT_LINDEN_FONT_CSS, CHAT_LINDEN_FONT_URL, ensureChatLindenFont } from "@/lib/chatLindenFont";
@@ -86,7 +87,7 @@ const AMBER = hex("#d98a00");
 const OTHER = 4.5;
 
 /** Everything measured for one look. */
-function measure(id: "juniper" | "linden") {
+function measure(id: "juniper" | "linden" | "rowan" | "alder") {
   const SELECTOR = `:is(.page, .themeScope)[data-theme="${id}"]`;
   const tokens = rule(css.page, SELECTOR);
   const t = (name: string) => hex(tokens[name]);
@@ -94,7 +95,7 @@ function measure(id: "juniper" | "linden") {
     page = t("--chat-bg"),
     raised = t("--chat-panel-raised"),
     header = over(tokens["--chat-header"], panel);
-  const sideRule = rule(css.page, `${SELECTOR} .shell:not([data-phone="true"]) > .roomTabs`);
+  const sideRule = rule(css.page, `${SELECTOR} .shell:not([data-phone="true"]${id === "rowan" || id === "alder" ? ', [data-phone-start="list"]' : ""}) > .roomTabs`);
   // The side bar is painted in one of the look's own tokens (the panel in Juniper, the page in Linden).
   const sideToken = sideRule.background.match(/^var\((--chat-[a-z-]+)\)$/)?.[1];
   if (!sideToken) throw new Error(`the side bar is not a token: ${sideRule.background}`);
@@ -113,6 +114,29 @@ function measure(id: "juniper" | "linden") {
     "the soft grey over the side bar": soft(side),
   };
   const pairs: Record<string, number> = {};
+  if (id === "alder") {
+    surfaces["selected room, reaction, pane, table row and live line"] = t("--alder-tint");
+    surfaces["hovered selection"] = soft(t("--alder-tint"));
+    pairs["search, help and hovered view on the blue bar"] = contrast(t("--chat-on-fill"), t("--alder-search"));
+    pairs["mark and selected view on white"] = contrast(t("--chat-palm-fill"), panel);
+    pairs["bell number on yellow"] = contrast(t("--chat-text"), t("--alder-badge"));
+    pairs["positive change on pale green"] = contrast(t("--chat-success"), t("--alder-gain"));
+    pairs["video icon on the studio screen"] = contrast(panel, t("--chat-text"));
+    // Single-character keys cover all eight buckets in the initials palette.
+    const tiles = new Set(Array.from("abcdefgh", chatAvatarColor));
+    expect(tiles.size).toBe(8);
+    for (const tile of tiles) {
+      const [h, saturation, lightness] = tile.match(/[0-9.]+/g)!.map(Number);
+      const l = lightness / 100, a = saturation / 100 * Math.min(l, 1 - l);
+      const rgb = [0, 8, 4].map(n => {
+        const k = (n + h / 30) % 12;
+        return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+      }) as Rgb;
+      pairs["white initials on " + tile] = contrast(t("--chat-on-fill"), rgb);
+    }
+    const important = rule(css.bell, ".badge[data-important=true]");
+    pairs["important update"] = contrast(hex(important.color), hex(important.background));
+  }
   for (const [where, surface] of Object.entries(surfaces)) {
     pairs[`text on ${where}`] = contrast(t("--chat-text"), surface);
     pairs[`labels on ${where}`] = contrast(t("--chat-muted"), surface);
@@ -124,9 +148,14 @@ function measure(id: "juniper" | "linden") {
   }
   // Filled things: Send, unread counts, the main buttons and their error and done states.
   pairs["white on the accent fill"] = contrast(t("--chat-on-fill"), t("--chat-palm-fill"));
+  if (id === "rowan") {
+    for (const token of ["--chat-palm", "--chat-error", "--chat-success"])
+      pairs["dark text on " + token] = contrast(page, t(token));
+  } else {
   pairs["white on the deeper accent"] = contrast(t("--chat-on-fill"), t("--chat-palm"));
   pairs["white on the alert red"] = contrast(WHITE, t("--chat-error"));
   pairs["white on the gains green"] = contrast(t("--chat-on-fill"), t("--chat-success"));
+  }
   // Mentions: the deeper accent on its own pale tint of the fill.
   pairs["mention on its tint"] = contrast(t("--chat-palm"), tint(`${SELECTOR} .mention`));
   // The Unread DMs button and the number on its corner (a phone).
@@ -157,6 +186,64 @@ function measure(id: "juniper" | "linden") {
 
 const juniper = measure("juniper");
 const linden = measure("linden");
+const rowan = measure("rowan");
+const alder = measure("alder");
+
+for (const [surface, color] of Object.entries({
+  active: "#1b1d30", selected: "#1b1c1f", hover: "#1c1d21", control: "#24262c", mention: "#202137",
+})) {
+  for (const token of ["--chat-text", "--chat-muted", "--chat-dim", "--chat-palm", "--chat-error", "--chat-success"])
+    rowan.pairs[token + " on " + surface] = contrast(rowan.t(token), hex(color));
+  rowan.pairs["bright text on " + surface] = contrast(hex("#f7f8f8"), hex(color));
+}
+rowan.pairs["on air"] = contrast(rowan.t("--chat-error"), hex("#341a1d"));
+rowan.pairs["phone gain"] = contrast(rowan.t("--chat-success"), hex("#14251f"));
+rowan.pairs["logo gradient end"] = contrast(WHITE, hex("#4b55b8"));
+alder.pairs["blue toolbar"] = contrast(WHITE, alder.t("--chat-palm-fill"));
+
+describe("Alder", () => {
+  it("uses the same measured colors in the bar, pane, picker and table", () => {
+    const layout = read("components/chat/alder/Alder.module.css");
+    expect(alder.tokens).toMatchObject({
+      "--chat-bg": "#f5f5f5",
+      "--chat-panel": "#ffffff",
+      "--chat-palm-fill": "#1565c0",
+      "--alder-tint": "#e3f2fd",
+      "--chat-font-ui": '"Alder Roboto", system-ui, sans-serif',
+      "--alder-mono": '"Alder Mono", ui-monospace, monospace',
+    });
+    expect(rule(layout, ".bar")).toMatchObject({ background: "var(--chat-palm-fill)", color: "var(--chat-on-fill)" });
+    expect(rule(layout, ".bar form").background).toBe("var(--alder-search)");
+    expect(rule(css.bell, '[data-theme="alder"] .bell .badge')).toMatchObject({ background: "var(--alder-badge)", color: "var(--chat-text)" });
+    expect(rule(css.table, '[data-theme="alder"] .table .gain').background).toBe("var(--alder-gain)");
+    expect(rule(css.quad, '.page[data-theme="alder"] .pane:is([data-current],:focus-within) .paneHeader').background).toBe("var(--alder-tint)");
+    expect(rule(css.reactions, '[data-theme="alder"] .footer button[aria-pressed=true]').background).toBe("var(--alder-tint)");
+    expect(rule(read("components/chat/ChatLookPicker.module.css"), '.look .swatch[data-theme="alder"]')["border-top"]).toBe("6px solid var(--chat-palm-fill)");
+  });
+  it("scopes shared rules to Alder", () => {
+    const extra = ["multiNav/MultiNav", "ChatLookPicker", "ChatSearch", "games/games"].map(name => `components/chat/${name}.module.css`);
+    for (const file of [...Object.values(FILES), ...extra, "components/reader/library.module.css"]) {
+      const block = raw(file).split("/* Alder */");
+      expect(block, file).toHaveLength(2);
+      for (const match of block[1].split("/* Rowan */")[0].matchAll(/([^{}]+)\{[^{}]*\}/g)) {
+        for (const part of match[1].split(/,(?![^()]*\))/)) expect(part, file).toContain('[data-theme="alder"]');
+      }
+    }
+  });
+});
+
+for (const [name, look] of Object.entries({ rowan, alder })) {
+  describe(name, () => {
+    it.each(Object.entries(look.pairs))("%s reaches 4.5:1", (_, ratio) => {
+      expect(ratio).toBeGreaterThanOrEqual(OTHER);
+    });
+    it("is offered in Profile and by the Helper", () => {
+      const label = name === "rowan" ? "Rowan" : "Alder";
+      expect(CHAT_HELPER_THEMES).toContainEqual({ id: name, label, tone: name === "rowan" ? "dark" : "light", kind: "theme" });
+      expect(raw("components/chat/room/useChatTheme.ts")).toContain(`{ value: "${name}", label: "${label}", icon: "${name === "rowan" ? "moon" : "sun"}" }`);
+    });
+  });
+}
 
 // Juniper's own pairings: what is selected is the ink colour (an outline, or a filled pill with the panel's colour on it).
 {
@@ -194,7 +281,7 @@ const linden = measure("linden");
 }
 
 if (process.env.CHAT_PALETTE_REPORT)
-  for (const [name, look] of Object.entries({ juniper, linden }))
+  for (const [name, look] of Object.entries({ juniper, linden, rowan, alder }))
     console.log(
       `${name}\n` +
         Object.entries(look.pairs)
@@ -204,8 +291,8 @@ if (process.env.CHAT_PALETTE_REPORT)
 
 describe("Juniper and Linden", () => {
   it("are listed as themes, last, and offered by the Helper", () => {
-    expect(CHAT_THEME_VALUES.slice(-2)).toEqual(["juniper", "linden"]);
-    expect(CHAT_THEME_VALUES).toHaveLength(9);
+    expect(CHAT_THEME_VALUES.slice(-4)).toEqual(["juniper", "linden", "rowan", "alder"]);
+    expect(CHAT_THEME_VALUES).toHaveLength(11);
     expect(CHAT_HELPER_THEMES).toContainEqual({ id: "juniper", label: "Juniper", tone: "light", kind: "theme" });
     expect(CHAT_HELPER_THEMES).toContainEqual({ id: "linden", label: "Linden", tone: "light", kind: "theme" });
     for (const id of ["juniper", "linden"]) expect(CHAT_PALETTES.map((palette) => palette.id as string)).not.toContain(id);
@@ -484,21 +571,34 @@ describe("Juniper and Linden", () => {
     for (const file of ["app/globals.css", "tailwind.config.ts", "app/layout.tsx"]) expect(raw(file)).not.toMatch(mine);
   });
 
-  it("the picker shows nine looks in three rows of three", () => {
+  it("the picker shows eleven looks in four rows of up to three", () => {
     const picker = read("components/chat/ChatLookPicker.module.css");
     expect(rule(picker, ".themes")["grid-template-columns"]).toBe("repeat(3, minmax(0, 1fr))");
-    expect(CHAT_THEME_VALUES.length % 3).toBe(0);
+    expect(Math.ceil(CHAT_THEME_VALUES.length / 3)).toBe(4);
   });
 
   it("the account may save them once their migration has run", () => {
     const sql = raw("supabase/migrations/20270210120000_chat_juniper_linden_themes.sql");
-    for (const theme of CHAT_THEME_VALUES) expect(sql).toContain(`'${theme}'`);
+    for (const theme of CHAT_THEME_VALUES.slice(0, 9)) expect(sql).toContain(`'${theme}'`);
     expect(sql).toContain("chat_activity_preferences_theme_check");
     const down = raw("supabase/rollbacks/20270210120000_chat_juniper_linden_themes.down.sql");
     expect(down).toContain("set theme = 'light' where theme in ('juniper', 'linden')");
     expect(down.indexOf("update public.chat_activity_preferences")).toBeLessThan(down.indexOf("drop constraint"));
     const check = down.slice(down.indexOf("check (theme in"));
-    for (const theme of CHAT_THEME_VALUES.filter((theme) => theme !== "juniper" && theme !== "linden")) expect(check).toContain(`'${theme}'`);
+    for (const theme of CHAT_THEME_VALUES.slice(0, 7)) expect(check).toContain(`'${theme}'`);
     expect(check).not.toMatch(/juniper|linden/);
+    const latest = raw("supabase/migrations/20270221120000_chat_rowan_alder_themes.sql");
+    const rollback = raw("supabase/rollbacks/20270221120000_chat_rowan_alder_themes.down.sql");
+    expect(latest).toContain("check (theme in (" + CHAT_THEME_VALUES.map(v => "'" + v + "'").join(",") + "))");
+    expect(rollback).toContain("set theme = 'dark' where theme = 'rowan'");
+    expect(rollback).toContain("set theme = 'light' where theme = 'alder'");
+    expect(rollback.slice(rollback.indexOf("alter table"))).toEqual(sql.slice(sql.indexOf("alter table")));
   });
+});
+
+it("gives a face in a direct message a size in every look that shows one", () => {
+  for (const theme of ["juniper", "rowan", "alder"]) {
+    const face = rule(css.dms ?? read("components/chat/DirectInbox.module.css"), `[data-theme="${theme}"] .message .face`);
+    expect([face.width, face.height], theme).toEqual(["var(--face)", "var(--face)"]);
+  }
 });
