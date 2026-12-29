@@ -8,8 +8,9 @@ import EveryoneVoted from "./EveryoneVoted";
 import Lightbox, { type LightboxItem } from "./Lightbox";
 import styles from "./designVote.module.css";
 
-// The finished page: the voter's favourite and runners-up for each screen, every design, how
-// everyone voted, the optional question, the prize draw, and one quiet card at the very end.
+// The finished page: a thank you, the card with the video (at the top, where it is seen without
+// scrolling: Liz, Dec 29), the voter's favourite and runners-up for each screen, how everyone voted,
+// every design, the optional question and the prize draw.
 // Code names appear here and only here: the server sends them once every screen is finished.
 
 type Zoom = { items: LightboxItem[]; index: number };
@@ -33,6 +34,16 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
   return (
     <div data-design-vote="done">
       <h1 className={styles.title}>Thank you. Your votes are in.</h1>
+      {state.offer && (
+        <aside className={styles.offer} data-offer>
+          <h2>Want to use the Booker App?</h2>
+          <p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>
+          {/* A new tab, so the favourites and the draw form are still here afterwards. */}
+          <a className={styles.choose} href={state.offer.href} target="_blank" rel="noopener" onClick={noteClick} data-offer-link>
+            Watch the video
+          </a>
+        </aside>
+      )}
       <p className={styles.lede}>Here are the looks you liked best. Tap any picture to see it large.</p>
       <ul className={styles.favourites}>
         {finale.map((screen) => (
@@ -114,15 +125,6 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
             <DrawForm prizeLine={state.draw.prizeLine} finished onEntered={onEntered} />
           ) : null}
 
-          {state.offer && (
-            <aside className={styles.offer} data-offer>
-              <h2>Want to use the Booker App?</h2>
-              <p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>
-              <a className={styles.quiet} href={state.offer.href} onClick={noteClick} data-offer-link>
-                Watch the video
-              </a>
-            </aside>
-          )}
         </>
       )}
 

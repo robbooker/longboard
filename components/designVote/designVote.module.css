@@ -100,10 +100,13 @@
 .closestPair figcaption { margin-top: 6px; font-weight: 600; }
 .field textarea { padding: 10px 12px; border: 1px solid var(--dv-line); border-radius: 8px; background: var(--dv-bg); color: var(--dv-text); font: inherit; resize: vertical; }
 .field h2 { margin: 0; font-size: 1.1rem; line-height: 1.35; color: var(--dv-text); }
-.offer { max-width: 520px; margin-top: 40px; padding: 16px 18px; border: 1px solid var(--dv-line); border-radius: 10px; color: var(--dv-soft); }
-.offer h2 { margin: 0 0 6px; font-size: 1rem; color: var(--dv-text); }
-.offer p { margin: 0 0 12px; }
-.offer a { display: inline-flex; align-items: center; text-decoration: none; }
+.offer { max-width: 620px; margin: 12px 0 28px; padding: 18px 20px; background: var(--dv-panel); border: 1px solid var(--dv-accent); border-radius: 10px; color: var(--dv-soft); }
+.offer h2 { margin: 0 0 6px; font-size: 1.15rem; font-weight: 650; color: var(--dv-text); }
+.offer p { margin: 0 0 14px; }
+.offer a { display: flex; align-items: center; justify-content: center; max-width: 320px; font-size: 1.05rem; text-decoration: none; }
+@media (max-width: 640px) {
+  .offer a { max-width: none; }
+}
 .rule h2 { margin: 24px 0 6px; font-size: 1.05rem; color: var(--dv-text); }
 .rule p { margin: 0 0 10px; color: var(--dv-soft); }
 .results h2 { margin: 32px 0 8px; font-size: 1.2rem; color: var(--dv-text); }

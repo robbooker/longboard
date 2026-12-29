@@ -8,7 +8,8 @@
 //    side on a computer and stacked on a phone; Enlarge shows them full size.
 //  - The finished page: favourites with code names, runners-up, "See all the designs" with marks,
 //    Previous and Next when enlarged, "How everyone voted" (hidden until 20 voters have finished),
-//    the one question, the prize draw form, and the quiet offer card last.
+//    the one question and the prize draw form. The card with the video is at the top, its solid button on
+//    screen without scrolling, on a computer and on a phone that finished far down the voting page.
 //  - Code names reach a browser only once that voter has finished every screen.
 //  - The prize draw form: bad email and no tick refused, a good entry, the same answer for an address
 //    someone else entered, the hidden trap field, the rules page (final, no Draft).
@@ -108,9 +109,14 @@ async function visitor(viewport = computer) {
     const img = card.querySelector('img'), box = img.getBoundingClientRect(), frame = card.getBoundingClientRect();
     return { id: card.dataset.entryId, top: Math.round(frame.top), left: Math.round(frame.left), right: frame.right, width: box.width, height: box.height, natural: [img.naturalWidth, img.naturalHeight], fit: getComputedStyle(img).objectFit, src: img.getAttribute('src') };
   }));
+  /** The finished page's video button: how far down the page is scrolled, whether all of it is in the window, and whether it is filled in. */
+  const videoButton = () => page.$eval('[data-offer-link]', (link) => {
+    const box = link.getBoundingClientRect(), look = getComputedStyle(link), pageLook = getComputedStyle(link.closest('[data-offer]'));
+    return { scrolled: Math.round(window.scrollY), onScreen: box.top >= 0 && box.bottom <= window.innerHeight && box.left >= 0 && box.right <= window.innerWidth && box.height >= 44, solid: look.backgroundColor === pageLook.borderTopColor && look.color !== look.backgroundColor };
+  });
   // An answer whose body never arrives (the page moved on first) is left out after a short wait.
   const everything = async () => (await Promise.all(received.map((body) => Promise.race([body, sleep(5000).then(() => null)])))).filter(Boolean);
-  return { context, page, api, press, progress, waitProgress, pair, open, pickLeft, pickByApi, enter, pictures, everything, viewport };
+  return { context, page, api, press, progress, waitProgress, pair, open, pickLeft, pickByApi, enter, pictures, videoButton, everything, viewport };
 }
 /**
  * Runs in the finished page before any of its own script: on every frame, where each button, link
@@ -134,7 +140,7 @@ function recordControls() {
         const box = el.getBoundingClientRect();
         const place = [box.left + window.scrollX, box.top + window.scrollY, box.width, box.height].map((n) => Math.round(n * 2) / 2).join(',');
         let control = known.get(el);
-        if (!control) { control = { name: name(el), favourite: !!el.closest('[data-finale-screen]'), places: [], during: [] }; known.set(el, control); seen.controls.push(control); }
+        if (!control) { control = { name: name(el), above: !!el.closest('[data-finale-screen], [data-offer]'), places: [], during: [] }; known.set(el, control); seen.controls.push(control); }
         if (control.places[control.places.length - 1] !== place) { control.places.push(place); control.during.push(seen.everyone); }
       }
     }
@@ -363,14 +369,16 @@ try {
   assert.equal(await ann.page.$('[data-draw-form]'), null, 'still in the draw after a reload');
   assert.equal(await ann.page.$('[data-comment-form]'), null, 'the question is not asked twice');
 
-  // The quiet card comes last: after the favourites, how everyone voted, and the draw. One button, to the video page.
+  // The card with the video comes first, under the thank you. One solid button, on screen without scrolling, that
+  // opens the video page in a new tab, so the draw form is not lost.
   const offer = await ann.page.$eval('[data-offer]', (card) => {
-    const after = (selector) => Boolean(document.querySelector(selector).compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING);
-    return { text: card.innerText.trim().replace(/\s+/g, ' '), links: [...card.querySelectorAll('a,button')].map((a) => [a.textContent.trim(), a.getAttribute('href'), a.target]), last: ['[data-finale-screen]', '[data-everyone]', '[data-gallery-toggle]', '[data-comment-sent]', '[data-draw-entered]'].every(after) };
+    const before = (selector) => Boolean(document.querySelector(selector).compareDocumentPosition(card) & Node.DOCUMENT_POSITION_PRECEDING);
+    return { text: card.innerText.trim().replace(/\s+/g, ' '), links: [...card.querySelectorAll('a,button')].map((a) => [a.textContent.trim(), a.getAttribute('href'), a.target]), first: ['[data-finale-screen]', '[data-everyone]', '[data-gallery-toggle]', '[data-comment-sent]', '[data-draw-entered]'].every(before) };
   });
   assert.equal(offer.text, 'Want to use the Booker App? You can get access to the Booker App for $1. Watch the short video to see what is inside. Watch the video');
-  assert.deepEqual(offer.links, [['Watch the video', '/webinar?utm_source=robbooker&utm_medium=design_vote&utm_campaign=second_paycheck_20261218&utm_content=design_vote', '']]);
-  assert.ok(offer.last, 'the card is below everything else');
+  assert.deepEqual(offer.links, [['Watch the video', '/webinar?utm_source=robbooker&utm_medium=design_vote&utm_campaign=second_paycheck_20261218&utm_content=design_vote', '_blank']]);
+  assert.ok(offer.first, 'the card is above everything else');
+  assert.deepEqual(await ann.videoButton(), { scrolled: 0, onScreen: true, solid: true }, 'the button is seen without scrolling');
   // Pressing it is noted with a bare POST: no body, nothing in the address.
   await ann.page.$eval('[data-offer-link]', (a) => a.addEventListener('click', (event) => event.preventDefault()));
   const noted = ann.page.waitForRequest((request) => request.url() === `${base}/api/design-vote/offer-click`);
@@ -412,8 +420,14 @@ try {
   assert.ok(largeOnPhone.width <= 390 && largeOnPhone.width > 340 && Math.abs(largeOnPhone.ratio - 585 / 1266) < 0.01, 'as large as the phone allows, whole');
   await shot(ben.page, '10-phone-enlarged', false);
   await ben.press('[data-zoom-close]');
-  await ben.pickLeft(PER);
+  await ben.pickLeft(PER - 1);
+  // The last pick is made far down the page; the finished page still opens at its top, button in view.
+  await ben.page.evaluate(() => window.scrollTo(0, 300));
+  assert.ok((await ben.page.evaluate(() => window.scrollY)) > 100, 'scrolled down before the last pick');
+  await ben.pickLeft(1);
   await ben.page.waitForSelector('[data-design-vote="done"]');
+  assert.deepEqual(await ben.videoButton(), { scrolled: 0, onScreen: true, solid: true }, 'the button is the first thing a phone shows');
+  await shot(ben.page, '10b-phone-just-finished', false);
   assert.equal(await ben.page.$$eval('[data-favourite-name]', (names) => names.length), 3);
   assert.ok(await ben.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the finished page fits a phone');
   // Ann's address, in capitals: the same answer and the same page as for any new address.
@@ -669,8 +683,8 @@ try {
 
   // 18. Nothing moves when "How everyone voted" arrives either. Its totals come in after the finished
   // page is drawn, and by now they are three screens of ten bars, thousands of pixels tall: drawn
-  // under a short "Counting the votes..." first, the question, the draw form and the offer card
-  // would be pushed down by all of that the moment the totals came (3,575 px on a computer and
+  // under a short "Counting the votes..." first, the question and the draw form (and the offer card,
+  // which was last until Dec 29) would be pushed down by all of that the moment the totals came (3,575 px on a computer and
   // 3,804 px on a phone, measured before this was fixed). So the page draws what stands under the
   // totals only once they are in, and every button and field is first drawn where it stays.
   // Checked with the processor slowed six times and the totals held back until the finished page
@@ -692,7 +706,8 @@ try {
     assert.ok(held.length >= 1, `${name}: the totals were asked for, and are held back`);
     assert.ok(await late.page.$eval('[data-everyone="loading"]', (section) => section.checkVisibility() && section.innerText.includes('Counting the votes...')), `${name}: the page says it is counting`);
     assert.ok(await late.page.$eval('[data-finale-screen] button', (button) => button.checkVisibility()), `${name}: the favourites are there to look at meanwhile`);
-    assert.equal(await late.page.$$eval('[data-gallery-toggle], [data-comment-form], [data-draw-form], [data-offer]', (found) => found.length), 0, `${name}: nothing is drawn under the totals before they arrive`);
+    assert.ok(await late.page.$eval('[data-offer-link]', (link) => link.checkVisibility()), `${name}: so is the button to the video`);
+    assert.equal(await late.page.$$eval('[data-gallery-toggle], [data-comment-form], [data-draw-form]', (found) => found.length), 0, `${name}: nothing is drawn under the totals before they arrive`);
     // (A request the page has already given up on, as a development build's second run of an effect does, has nothing to continue.)
     for (const request of held.splice(0)) await request.continue().catch(() => {});
     await late.page.waitForFunction(() => window.__finished.settledAt !== null && performance.now() - window.__finished.settledAt >= 1500, { polling: 200 });
@@ -700,13 +715,13 @@ try {
     await slowed.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const tall = await late.page.$eval('[data-everyone="ready"]', (section) => Math.round(section.getBoundingClientRect().height));
     assert.ok(tall > 2000 && (await late.page.$$('[data-everyone-design]')).length === 30, `${name}: the totals that arrived are tall (${tall} px)`);
-    const under = seen.controls.filter((control) => !control.favourite), favourites = seen.controls.filter((control) => control.favourite);
+    const under = seen.controls.filter((control) => !control.above), above = seen.controls.filter((control) => control.above);
     for (const needed of ['[data-gallery-toggle]', '[data-comment-form] textarea', '[data-comment-form] button[type="submit"]', '[data-draw-form] input[name="email"]', '[data-draw-form] input[name="agree"]', '[data-draw-form] button[type="submit"]', '[data-offer-link]'])
       assert.ok(await late.page.$eval(needed, (el) => el.checkVisibility()), `${name}: ${needed} is on the finished page`);
-    assert.ok(under.length >= 8 && favourites.length >= 3, `${name}: every control was measured: ${seen.controls.map((control) => control.name).join(' | ')}`);
+    assert.ok(under.length >= 8 && above.length >= 4, `${name}: every control was measured: ${seen.controls.map((control) => control.name).join(' | ')}`);
     assert.deepEqual(seen.controls.filter((control) => control.places.length !== 1).map((control) => `${control.name}: ${control.places.join(' -> ')}`), [], `${name}: no button, link or field moved when the totals arrived`);
     assert.deepEqual(under.filter((control) => control.during[0] !== 'ready').map((control) => control.name), [], `${name}: what stands under the totals was first drawn with them`);
-    assert.deepEqual(favourites.filter((control) => control.during[0] !== 'loading').map((control) => control.name), [], `${name}: the favourites were on screen before the totals`);
+    assert.deepEqual(above.filter((control) => control.during[0] !== 'loading').map((control) => control.name), [], `${name}: the video button and the favourites were on screen before the totals`);
     console.log(`finished page, ${name}: ${seen.frames} frames (${seen.waiting} before the totals, which are ${tall} px tall); ${seen.controls.length} controls, ${under.length} of them under the totals; none moved`);
     await late.context.close();
   }

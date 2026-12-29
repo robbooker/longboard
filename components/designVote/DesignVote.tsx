@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { DesignVoteState, PublicEntry } from "@/lib/designVote/types";
 import DrawForm from "./DrawForm";
 import Finished from "./Finished";
@@ -46,6 +46,18 @@ export default function DesignVote() {
   const state = view.kind === "ready" ? view.state : null;
   const turn = state?.turn ?? null;
   const pairKey = turn ? `${turn.screenId}:${turn.left.id}:${turn.right.id}` : "";
+
+  // The last pick is often made far down the page (two tall pictures, stacked on a phone), and the
+  // finished page would open at that same place. It opens at its top; a reload keeps the voter's place.
+  const voting = useRef(false);
+  const done = state?.done ?? false;
+  useLayoutEffect(() => {
+    if (turn) voting.current = true;
+    else if (done && voting.current) {
+      voting.current = false;
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }, [turn, done]);
 
   const pictureLoaded = (id: string) => {
     if (timing.current.pair !== pairKey) timing.current = { pair: pairKey, loaded: new Set(), readyAt: null };
