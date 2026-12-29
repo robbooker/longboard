@@ -100,6 +100,8 @@ describe("#385 reading settings", () => {
     // Juniper and Linden are light looks on white too.
     expect(themeFromChat("juniper")).toBe("light");
     expect(themeFromChat("linden")).toBe("light");
+    expect(themeFromChat("rowan")).toBe("dark");
+    expect(themeFromChat("alder")).toBe("light");
     expect(themeFromChat(null, true)).toBe("light");
     expect(themeFromChat(null, false)).toBe("dark");
   });

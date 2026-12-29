@@ -88,3 +88,9 @@
   [data-theme="juniper"] [data-juniper-bar] .button[data-shape="header"] .words { display:none; }
   [data-theme="juniper"] [data-juniper-bar] .button[data-shape="header"] .short { display:inline; }
 }
+
+[data-theme="rowan"] .button { --unread-dms-bg: #bd2040; --unread-dms-ring: rgba(189,32,64,.4); border-radius:5px; }
+[data-theme="rowan"] .count { color:#bd2040; }
+
+[data-theme="alder"] .button { --unread-dms-bg: #bd2040; --unread-dms-ring: rgba(189,32,64,.4); border-radius:5px; }
+[data-theme="alder"] .count { color:#bd2040; }

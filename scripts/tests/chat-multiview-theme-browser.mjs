@@ -186,7 +186,7 @@ try{
   terminal(await look(p),'Quad (the theme chosen in Six)');
   await linedUp(p,'Quad in Terminal');
   await openMenu(p);
-  assert.deepEqual(await p.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim())),['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean','Juniper','Linden']);
+  assert.deepEqual(await p.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim())),['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean','Juniper','Linden','Rowan','Alder']);
   assert.equal(await p.$('[data-view-theme-menu]'),null,'the toolbar no longer carries its own theme menu (#420)');
   await pause(300);await shot(p,'quad-menu-desktop');
   await pick(p,'Blade Runner');

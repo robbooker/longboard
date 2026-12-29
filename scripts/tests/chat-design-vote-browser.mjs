@@ -41,7 +41,7 @@ const NAME = new RegExp(`\\b(${NAMES.join('|')})\\b`), EMAIL = /@example\.test/i
 //   2. anything from the rest of the app: none of the other eight names at all, and
 //   3. nothing from anywhere holds both a code name (any of the ten) and an entry id or picture
 //      name, which is what it would take to tell a voter which design is which.
-const THEME_LABELS = ['Juniper', 'Linden'];
+const THEME_LABELS = ['Juniper', 'Linden', 'Rowan', 'Alder'];
 const NAME_ELSEWHERE = new RegExp(`\\b(${NAMES.filter((n) => !THEME_LABELS.includes(n)).join('|')})\\b`);
 const ENTRY_IDS = [...readFileSync(new URL('../../content/designVote.ts', import.meta.url), 'utf8').matchAll(/\{ id: "([0-9a-f]{10})", screen:/g)].map((m) => m[1]);
 assert.equal(ENTRY_IDS.length, 30, 'the test knows every entry id');

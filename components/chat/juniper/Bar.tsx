@@ -7,10 +7,11 @@ import ChatHeaderMenu from "../ChatHeaderMenu";
 import ChatActivityBell from "../ChatActivityBell";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import Icon from "./Icon";
-import s from "./Juniper.module.css";
+import { layoutStyles } from "./styles";
 
 type Guard = () => boolean;
-export function Brand({ guard }: { guard?: Guard }) {
+export function Brand({ guard, theme }: { guard?: Guard; theme?: string }) {
+  const s = layoutStyles(theme);
   return (
     <a
       className={s.logo}
@@ -22,13 +23,14 @@ export function Brand({ guard }: { guard?: Guard }) {
       }}
     >
       <i>
-        <Icon name="chat" />
+        {theme === "alder" ? "BA" : <Icon name="chat" />}
       </i>
       Booker App
     </a>
   );
 }
-export function Face({ member }: { member?: ChatMember | null }) {
+export function Face({ member, theme }: { member?: ChatMember | null; theme?: string }) {
+  const s = layoutStyles(theme);
   return (
     <>
       <Icon name="menu" />
@@ -43,12 +45,15 @@ export function Face({ member }: { member?: ChatMember | null }) {
   );
 }
 export function Members({
+  theme,
   online,
   messages,
 }: {
+  theme?: string;
   online: Set<string>;
   messages: readonly PublicChatMessage[];
 }) {
+  const s = layoutStyles(theme);
   const seen = new Set<string>();
   const faces = [];
   for (let i = messages.length - 1; i >= 0 && faces.length < 4; i--) {
@@ -75,10 +80,11 @@ export function Members({
     </>
   );
 }
-export function Card({ name }: { name: string }) {
+export function Card({ name, theme, number }: { name: string; theme: string; number: number }) {
+  const s = layoutStyles(theme);
   return (
     <>
-      <Icon name={name} />
+      {theme === "juniper" ? <Icon name={name} /> : <span className={s.number}>{number}</span>}
       <span className={s.typing}>
         <Icon name="edit" size={14} />
         Typing here
@@ -99,6 +105,7 @@ function Bell({ updates, superstar }: { updates: boolean; superstar: boolean }) 
   );
 }
 type Props = {
+  theme: string;
   view: "Single" | "Dual" | "Quad" | "Six";
   guard?: Guard;
   member?: ChatMember | null;
@@ -108,7 +115,8 @@ type Props = {
   updates?: boolean;
   superstar?: boolean;
 };
-export default function Bar({ view, guard, member, children, actions, search, updates, superstar }: Props) {
+export default function Bar({ theme, view, guard, member, children, actions, search, updates, superstar }: Props) {
+  const s = layoutStyles(theme);
   const field = useRef<HTMLInputElement>(null);
   const initial = useRef(search);
   useEffect(() => {
@@ -120,7 +128,7 @@ export default function Bar({ view, guard, member, children, actions, search, up
   return (
     <div className={s.bar} data-juniper-bar={view}>
       <div className={s.brandSlot}>
-        <Brand guard={guard} />
+        <Brand theme={theme} guard={guard} />
       </div>
       <form
         role="search"

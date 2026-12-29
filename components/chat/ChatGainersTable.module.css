@@ -218,3 +218,7 @@
   background: color-mix(in srgb, var(--chat-success) 9%, var(--chat-panel));
   color: var(--chat-success);
 }
+
+[data-theme="rowan"] .countryCode:not(.countryRed) { background: color-mix(in srgb, var(--chat-muted) 12%, var(--chat-panel)); }
+
+[data-theme="alder"] .countryCode:not(.countryRed) { background: color-mix(in srgb, var(--chat-muted) 12%, var(--chat-panel)); }

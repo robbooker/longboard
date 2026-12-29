@@ -13,10 +13,11 @@ import {
 import { useStageLiveRooms } from "../hooks/useStageLiveRooms";
 import { liveRoom, pieces } from "./layout";
 import Icon from "./Icon";
-import s from "./Juniper.module.css";
+import { layoutStyles } from "./styles";
 
 type Row = { slug: ChatRoom; label: string };
 type Props = {
+  theme?: string;
   rows: Row[];
   room: ChatRoom;
   active: boolean;
@@ -32,7 +33,8 @@ type Props = {
   host: HTMLElement | null;
   table: () => void;
 };
-function Gainers({ show }: { show: () => void }) {
+function Gainers({ show, theme }: { show: () => void; theme?: string }) {
+  const s = layoutStyles(theme);
   const [data, setData] = useState<GainersTableData | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -83,7 +85,7 @@ function Gainers({ show }: { show: () => void }) {
             show();
           }}
         >
-          Show all{data ? " " + data.rows.length : ""}
+          {theme === "alder" ? "Full table" : "Show all" + (data ? " " + data.rows.length : "")}
         </a>
       </header>
       {!data
@@ -108,6 +110,7 @@ function subscribeWidth(update: () => void) {
   return () => window.removeEventListener("resize", update);
 }
 export default function Navigation(p: Props) {
+  const s = layoutStyles(p.theme);
   const { navRef, onLive } = p;
   const width = useSyncExternalStore(
     subscribeWidth,
@@ -140,7 +143,7 @@ export default function Navigation(p: Props) {
       )
     : undefined;
   const label = live === "main" ? "LB Room" : p.rows.find((r) => r.slug === live)?.label;
-  const { desktop, studio, table, phoneWatch } = pieces(width, p.phone, p.active, p.gainers, live, navWidth);
+  const { desktop, studio, table, phoneWatch } = pieces(width, p.phone, p.active, p.gainers, live, navWidth, p.theme);
   // Which rooms are live is asked again when a room opens: keep the last answer until this one is in.
   useEffect(() => {
     if (!desktop || live) return onLive(desktop ? live : undefined);
@@ -190,7 +193,7 @@ export default function Navigation(p: Props) {
               </footer>
             </section>
           )}
-          {table && <Gainers show={p.table} />}
+          {table && <Gainers theme={p.theme} show={p.table} />}
         </aside>
       )}
     </>

@@ -10,6 +10,7 @@ import { canOpenYourAiPage } from "@/lib/bringAi/access";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import SixChat from "@/components/chat/SixChat";
 import { bookerTitle } from "@/lib/bookerTitle";
+import { studioHostAllowed, studioMembersEnabled } from "@/lib/studioServer";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { chatRealtimeExpectation } from "@/lib/chatRealtimeGrant";
 import { chatRealtimeEarlyScript } from "@/lib/chatRealtimeToken";
@@ -71,6 +72,8 @@ export default async function SixPage() {
           botRooms: auth.access.botRooms,
         })}
         // #505: live video is set up (LiveKit): a live room's card gets the Watch live button.
+        studioHost={studioHostAllowed(auth)}
+        studioMemberRooms={studioHostAllowed(auth) ? rooms.filter(room => studioMembersEnabled(room)) : undefined}
         stageVideo={!!stageVideoConfig()}
         room={room}
         popout

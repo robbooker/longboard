@@ -135,7 +135,7 @@ describe("Clean", () => {
   it("is listed as a theme, after Paper Mono, and offered by the Helper", () => {
     // It was the last when it was added; Juniper and Linden came later (chatJuniperLinden.test.ts).
     expect(CHAT_THEME_VALUES.indexOf("clean")).toBe(CHAT_THEME_VALUES.indexOf("paper-mono") + 1);
-    expect(CHAT_THEME_VALUES.slice(CHAT_THEME_VALUES.indexOf("clean") + 1)).toEqual(["juniper", "linden"]);
+    expect(CHAT_THEME_VALUES.slice(CHAT_THEME_VALUES.indexOf("clean") + 1)).toEqual(["juniper", "linden", "rowan", "alder"]);
     expect(CHAT_HELPER_THEMES).toContainEqual({ id: "clean", label: "Clean", tone: "light", kind: "theme" });
     expect(CHAT_PALETTES.map((palette) => palette.id as string)).not.toContain("clean");
   });

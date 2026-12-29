@@ -97,6 +97,7 @@ type DmTarget = { id: string; name: string };
 
 export type RoomNavProps = FindActions & {
   juniper?: boolean;
+  layout?: string | null;
   liveHere?: boolean;
   phoneWatch?: () => void;
   watchHost?: HTMLElement | null;
@@ -194,7 +195,7 @@ function roomInitials(label: string) {
 /** The room sidebar: pins, room groups, search, new DM and the DM list host. Members and
  * settings live in the info sheets (SIDEBAR-REST). */
 function RoomNav({
-  juniper, liveHere, watchHost, phoneWatch,
+  juniper, layout, liveHere, watchHost, phoneWatch,
   navRef,
   room,
   roomCaption,
@@ -1090,7 +1091,7 @@ function RoomNav({
       {(phone || phoneStart) && (
         <>
           <div className={styles.phoneListBar} data-tour="list-bar">
-            <h1>{juniper ? <Brand /> : "Chat"}</h1>
+            <h1>{juniper ? <Brand theme={layout ?? undefined} /> : "Chat"}</h1>
             {/* The bell and the ••• menu render here from the header (one instance each), once this is a phone. */}
             <div ref={phone ? setListBarHost : undefined} className={styles.phoneListActions} />
           </div>
@@ -1134,7 +1135,7 @@ function RoomNav({
     </nav>
     {/* After the navbar: it measures the navbar, which has to be on the page first. */}
     {juniper && (phone || !mobileReplies) && (
-      <Navigation rows={stageRooms} room={room} active={conversation}
+      <Navigation theme={layout ?? undefined} rows={stageRooms} room={room} active={conversation}
         navRef={navRef} onLive={showBroadcast}
         gainers={!!showGainersPages} stage={!!stageVideo} here={!!liveHere} known={known}
         watchHere={phoneWatch}

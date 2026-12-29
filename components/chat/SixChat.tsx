@@ -1,4 +1,6 @@
 "use client";
+import MultiNav, { useMenuShape } from "./multiNav/MultiNav";
+import { isStageRoom } from "@/lib/chatStageLive";
 import { Bar, Card, useDesktop } from "./juniper/lazy";
 // #379 Six view: six cards, three across and two down, to fill a monitor. Each card is a type from
 // the registry (lib/chatCards.ts) drawn by its component (cards/cardComponents.tsx): a room, a DM
@@ -222,6 +224,7 @@ function SixContents(props: PublicChatProps) {
   // #407: the same app-wide theme as the single chat; the toolbar, card headers and every card follow it.
   const { theme, palette } = useChatTheme(props.initialTheme, props.accountId);
   const juniper = useDesktop(theme);
+  const menu = useMenuShape(theme, "six");
   const updates = useChatUpdates()!;
   const identity = useChatIdentity();
   const member =
@@ -645,7 +648,7 @@ function SixContents(props: PublicChatProps) {
   const videoRooms = layout.flatMap((slot) =>
     slot?.type === "video" && allowedRooms.includes(slot.source as ChatRoom) ? [slot.source as ChatRoom] : [],
   );
-  const stageRooms = useStageLiveRooms([...(props.stageVideo && !mobile ? cardRooms : []), ...videoRooms]);
+  const stageRooms = useStageLiveRooms([...(props.stageVideo && !mobile ? menu ? allowedRooms.filter(isStageRoom) : cardRooms : []), ...videoRooms]);
   const liveRooms = stageRooms.live;
   const actions = (
     <>
@@ -762,7 +765,7 @@ function SixContents(props: PublicChatProps) {
       )}
       <header data-news-header className={quad.toolbar}>
         {juniper ? (
-          <Bar view={"Six"} guard={guard} member={member} actions={actions}>
+          <Bar theme={theme} view={"Six"} guard={guard} member={member} actions={actions}>
             {indicators}{tools}
           </Bar>
         ) : (
@@ -809,7 +812,22 @@ function SixContents(props: PublicChatProps) {
       {!ready || !options ? (
         <p role="status">{error || "Loading your cards…"}</p>
       ) : (
-        <div className={styles.grid}>
+        <div className={styles.grid} data-menu={menu ?? undefined}>
+          {menu && <MultiNav shape={menu} rooms={allowedRooms} memberId={member?.id}
+            isAdmin={props.isAdmin} studioHost={props.studioHost} studioMemberRooms={props.studioMemberRooms}
+            live={liveRooms} active={touched} shown={layout.map(slot => slot?.type === "room" ? slot.source : slot?.type)}
+            guard={guard} dms={props.canUseDms === false ? undefined : dms.show}
+            place={(index, room) => place(index, room === "gainers-table" ? { type: room, source: "" } : { type: "room", source: room })}
+            focus={index => {
+              setActive(index);
+              setTouched(index);
+              setPicking(null);
+              requestAnimationFrame(() => {
+                const pane = root.current?.querySelector<HTMLElement>(`[data-menu-pane="${index + 1}"]`);
+                pane?.querySelector<HTMLElement>("textarea:not(:disabled), select, button:not(:disabled)")?.focus({ preventScroll: true });
+              });
+            }}
+          />}
           {/* #474: each row is its own grid on a computer, with its own edges and widths. Narrower
               windows and phones don't see the rows (display: contents), so the cards flow as before. */}
           {([0, 1] as const).map((row) => (
@@ -837,6 +855,8 @@ function SixContents(props: PublicChatProps) {
                   <section
                     key={index}
                     className={quad.pane}
+                  data-menu-pane={menu ? index + 1 : undefined}
+                  data-current={menu && touched === index || undefined}
                     onFocusCapture={() => {
                       setActive(index);
                       setTouched(index);
@@ -863,7 +883,7 @@ function SixContents(props: PublicChatProps) {
                       headerClassName={`${quad.paneHeader} ${styles.cardHeader}`}
                       bodyClassName={quad.body}
                       header={<>
-                      {juniper && <Card name={slot?.source || slot?.type || "chat"} />}
+                      {juniper && <Card theme={theme} number={index + 1} name={slot?.source || slot?.type || "chat"} />}
                       <h2 id={headingId} className={styles.cardTitle}>
                         <span className={quad.srOnly}>Card {index + 1}: </span>
                         {!juniper && definition && (slot?.type === "room" || slot?.type === "dm") && (

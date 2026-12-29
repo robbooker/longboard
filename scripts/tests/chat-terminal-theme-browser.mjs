@@ -107,7 +107,7 @@ try{
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   await page.waitForSelector('dialog[open] [role="group"][aria-label="Chat theme"] button',{visible:true,timeout:60000});
   const options=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim()));
-  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean','Juniper','Linden'],'every member can pick Terminal');
+  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean','Juniper','Linden','Rowan','Alder'],'every member can pick Terminal');
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
   await page.click('dialog[open] button[data-look="terminal"]');
   // #407: the choice is saved to the account (shortly after, without holding up the screen).
@@ -406,7 +406,7 @@ try{
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   await page.waitForSelector('dialog[open] button[data-look="clean"]',{visible:true,timeout:60000});
   assert.equal(await page.$eval('dialog[open] button[data-look="clean"]',b=>b.textContent.trim()),'Clean');
-  assert.deepEqual(await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.dataset.look).slice(5)),['paper-mono','clean','juniper','linden'],'Clean is listed after Paper Mono, before the two looks added later');
+  assert.deepEqual(await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.dataset.look).slice(5)),['paper-mono','clean','juniper','linden','rowan','alder'],'Clean is listed after Paper Mono, before the two looks added later');
   await page.evaluate(()=>document.fonts.ready);
   const filesBefore=fontFiles.length;
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
@@ -515,10 +515,10 @@ try{
   const button=`dialog[open] button[data-look="${L.id}"]`;
   await page.waitForSelector(button,{visible:true,timeout:60000});
   assert.equal(await page.$eval(button,b=>b.textContent.trim()),L.label);
-  assert.deepEqual(await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.dataset.look).slice(-2)),['juniper','linden'],'Juniper and Linden are listed last');
-  // Nine themes sit three to a row, in three full rows.
+  assert.deepEqual(await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.dataset.look).slice(-4)),['juniper','linden','rowan','alder'],'the four newest looks are listed last');
+  // Eleven themes sit three to a row.
   const rows=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>{const tops=bs.map(b=>Math.round(b.getBoundingClientRect().top));return [...new Set(tops)].map(t=>tops.filter(x=>x===t).length);});
-  assert.deepEqual(rows,[3,3,3],`the theme grid ${rows}`);
+  assert.deepEqual(rows,[3,3,3,2],`the theme grid ${rows}`);
   await page.evaluate(()=>document.fonts.ready);await sleep(300);
   assert.deepEqual(ownFiles(),[],`${L.from} does not download ${L.label}'s font`);
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});

@@ -334,7 +334,7 @@ try {
   await existing.browserContext().close();
   await page.bringToFront();
 
-  const looks = shots ? ['light','dark','terminal','paper-terminal','paper-mono','clean','blade-runner','juniper','linden'] : ['juniper','terminal'];
+  const looks = shots ? ['light','dark','terminal','paper-terminal','paper-mono','clean','blade-runner','juniper','linden', 'rowan', 'alder'] : ['juniper','terminal'];
   for (const theme of looks) {
     await sql('update chat_activity_preferences set theme=$2,palette=null where account_id=$1', [fresh.id, theme]);
     await page.reload({ waitUntil: 'domcontentloaded' });

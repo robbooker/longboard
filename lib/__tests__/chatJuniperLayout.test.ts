@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { liveRoom, pieces, showJuniper, studioLink } from "@/components/chat/juniper/layout";
+import { liveRoom, pieces, showChatLayout, studioLink } from "@/components/chat/juniper/layout";
 import { CHAT_THEME_VALUES } from "@/lib/chatTheme";
 
 describe("Juniper navigation", () => {
@@ -33,10 +33,10 @@ describe("Juniper navigation", () => {
     });
     expect(pieces(390, true, true, true).phoneWatch).toBe(false);
   });
-  it("mounts no single-room Juniper UI in the other eight looks, popouts, stages or cards", () => {
-    expect(CHAT_THEME_VALUES.filter((theme) => showJuniper(theme, false, false, false))).toEqual(["juniper"]);
-    expect(showJuniper("juniper", true, false, false)).toBe(false);
-    expect(showJuniper("juniper", false, true, false)).toBe(false);
-    expect(showJuniper("juniper", false, false, true)).toBe(false);
+  it("mounts no single-room layout in the other eight looks, popouts, stages or cards", () => {
+    expect(CHAT_THEME_VALUES.filter((theme) => showChatLayout(theme, false, false, false))).toEqual(["juniper", "rowan", "alder"]);
+    expect(showChatLayout("juniper", true, false, false)).toBe(false);
+    expect(showChatLayout("juniper", false, true, false)).toBe(false);
+    expect(showChatLayout("juniper", false, false, true)).toBe(false);
   });
 });

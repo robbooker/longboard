@@ -136,3 +136,6 @@
 [data-theme="linden"] .pickerActions button { border-radius: 6px; }
 [data-theme="linden"] .pickerActions .primary { border-color: transparent; background: var(--chat-palm-fill); color: var(--chat-on-fill); }
 [data-theme="linden"] .bell > div > button:first-child { border-color: transparent; border-radius: 6px; background: var(--chat-panel); box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08); }
+
+.grid[data-menu] { position:relative; padding-left:76px; }
+.grid[data-menu="full"] { padding-left:252px; }

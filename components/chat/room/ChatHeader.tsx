@@ -49,7 +49,7 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
 export const COMPACT_LAYOUT = "(max-width: 1099px)";
 
 export type ChatHeaderProps = {
-  juniper?: { host: HTMLElement | null; caption: string; online: Set<string>; messages: PublicChatMessage[]; search: (q: string) => void };
+  juniper?: { theme: string; host: HTMLElement | null; caption: string; online: Set<string>; messages: PublicChatMessage[]; search: (q: string) => void };
   inlineDm: boolean;
   navTrigger: RefObject<HTMLButtonElement | null>;
   room: ChatRoom;
@@ -280,7 +280,7 @@ function ChatHeader({
   const openInfoOrSettings = aiPage ? () => window.location.assign(botSettingsHref(pageBotId(openPageId) ?? bot?.id)) : openInfo;
   const menuSurface = headerMenuSurface({ inlineDm, openPageId, room, roomLabel });
   const menu = (
-    <ChatHeaderMenu trigger={juniper?.host ? <Face member={member} /> : undefined}>
+    <ChatHeaderMenu trigger={juniper?.host ? <Face theme={juniper.theme} member={member} /> : undefined}>
       {(close) => (
         <>
           {phone ? (
@@ -1090,12 +1090,12 @@ function ChatHeader({
             onClick={openInfoOrSettings}
           >
             {juniper?.host && !inlineDm && !pageTitle && !searchOpen
-              ? <Members online={juniper.online} messages={juniper.messages} />
+              ? <Members theme={juniper.theme} online={juniper.online} messages={juniper.messages} />
               : <ChatIcon name="info" size={18} />}
           </button>
         )}
         {juniper?.host ? createPortal(
-          <Bar view="Single" search={juniper.search}>{bell}{help}{menu}</Bar>, juniper.host
+          <Bar theme={juniper.theme} view="Single" search={juniper.search}>{bell}{help}{menu}</Bar>, juniper.host
         ) : <>{help}{bell}{menu}</>}
       </div>
     </header>

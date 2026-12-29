@@ -66,3 +66,6 @@
     background:var(--chat-panel-raised);
   }
 }
+
+.grid[data-menu] { position:relative; padding-left:76px; }
+.grid[data-menu="full"] { padding-left:252px; }
