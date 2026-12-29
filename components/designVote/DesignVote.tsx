@@ -141,7 +141,7 @@ export default function DesignVote() {
     <div data-design-vote="voting">
       {previewNote}
       <p className={styles.intro} data-intro>
-        We are redesigning the Booker App. Help us pick the look. Two designs at a time, choose the one you like better. It takes about three minutes.
+        We are redesigning the Booker App. Help us pick the look. Two designs at a time, choose the one you like better. There are three screens with nine quick picks each, about five minutes in all.
       </p>
       <h1 className={styles.title}>Which design do you like better?</h1>
       <p className={styles.progress} data-progress>
