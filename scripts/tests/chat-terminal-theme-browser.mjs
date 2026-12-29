@@ -47,7 +47,7 @@ const base=process.env.CHAT_TEST_URL||'http://localhost:3388',fixture=process.en
 for(const url of [base,fixture])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
 const shots=process.env.CHAT_SHOT_DIR || process.env.SCREENS;
 if(shots)await mkdir(shots,{recursive:true});
-const shot=(page,name)=>shots?page.screenshot({path:path.join(shots,name)}):null;
+const shot=async(page,name)=>{if(!shots)return;await page.evaluate(()=>document.querySelectorAll('nextjs-portal').forEach(e=>e.remove()));await page.screenshot({path:path.join(shots,name)});};
 const control=async(p,body={})=>{const r=await fetch(fixture+'/test/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),text=await r.text();assert.equal(r.status,200,text);return JSON.parse(text);};
 const sql=(text,args=[])=>control('sql',{sql:text,args});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
