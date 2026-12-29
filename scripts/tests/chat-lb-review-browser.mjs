@@ -101,7 +101,9 @@ const OTHERDAY='2026-10-22',FORMER=`${base}/gainers/${OTHERDAY}`;
 await sql(`insert into chat_gainers_pages(trading_day,data) select $1::date,jsonb_set(data,'{day}',to_jsonb($1::text)) from chat_gainers_pages where trading_day=$2`,[OTHERDAY,DAY]);
 for(const [ago,text] of [[1,'Thursday\'s top gainers, Oct 29, 2026'],[2,'Wednesday\'s top gainers, Oct 28, 2026']])await sql(`insert into longboard_chat_messages(guest_id,member_id,room_slug,author_label,body,bot_slug,created_at) select guest_id,member_id,room_slug,author_label,$1,bot_slug,created_at-make_interval(mins=>$2::int) from longboard_chat_messages where room_slug='lb-review' and body like '%Oct 30, 2026%'`,[text,ago]);
 const bobMember=rowsOf(await sql(`select m.id from longboard_chat_members m where m.user_id='00000000-0000-4000-8000-000000000002'`))[0]?.id;assert(bobMember,'Bob is a member');
-for(const [ago,text] of [[2,'Social control one'],[1,'Social control two']])await sql(`insert into longboard_chat_messages(guest_id,member_id,room_slug,author_label,body,created_at) values($1,$1,'social','Bob',$2,now()-make_interval(mins=>$3::int))`,[bobMember,text,ago]);
+// Messages group only within one day, so just after midnight both posts move to today instead of straddling it.
+const sameDay=ago=>new Date(Math.max(Date.now()-ago*60_000,new Date().setHours(0,0,0,0)+(3-ago)*1000)).toISOString();
+for(const [ago,text] of [[2,'Social control one'],[1,'Social control two']])await sql(`insert into longboard_chat_messages(guest_id,member_id,room_slug,author_label,body,created_at) values($1,$1,'social','Bob',$2,$3::timestamptz)`,[bobMember,text,sameDay(ago)]);
 
 const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
 const desktop={width:1280,height:900,isMobile:false,hasTouch:false},phone={width:390,height:844,isMobile:true,hasTouch:true};
