@@ -150,7 +150,7 @@ export default function Journal(){
       <p>{t.notes}</p>
       {admin&&<div><button onClick={()=>edit(t)}>Edit</button>
         {pending(t)&&<>{tool("buyback",[t])}{t.expiration<=today()&&tool("expired",[t])}{tool("assigned",[t])}</>}
-        {t.status==="assigned"&&tool("sell",[t])}{(t.status==="closed"||t.settlement_source==="manual")&&tool("reopen",[t])}{tool("remove",[t])}</div>}
+        {t.status==="assigned"&&tool("sell",[t])}{tool("reopen",[t])}{tool("remove",[t])}</div>}
       <Chart trade={t}/>
     </>;
   }

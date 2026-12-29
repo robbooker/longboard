@@ -16,6 +16,10 @@ export function card(today:string,t?:Trade|Heard,old?:Card):Card{
   };
   return {key:old?.key??crypto.randomUUID(),manual:old?.manual??{},values,heard:t&&"market" in t?t:undefined};
 }
+const same=(c:Card,t:Heard)=>c.values.symbol===t.symbol&&Number(c.values.strike)===t.strike&&c.values.expiration===t.expiration;
+/** Nothing typed on the card says otherwise. */
+const fits=({values:v}:Card,t:Heard)=>(!v.symbol||!t.symbol||v.symbol===t.symbol)&&
+  (!v.strike||t.strike==null||Number(v.strike)===t.strike)&&(!v.expiration||!t.expiration||v.expiration===t.expiration);
 // A later sentence may cause the reader to change the order of the puts.
 // Match unchanged terms before falling back to the original reading order.
 export function mergeCards(trades:Heard[],cards:Card[],today:string){
@@ -27,9 +31,10 @@ export function mergeCards(trades:Heard[],cards:Card[],today:string){
     return match;
   });
   const next=trades.map((t,i)=>{
-    // A card filled in by hand is its own trade. Only words about the same stock may join it.
-    const match=matches[i]??[...remaining].find(c=>(c.heard?.symbol??c.values.symbol)===t.symbol)
-      ??[...remaining].find(c=>c.heard||!c.values.symbol||!t.symbol);
+    // A saved card, or one filled in by hand, is its own trade. Different words may not disappear into it.
+    const left=[...remaining];
+    const match=matches[i]??left.find(c=>c.heard&&!c.saved&&c.heard.symbol===t.symbol)
+      ??left.find(c=>c.saved?same(c,t):!c.heard&&fits(c,t))??left.find(c=>c.heard&&!c.saved);
     if(match) remaining.delete(match);
     return card(today,t,match);
   });

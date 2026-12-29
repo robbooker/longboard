@@ -87,11 +87,21 @@ it("gives another stock its own card and keeps what was typed by hand",()=>{
   const two=mergeCards([read("BBBB",20)],[typed],"2026-12-22");
   expect(two.map(c=>[c.values.symbol,c.values.strike])).toEqual([["BBBB","20"],["AAAA","40"]]);
   for(const symbol of ["AAAA",null]){
-    const [joined,...rest]=mergeCards([read(symbol,14)],[typed],"2026-12-22");
+    const [joined,...rest]=mergeCards([read(symbol,40)],[typed],"2026-12-22");
     expect(rest).toEqual([]);
     expect(joined).toMatchObject({key:typed.key,values:{symbol:"AAAA",strike:"40",premium:"0.89"}});
   }
   expect(mergeCards([read("BBBB",20)],[card("2026-12-22")],"2026-12-22")).toHaveLength(1);
+  // A second put in a stock that is already typed in, or already saved, is a new trade.
+  expect(mergeCards([read("AAAA",35)],[typed],"2026-12-22").map(c=>c.values.strike)).toEqual(["35","40"]);
+  const saved={...typed,saved:true};
+  expect(mergeCards([read("BBBB",20),read("AAAA",35)],[saved],"2026-12-22").map(c=>[c.values.strike,!!c.saved])).toEqual([["20",false],["35",false],["40",true]]);
+  // Reading all the words again finds the saved trade again.
+  const done={...card("2026-12-22",read("AAAA",14)),saved:true};
+  expect(mergeCards([read("AAAA",14),read("AAAA",12)],[done],"2026-12-22").map(c=>[c.values.strike,!!c.saved])).toEqual([["14",true],["12",false]]);
+  // A corrected reading stays on its card.
+  const first=card("2026-12-22",read("AAAA",14));
+  expect(mergeCards([read("AAAA",15)],[first],"2026-12-22")).toMatchObject([{key:first.key,values:{strike:"15"}}]);
 });
 const heard={symbol:"AAAA",strike:14,premium:.89,expiration:"2026-12-24",company:null,notes:"Invented words",
   contracts:null,earnings_trade:null,roi_percent:null,missing:[],unsure:[{field:"premium" as const,reason:"Check cents."}],

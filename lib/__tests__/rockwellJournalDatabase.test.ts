@@ -38,6 +38,9 @@ it("decides a corrected trade again from the closing price it already has",async
   expect((await act(id,"settle",{price:39,status:"assigned"})).status).toBe("assigned");
   expect((await edit(id,{strike:30})).status).toBe("expired");
   expect((await edit(id,{strike:39})).status).toBe("assigned");
+  // Notes alone never change a result.
+  await db.query("update rockwell_journal_trades set profit_locked_price=39.05 where id=$1",[id]);
+  expect((await edit(id,{strike:39,notes:"Longer"})).status).toBe("assigned");
   // The close belongs to that day and that stock.
   expect(await edit(id,{expiration:"2026-01-16"})).toMatchObject({status:"open",settlement_source:null,profit_locked_price:null});
 });
@@ -47,6 +50,13 @@ it("drops a carried-over result only when the amounts it came from change",async
   await db.query("update rockwell_journal_trades set locked_profit=35 where id=$1",[id]);
   expect((await edit(id,{notes:"A longer note"})).l).toBe(35);
   expect((await edit(id,{contracts:10})).l).toBeNull();
+  // The same for shares that were sold: their result comes from the strike too.
+  const sold=await add();
+  await act(sold,"settle",{price:39,status:"assigned"});
+  await expect(act(sold,"sell",{price:41,date:"2026-01-08",notes:""})).rejects.toThrow("journal_early");
+  await act(sold,"sell",{price:41,date:"2026-01-12",notes:""});
+  await db.query("update rockwell_journal_trades set locked_profit=35 where id=$1",[sold]);
+  expect(await edit(sold,{strike:42})).toMatchObject({status:"closed",l:null});
 });
 it("takes back a result or a sale that was entered by mistake",async()=>{
   const id=await add({expiration:later(30)});

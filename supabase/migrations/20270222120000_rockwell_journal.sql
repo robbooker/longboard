@@ -118,11 +118,12 @@ begin
      if old_row.settlement_source='expiration_close' and old_row.status in ('expired','assigned') then
        if (fields.symbol,fields.expiration) is distinct from (old_row.symbol,old_row.expiration) then
          changed.status:='open'; changed.settlement_source:=null; changed.profit_locked_price:=null; changed.profit_locked_at:=null;
-       elsif old_row.profit_locked_price is not null then
+       elsif fields.strike<>old_row.strike and old_row.profit_locked_price is not null then
          changed.status:=case when old_row.profit_locked_price>fields.strike then 'expired' else 'assigned' end;
        end if;
      end if;
-     if (fields.premium,fields.contracts,changed.status) is distinct from (old_row.premium,old_row.contracts,old_row.status) then
+     if (fields.premium,fields.contracts,changed.status) is distinct from (old_row.premium,old_row.contracts,old_row.status)
+       or (old_row.status='closed' and fields.strike<>old_row.strike) then
        changed.locked_profit:=null;
      end if;
      changed.meeting_date:=fields.meeting_date; changed.symbol:=fields.symbol;
@@ -139,6 +140,10 @@ begin
    elsif op='expired' and old_row.expiration>today then
      raise exception 'journal_date' using errcode='23514';
    elsif op='sell' and old_row.status='assigned' then
+     -- Only an assignment entered by hand can have come before the expiration date.
+     if (command->>'date')::date<old_row.expiration and old_row.settlement_source is distinct from 'manual' then
+       raise exception 'journal_early' using errcode='23514';
+     end if;
      changed.status:='closed'; changed.closed_at:=(command->>'date')::date;
      changed.close_price:=(command->>'price')::numeric; changed.close_notes:=command->>'notes';
    elsif op in ('assigned','expired','buyback','settle') and old_row.status in ('planned','open') and old_row.settlement_source is null then

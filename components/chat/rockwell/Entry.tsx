@@ -151,7 +151,7 @@ export default function Entry({user,rows,edit,write,close}:{user:string;rows:Tra
       <button onClick={()=>ask("")}>Keep editing</button></div>:<>
       {error&&<p role="alert">{error}</p>}
       {busy==="listen"?<div role="status" className={s.skeleton}>Filling it in...</div>:capture?<div>
-        {unsent&&!recording&&<button className={s.primary} onClick={()=>listen(unsent)}>Send the recording again</button>}
+        {unsent&&!recording&&<button className={s.primary} disabled={!!text} onClick={()=>listen(unsent)}>Send the recording again</button>}
         {!typing&&<Mic stopFromPanel={stopMic} send={listen} active={active} refused={()=>{fail("Allow microphone access in your browser’s site settings, or type below.");type(true);}}/>}
         {!recording&&(typing?<><label>Trade details<textarea value={text} rows={5} onChange={e=>store({...draft,text:e.target.value})}/></label>
           <button disabled={!text.trim()} onClick={()=>listen()}>Fill it in</button>
