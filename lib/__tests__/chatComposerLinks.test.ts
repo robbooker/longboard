@@ -30,3 +30,8 @@ describe('draft links', () => {
     ]);
   });
 });
+
+it("excludes paired styles and preserves URL characters", () => {
+  expect(chatComposerLinks("**https://x.com/a**")[0].href).toBe("https://x.com/a");
+  expect(chatComposerLinks("https://x.com/a**")[0].href).toBe("https://x.com/a**");
+});

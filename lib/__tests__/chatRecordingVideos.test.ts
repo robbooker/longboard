@@ -217,3 +217,7 @@ describe("recordings room videos (#513)", () => {
     expect(recordingVideosFromText("lb-recordings", "We broadcast from https://streamyard.com/pricing and streamyard.com/destinations")).toEqual([]);
   });
 });
+
+it.each(["**Morning show https://youtu.be/dQw4w9WgXcQ**", "**Morning show** https://youtu.be/dQw4w9WgXcQ"])("uses styled recording titles and links in %s", body => {
+  expect(recordingVideosFromText("lb-recordings", body)[0]).toMatchObject({ title: "Morning show", id: "dQw4w9WgXcQ" });
+});

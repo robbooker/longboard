@@ -139,3 +139,7 @@ describe('native push preview disclosure',()=>{
   }
  });
 });
+it("reads message marks before fitting and keeps literal stars and tildes", () => {
+  expect(pushMessageText("**hello** *there* ~~everyone~~", 5)).toBe("hell…");
+  expect(pushMessageText("5*3*2 ~5% *footnote ~~cut")).toBe("5*3*2 ~5% *footnote ~~cut");
+});

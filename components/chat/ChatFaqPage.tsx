@@ -22,7 +22,7 @@ import {
   toggleFaqOpen,
   type ChatFaqItem,
 } from "@/lib/chatFaq";
-import { tokenizeChatMessage } from "@/lib/publicChat";
+import { rawChatTokens } from "@/lib/chatLinkTokens";
 import { takeLinkedFaqHash } from "./hooks/useChatPages";
 import pageStyles from "./ChatPageView.module.css";
 import styles from "./ChatFaqPage.module.css";
@@ -54,7 +54,7 @@ async function send(url: string, method: string, body?: unknown) {
 function Answer({ text }: { text: string }) {
   return (
     <p className={styles.answer}>
-      {tokenizeChatMessage(text).map((part, index) =>
+      {rawChatTokens(text).map((part, index) =>
         part.kind === "link" ? (
           <a key={index} href={part.href} target="_blank" rel="noopener noreferrer">
             {part.value}

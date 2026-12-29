@@ -19,3 +19,7 @@ describe("chat GIF links", () => {
     expect(chatGifFromText("Just a message")).toBeNull();
   });
 });
+
+it("finds GIFs inside bold messages", () => {
+  expect(chatGifFromText("**https://giphy.com/gifs/abcdef**")?.id).toBe("abcdef");
+});

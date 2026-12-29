@@ -76,6 +76,26 @@
 [data-theme="juniper"] .bar:has(textarea:focus-visible) .field{outline:none}
 [data-theme="juniper"][data-pane="true"] .bar:not(:focus-within){background:var(--chat-panel-raised);box-shadow:none;border-color:transparent}
 
+.editField { position: relative; }
+.styleTools {
+  position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 6;
+  display: flex; flex-wrap: wrap; width: max-content; max-width: 100%; box-sizing: border-box;
+  padding: 2px; border: 1px solid var(--chat-line); border-radius: 10px;
+  background: var(--chat-panel); color: var(--chat-text); box-shadow: 0 4px 14px var(--chat-shadow);
+}
+.styleTools button {
+  min-width: 36px; min-height: 36px; border: none; border-radius: 7px; cursor: pointer;
+  padding: 0; background: transparent; color: inherit; font: calc(16px * var(--chat-text-scale, 1)) var(--chat-font-ui);
+}
+.styleTools button:hover { background: var(--chat-palm-soft); }
+.styleTools button[aria-pressed="true"] { background: var(--chat-palm-fill, var(--chat-palm)); color: var(--chat-on-fill, #102017); }
+.styleTools button:focus-visible { outline: 2px solid var(--chat-palm); }
+@media (pointer: coarse) {
+  .styleTools { position: static; order: 5; flex: 1 0 100%; justify-content: center; box-shadow: none; border: 0; padding: 0; }
+  .styleTools button { min-width: 44px; min-height: 44px; }
+  .bar:has(.styleTools), .bar .field:has(.styleTools) { border-radius: 14px; }
+}
+
 [data-theme="rowan"] .field { border-radius:8px; background:var(--chat-panel-raised); }
 [data-theme="rowan"] .field:focus-within { outline:none; border-color:#5e6ad2; box-shadow:0 0 0 3px rgba(94,106,210,.22); }
 [data-theme="rowan"] .field .input:focus-visible { outline:none; }
@@ -94,7 +114,7 @@
 [data-theme="alder"] .send { box-shadow: var(--alder-shadow); text-transform: uppercase; }
 [data-theme="alder"] .send:focus-visible { outline-color: var(--chat-on-fill); }
 @media (max-width: 760px) {
-  [data-theme="alder"] .field:not(:has([role="listbox"])):not(:has([data-voice-state]:not([data-voice-state="idle"]))) { border-radius: 28px; }
+  [data-theme="alder"] .field:not(:has([role="listbox"],.styleTools)):not(:has([data-voice-state]:not([data-voice-state="idle"]))) { border-radius: 28px; }
   [data-theme="alder"] :is(.add,.mic,.send) { border-radius: 50%; }
 }
 @media (min-width: 761px) {

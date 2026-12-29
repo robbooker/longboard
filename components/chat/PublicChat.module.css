@@ -585,6 +585,10 @@
   white-space: pre-wrap;
 }
 
+.body strong, .body strong .memberTag { font-weight: 700; }
+.body em { font-style: italic; }
+.body s { text-decoration-line: line-through; }
+
 .bodyLink {
   color: var(--chat-palm);
   /* D-366: always underlined (Tailwind's base resets links), and long addresses wrap instead of

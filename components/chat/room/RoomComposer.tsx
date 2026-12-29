@@ -1,4 +1,5 @@
 "use client";
+import { textStyleExtra } from "../TextStyleTools";
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { handleChatKeyDown } from "@/lib/chatKeyboard";
 import { roomHasSummaries, type ChatRoom, type PublicChatMessage } from "@/lib/publicChat";
@@ -101,6 +102,7 @@ export default function RoomComposer({
             onAttach={canAttach ? () => uploads.input.current?.click() : undefined}
             disabled={sendState === "loading"}
             extras={[
+              textStyleExtra(composerRef),
               // The mic gives way to the send arrow while there is a draft; recording stays one tap away here.
               ...(canAttach && hasDraft
                 ? [

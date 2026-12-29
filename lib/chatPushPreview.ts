@@ -1,3 +1,5 @@
+import { plainChatText } from "./chatTextStyle";
+
 /** Device-specific disclosure levels. Unknown/legacy settings always stay private. */
 export type ChatPushPreview = "off" | "sender" | "message";
 export function isChatPushPreview(value: unknown): value is ChatPushPreview {
@@ -12,7 +14,7 @@ function cleanPushText(value: string, keepLines: boolean): string {
   if (keepLines) text = text.replace(/\r\n?|[\u2028\u2029]/g, "\n");
   text = text
     .replace(keepLines ? /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g : /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, " ")
-    .replace(/[*_`~]/g, "")
+    .replace(keepLines ? /[_`]/g : /[*_`~]/g, "")
     .replace(/[\ud800-\udfff]/gu, "");
   if (!keepLines) return text.replace(/\s+/g, " ").trim();
   // Expanded notifications show line breaks: keep them, with at most one blank line in a row.
@@ -71,7 +73,7 @@ export function fitPushText(text: string, limit: number, maxBytes: number): stri
 /** A message body for "message" previews: line breaks kept, cut by characters and bytes. */
 export function pushMessageText(value: unknown, limit = PUSH_BODY_MAX_CHARACTERS, maxBytes = PUSH_BODY_MAX_BYTES): string {
   if (typeof value !== "string") return "";
-  return fitPushText(cleanPushText(value, true), limit, maxBytes);
+  return fitPushText(cleanPushText(plainChatText(value), true), limit, maxBytes);
 }
 /** Final guard on the whole payload: trims the body further if title, url and tag push it over. */
 export function fitPushPayload<T extends { body: string }>(payload: T, maxBytes = PUSH_PAYLOAD_MAX_BYTES): T {

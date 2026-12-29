@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ChatMessageBody from "@/components/chat/ChatMessageBody";
+import ChatMessageBody, { LinkedText } from "@/components/chat/ChatMessageBody";
 import { MemberLinkProvider, rememberMentionMember, rememberMessageTags, renderComposerTags, renderMentions, resetMentionMembers } from "@/components/chat/MemberMention";
 // #317: tags of real members render as links; anything else stays plain text.
 const jammie = { id: "11111111-1111-4111-8111-111111111111", display_name: "Jammie" };
@@ -63,4 +63,15 @@ it("a room message's stored tags win over current names, and only for that messa
 });
 it("the message box copy keeps the text exactly as typed", () => {
   expect(html(renderComposerTags("hey @Robert Bobson ", new Map([["robert bobson", robert]])))).toBe("hey <mark>@Robert Bobson</mark> ");
+});
+it("keeps the original plain span and uses the whole message key for styled tags", () => {
+  expect(html(createElement(LinkedText, { text: "simple" }))).toBe("<span>simple</span>");
+  const text = "**@Bob** and **https://x.com/a**";
+  rememberMessageTags(MESSAGE, text, new Map([["bob", robert]]));
+  const out = html(createElement(MemberLinkProvider, { value: { open: () => {} } },
+    createElement(LinkedText, { text, messageId: MESSAGE })));
+  expect(out).toContain('<strong><span><button');
+  expect(out).toContain(`data-member-tag="${robert.id}"`);
+  expect(out).toMatch(/<strong><a [^>]*href="https:\/\/x.com\/a"[^>]*>https:\/\/x.com\/a<\/a><\/strong>/);
+  expect(html(createElement(ChatMessageBody, { body: text, plain: true }))).toContain(text);
 });

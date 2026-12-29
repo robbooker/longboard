@@ -275,7 +275,7 @@
   .root ~ aside {
     --chat-bg: #0b0e13; --chat-panel: #0b0e13; --chat-panel-raised: #131922; --chat-line: #232c39;
     --chat-text: var(--sp-video-text); --chat-muted: var(--sp-video-text-2); --chat-dim: var(--sp-video-text-2);
-    --chat-palm: var(--sp-video-accent); --chat-palm-fill: var(--sp-video-accent); --chat-palm-soft: rgba(245, 184, 61, 0.14); --chat-accent: var(--sp-video-accent);
+    --chat-palm: var(--sp-video-accent); --chat-palm-fill: var(--sp-video-accent); --chat-palm-soft: rgba(245, 184, 61, 0.14); --alder-tint: var(--chat-palm-soft); --chat-accent: var(--sp-video-accent);
     --chat-on-fill: var(--sp-video-ink); --chat-success: #3dd68c; --chat-error: #ff8a80; --chat-draft: #f0b45a;
     --chat-header: #131922; --chat-composer: #0b0e13; --chat-shadow: transparent; --chat-term-select: #232c39;
     /* The room's own shorthand for those tokens was worked out on the page, from the theme: again here. */

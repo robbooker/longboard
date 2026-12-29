@@ -1,4 +1,5 @@
 "use client";
+import StyledText from "./StyledText";
 import { useEffect, useState } from "react";
 import styles from "./PublicChat.module.css";
 type Report = { id: string; reason: string; created_at: string };
@@ -71,7 +72,7 @@ export default function ChatReportReview() {
                 {review.members.find((member) => member.id === m.sender_id)?.display_name ?? "Member"}
                 {m.sender_id === review.report.reporter_id ? " (reporter)" : ""}:
               </strong>{" "}
-              {m.body}
+              <StyledText text={m.body} />
             </p>
           ))}
         </details>
