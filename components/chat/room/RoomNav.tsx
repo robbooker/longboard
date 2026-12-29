@@ -170,6 +170,7 @@ export type RoomNavProps = FindActions & {
   showGainersPages?: boolean;
   /** The Research row under Booker Stock Club (whoever has the club room and a name). */
   showResearch?: boolean;
+  showJournal?: boolean;
   /**
    * #406: the apps this member may use (the server decided, lib/chatApps.server.ts), listed in the
    * Apps section below the rooms. Each opens as a page with its own id (the Reader: "reader").
@@ -247,6 +248,7 @@ function RoomNav({
   showFaq,
   showGainersPages,
   showResearch = false,
+  showJournal = false,
   apps,
   showInnerCircleUpgrade = false,
   showGoalGrid = false,
@@ -268,8 +270,10 @@ function RoomNav({
   const roomLevels = activityData.roomLevels;
   const mentionCounts = activityData.roomCounts;
   const { visibleGroups, more } = useMemo(
-    () => sidebarSectionsFor(sidebarGroupsFor(allowedRooms, { isAdmin, hasShortScoutSignIn })),
-    [allowedRooms, isAdmin, hasShortScoutSignIn],
+    () => sidebarSectionsFor(sidebarGroupsFor(allowedRooms, { isAdmin, hasShortScoutSignIn }).map(group =>
+      showJournal && group.fold === "rockwell" && group.lockedProduct
+        ? { ...group, lockedProduct: false, rows: [] } : group)),
+    [allowedRooms, isAdmin, hasShortScoutSignIn, showJournal],
   );
   const groupTotals = useMemo(
     () =>
@@ -309,6 +313,7 @@ function RoomNav({
         ? hasGainersGroup
           ? "gainers"
           : null
+        : openPageId === "rockwell-journal" ? "rockwell"
         : isResearchPage(openPageId)
           ? "club"
         : pageRowIds.has(openPageId)
@@ -673,6 +678,19 @@ function RoomNav({
           </div>
           {/* Keep the live room reachable even when its section is folded. */}
           {group.rows.map((row) => (!groupFolded || row.slug === live) && renderRoomRow(row, group.fold))}
+          {!groupFolded && group.fold === "rockwell" && showJournal && (
+            <a href="/chat?page=rockwell-journal" aria-current={openPageId === "rockwell-journal" ? "page" : undefined}
+              onClick={(event) => {
+                event.preventDefault();
+                if (navigationBusy) return;
+                if (openPageId !== "rockwell-journal") saveSnapshot();
+                setSearchOpen(false);
+                onOpenPage("rockwell-journal");
+              }}>
+              <span className={styles.roomMark} aria-hidden="true" data-initials="J" style={{ background: "var(--chat-palm)" }} />
+              <span className={styles.roomRowText}>Journal</span>
+            </a>
+          )}
           {!groupFolded && group.fold === "club" && showResearch && (
             <a
               href={`/chat?page=${RESEARCH_PAGE}`}
@@ -1019,6 +1037,7 @@ function RoomNav({
       addPage("News Feed", NEWS_FEED_PAGE, group.label);
     }
     if (group.fold === "club" && showResearch) addPage("Research", RESEARCH_PAGE, group.label);
+    if (group.fold === "rockwell" && showJournal) addPage("Journal", "rockwell-journal", group.label);
   }
   for (const app of appRows) {
     if (!app.app) addLink(app.label, app.href + "?from=" + room, "Apps", false, true);

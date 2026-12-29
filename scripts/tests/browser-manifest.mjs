@@ -35,6 +35,7 @@
 // Every value here is synthetic; no production key ever belongs in this file.
 
 export const PRESETS = {
+  journal: { OPENAI_API_KEY: 'fixture', ANTHROPIC_API_KEY: 'fixture', POLYGON_API_KEY: 'fixture' },
   // Booker Bot: switched on for every member, with a made-up key; chat-helper-preload.mjs answers api.anthropic.com.
   helper: { CHAT_HELPER: 'on', CHAT_HELPER_AUDIENCE: 'members', ANTHROPIC_API_KEY: 'synthetic-anthropic-key-never-a-production-secret' },
   attachments: {
@@ -567,6 +568,7 @@ export const TESTS = [
   // no page and no chart; a signed-out visitor is sent to sign in. Uses the Monday reminders fixture for its /test/sql.
   { name: 'chat-club-journal', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300 },
   { name: 'chat-club-reports', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300 },
+  { name: 'chat-rockwell-journal', env: ['journal'], area: 'rockwell-journal', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300 },
   // Rob Booker TV (/tv, tv.robbooker.com): rows, real view counts, details box without autoplay, Play, like/dislike,
   // series box, deep links, tv host routing, 1280 and 390 wide. Cloudflare Stream is stubbed inside the test.
   { name: 'chat-tv-home', area: 'tv', timeout: 360 },

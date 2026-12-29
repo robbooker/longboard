@@ -4,6 +4,14 @@
   "ignore": ["**/__tests__/**","**/*.test.*","scripts/tests/**"],
   "areas": [
     {
+      "id": "rockwell-journal",
+      "name": "Rockwell Journal",
+      "protects": "The shared trade journal, voice entry, market checks and settlement.",
+      "files": ["components/chat/rockwell/**", "lib/rockwell/**", "app/api/chat/rockwell-journal/**", "app/api/cron/rockwell-journal/**"],
+      "public": [{ "file": "components/chat/rockwell/Journal.tsx", "offers": "The journal screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] }],
+      "allowed": []
+    },
+    {
       "id": "looks",
       "name": "Chat looks and multi-view navigation",
       "protects": "The room list shared by Dual, Quad and Six and the Rowan and Alder layouts.",

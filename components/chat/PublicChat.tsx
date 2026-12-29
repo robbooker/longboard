@@ -181,6 +181,7 @@ const CHAT_PAGE_NAMES: readonly string[] = [
   NEW_CHAT_PAGE,
   WAITING_CHAT_PAGES,
   ...RESEARCH_PAGES,
+  "rockwell-journal",
   // An app that is a chat page (the Calendar of Events) opens at that page's own slug instead.
   ...CHAT_APPS.filter((app) => !isPageApp(app)).map((app) => app.id),
 ];
@@ -226,6 +227,7 @@ const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: fa
 // Booker Stock Club apps: Free Willy, The $5,000 Project, Big Trades.
 const ClubAppPage = dynamic(() => import("./clubApps/ClubAppPage"), { ssr: false });
 const Research = dynamic(() => import("./clubReports/Research"), { ssr: false });
+const RockwellJournal = dynamic(() => import("./rockwell/Journal"), { ssr: false });
 // The private chat with the member's own bot, downloaded the first time it is opened.
 const DirectAiChat = dynamic(() => import("./DirectAiChat"), { ssr: false });
 const GrokBotGuide = dynamic(() => import("./yourAi/GrokBotGuide"), { ssr: false });
@@ -610,7 +612,8 @@ function PublicChatContent({
   // its library then says it is not part of their membership.
   // Research leaves the screen with the club room.
   const researchRefused = isResearchPage(chatPage?.id) && !(!!member && allowedRooms.includes("club"));
-  const appPageRefused = researchRefused || !!chatPage && isChatAppId(chatPage.id) && !(!!accountId && !!member && !!apps?.includes(chatPage.id)) && !(chatPage.id === READER_PAGE && showFaq);
+  const showJournal = !pane && !!member && (isAdmin || allowedRooms.includes("rockwell"));
+  const appPageRefused = (chatPage?.id === "rockwell-journal" && !showJournal) || researchRefused || !!chatPage && isChatAppId(chatPage.id) && !(!!accountId && !!member && !!apps?.includes(chatPage.id)) && !(chatPage.id === READER_PAGE && showFaq);
   const pageShown = !pane && !inlineDm && !!chatPage && chatPage.at === roomSelection && !appPageRefused;
   const shownPage = pageShown ? (chatPages?.find((page) => page.id === chatPage!.id) ?? null) : null;
   // #329: the member's own suggestion, which opens as its status (never as the page itself).
@@ -3122,14 +3125,14 @@ function PublicChatContent({
     if (yourAiShown) setSearchOpen(false);
   }, [yourAiShown]);
   const yourAiName = useDirectAi(yourAiShown ? accountId : null, chatPage?.id)?.name ?? "Your Bot";
-  const pageTitle = yourAiShown ? yourAiName : pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GROK_BOT_GUIDE_PAGE ? "Grok Bot guide" : isResearchPage(chatPage?.id) ? (reportOnPage(chatPage!.id)?.title ?? "Research") : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
+  const pageTitle = yourAiShown ? yourAiName : pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GROK_BOT_GUIDE_PAGE ? "Grok Bot guide" : chatPage?.id === "rockwell-journal" ? "Rockwell Journal" : isResearchPage(chatPage?.id) ? (reportOnPage(chatPage!.id)?.title ?? "Research") : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
   // of its own, so several chats can be popped out at once.
   const popoutPage = !pageShown || !chatPage
     ? null
     : shownPage
       ? shownPage.slug
-      : isBotPage(chatPage.id) || chatPage.id === GROK_BOT_GUIDE_PAGE || chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === TASKS_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE || isClubAppId(chatPage.id) || isResearchPage(chatPage.id)
+      : isBotPage(chatPage.id) || chatPage.id === GROK_BOT_GUIDE_PAGE || chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === TASKS_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE || isClubAppId(chatPage.id) || chatPage.id === "rockwell-journal" || isResearchPage(chatPage.id)
         ? chatPage.id
         : null;
   const popoutTarget = useMemo<ChatPopoutTarget>(
@@ -3377,6 +3380,7 @@ function PublicChatContent({
             showFaq={showFaq}
             showGainersPages={showGainersPages}
             showResearch={!pane && !!member && allowedRooms.includes("club")}
+            showJournal={showJournal}
             apps={pane || !accountId || !member ? undefined : apps}
             showInnerCircleUpgrade={!pane && !!accountId && !!member && innerCircleUpgrade}
             showGoalGrid={!pane && !!accountId && !!member && goalGrid}
@@ -3582,6 +3586,8 @@ function PublicChatContent({
                 <PanelErrorBoundary key="grok-bot" name="Grok Bot guide"><GrokBotGuide /></PanelErrorBoundary>
               ) : isClubAppId(chatPage!.id) ? (
                 <PanelErrorBoundary key={chatPage!.id} name="Club app page" detail={chatPage!.id}><ClubAppPage key={chatPage!.id} app={chatPage!.id} /></PanelErrorBoundary>
+              ) : chatPage!.id === "rockwell-journal" ? (
+                <PanelErrorBoundary key={chatPage!.id} name="Rockwell Journal" detail={chatPage!.id}><RockwellJournal /></PanelErrorBoundary>
               ) : isResearchPage(chatPage!.id) ? (
                 <PanelErrorBoundary key={chatPage!.id} name="Research page" detail={chatPage!.id}><Research key={chatPage!.id} page={chatPage!.id} admin={isAdmin} openPage={openChatPage} /></PanelErrorBoundary>
               ) : (
@@ -4252,7 +4258,8 @@ export default function PublicChat(props: PublicChatProps) {
   const yourAiAllowed = !props.pane && !!member && !!props.showYourAi;
   // Research: whoever has the Booker Stock Club room. Its route asks the same rule on the server.
   const researchAllowed = !props.pane && !!member && !!currentRooms?.includes("club");
-  const appPageAllowed = (id: string) => isResearchPage(id) ? researchAllowed : isBotPage(id) || id === GROK_BOT_GUIDE_PAGE ? yourAiAllowed : !isChatAppId(id) || (!props.pane && !!member && !!props.apps?.includes(id)) || (id === READER_PAGE && showFaq);
+  const journalAllowed = !props.pane && !!member && (props.isAdmin || !!currentRooms?.includes("rockwell"));
+  const appPageAllowed = (id: string) => id === "rockwell-journal" ? !!journalAllowed : isResearchPage(id) ? researchAllowed : isBotPage(id) || id === GROK_BOT_GUIDE_PAGE ? yourAiAllowed : !isChatAppId(id) || (!props.pane && !!member && !!props.apps?.includes(id)) || (id === READER_PAGE && showFaq);
   const appPageAllowedNow = useRef(appPageAllowed);
   appPageAllowedNow.current = appPageAllowed;
   const showChatPage = useCallback((id: string) => {
@@ -4342,9 +4349,9 @@ export default function PublicChat(props: PublicChatProps) {
       return;
     }
     // Research: opens once this member's name and rooms are known, and only with the club room among them.
-    if (isResearchPage(wanted) && member && currentRooms) {
+    if ((wanted === "rockwell-journal" || isResearchPage(wanted)) && member && currentRooms) {
       pageLink.current = null;
-      if (researchAllowed) showChatPage(wanted);
+      if (wanted === "rockwell-journal" ? journalAllowed : researchAllowed) showChatPage(wanted);
       return;
     }
     // Weekly Crossword: opens for members the server gave the app to.
@@ -4369,7 +4376,7 @@ export default function PublicChat(props: PublicChatProps) {
     pageLink.current = null;
     const found = wanted === NEW_CHAT_PAGE ? NEW_CHAT_PAGE : wanted === WAITING_CHAT_PAGES && canManagePages ? WAITING_CHAT_PAGES : chatPages.find((page) => page.slug === wanted)?.id;
     if (found) showChatPage(found);
-  }, [chatPages, canManagePages, showChatPage, showFaq, showGainersPages, currentRooms, props.pane, props.apps, member, yourAiAllowed, researchAllowed]);
+  }, [chatPages, canManagePages, showChatPage, showFaq, showGainersPages, currentRooms, props.pane, props.apps, member, yourAiAllowed, researchAllowed, journalAllowed]);
   // #441: when something else closes the page (a DM, a search result), the address drops ?page= and
   // names the room again, so a refresh doesn't bring back a page that is no longer on screen.
   useEffect(() => {

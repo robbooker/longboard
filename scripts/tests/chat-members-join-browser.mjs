@@ -178,6 +178,7 @@ try {
   // #541/#546 round 3: a club buyer does not have the Rockwell rooms (zero open Rockwell rows;
   // Rockwell Team shows only as a locked sold product linking to /chat/access?product=rockwell,
   // and /api/chat?room=rockwell is refused with 403).
+  assert.equal(await page.$('a[href="/chat?page=rockwell-journal"]'), null, "No Journal for club-only buyers");
   const rockwellState = await page.evaluate(() => {
     const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility());
     const heading = nav.querySelector('[data-sidebar-fold="rockwell"]');

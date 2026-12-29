@@ -2,11 +2,13 @@ export async function transcribeVoice(
   bytes: Uint8Array,
   request: typeof fetch = fetch,
   file: { type: string; name: string } = { type: "audio/wav", name: "voice.wav" },
+  hint?: string,
 ): Promise<string> {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw Error("unavailable");
   const form = new FormData();
   form.set("model", "gpt-4o-mini-transcribe");
+  if (hint) form.set("prompt", hint);
   form.set("response_format", "json");
   form.set("file", new Blob([new Uint8Array(bytes)], { type: file.type }), file.name);
   const response = await request("https://api.openai.com/v1/audio/transcriptions", {

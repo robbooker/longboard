@@ -315,6 +315,7 @@ const EXPECTED_ADMIN_GROUPS = [
     rows: [
       ['rockwell', 'Chat + Webinars', false],
       ['rockwell-announcements', 'Announcements', false],
+      ['page:rockwell-journal', 'Journal', false],
     ],
   },
   {
