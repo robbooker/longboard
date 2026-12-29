@@ -126,11 +126,27 @@ try{
   await p.setViewport({width:390,height:844});
   await overflow(p);
   await p.screenshot({path:join(shots,"journal-review.png")});
+  const expires=value=>p.$eval('dialog input[aria-label="Expires"]',(el,value)=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,value);
+    el.dispatchEvent(new Event("input",{bubbles:true}));
+  },value);
+  await expires("2099-12-26");
+  await has(p,"The market is closed that day.");
+  assert(await p.evaluate(()=>[...document.querySelectorAll("dialog[open] button")].find(b=>b.innerText.trim()==="Save trade").disabled));
+  await p.screenshot({path:join(shots,"journal-closed-day.png")});
+  await press("Use Fri, Dec 25, 2099");
+  await p.waitForFunction(()=>!document.querySelector("dialog[open]").innerText.includes("The market is closed that day."));
   await press("Save trade");
   await p.waitForSelector("dialog[open]",{hidden:true});
   await has(p,"$280.00");
   await press("First row");
+  await has(p,"I was assigned");
+  assert(!(await p.$eval("[data-journal]",el=>el.innerText)).includes("It expired"),"not offered before the expiration date");
+  await sql("update rockwell_journal_trades set meeting_date='2026-01-13',expiration='2026-01-16' where status='open'");
+  await p.reload({waitUntil:"domcontentloaded"});
+  await has(p,"Waiting for the closing price");
   await has(p,"It expired");
+  await p.focus("[data-journal]");
   await press("It expired");
   await press("Confirm it expired");
   await p.waitForSelector("dialog[open]",{hidden:true});
