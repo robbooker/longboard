@@ -3126,8 +3126,6 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   background: var(--alder-tint); color: var(--chat-palm); box-shadow: inset 3px 0 0 var(--chat-palm-fill);
 }
 .page[data-theme="alder"] .roomTabs [data-unread] { font-weight: 700; }
-/* Keeps the width every look gives it (above), which the 44px touch rule would take away. */
-.page[data-theme="alder"] .roomTabs > .foldAll { min-width: calc(92px * var(--chat-text-scale, 1)); text-align: end; }
 .page[data-theme="alder"] .roomTabs [aria-current="page"] svg { color: var(--chat-palm); }
 .page[data-theme="alder"] .roomTabs :is(.foldAll, [data-sidebar-fold], [aria-haspopup="dialog"], input) { min-height: var(--alder-target); }
 .page[data-theme="alder"] .roomTabs > .findBox { border-radius: 4px; }
