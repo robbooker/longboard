@@ -47,7 +47,7 @@ assert.equal(ENTRY_IDS.length, 30, 'the test knows every entry id');
 const ENTRY = new RegExp(ENTRY_IDS.join('|'));
 const ownUrl = (url) => /design-?vote/i.test(new URL(url).pathname);
 const PER = 9, ALL = 27;
-const INTRO = 'We are redesigning the Booker App. Help us pick the look. Two designs at a time, choose the one you like better. It takes about three minutes.';
+const INTRO = 'We are redesigning the Booker App. Help us pick the look. Two designs at a time, choose the one you like better. There are three screens with nine quick picks each, about five minutes in all.';
 const shot = async (page, name, fullPage = true) => { if (shots) { await sleep(400); await page.screenshot({ path: `${shots}/${name}.png`, fullPage }); } };
 
 /** A visitor in their own browser profile. Everything the server sends them is kept, to search afterwards. */

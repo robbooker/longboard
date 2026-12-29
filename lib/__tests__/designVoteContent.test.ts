@@ -162,7 +162,7 @@ describe("design vote copy", () => {
 
   it("says what Rob asked for at the top, and calls it the Booker App, never the chat", () => {
     const screen = readFileSync(resolve(root, "components/designVote/DesignVote.tsx"), "utf8");
-    expect(screen).toContain("We are redesigning the Booker App. Help us pick the look. Two designs at a time, choose the one you like better. It takes about three minutes.");
+    expect(screen).toContain("We are redesigning the Booker App. Help us pick the look. Two designs at a time, choose the one you like better. There are three screens with nine quick picks each, about five minutes in all.");
     for (const file of ["components/designVote", "app/design-vote"].flatMap(walkAll)) {
       const shown = readFileSync(resolve(root, file), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "").replace(/^import .*$/gm, "").replace(/["'`]\/(api\/)?chat[^"'`]*["'`]/g, "");
       expect(shown, file).not.toMatch(/\bthe chat\b/i);
