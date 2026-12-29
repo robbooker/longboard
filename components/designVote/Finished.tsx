@@ -45,18 +45,12 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
             </svg>
           </div>
           <div className={styles.offerWords}>
-            <p className={styles.offerKicker}>Free video from Rob, about 9 minutes</p>
-            <h2>Join the Booker Stock Club and get the Booker App for $1</h2>
-            <p>It is $1, one time. No monthly fees and no renewal. Watch the video to see what is inside.</p>
+            <h2>Want to use the Booker App?</h2>
+            <p>You can get access to the Booker App for $1. Watch the short video to see what is inside.</p>
             {/* The one link covers the whole card. A new tab, so the favorites and the draw form are still here afterwards. */}
             <a className={styles.choose} href={state.offer.href} target="_blank" rel="noopener" onClick={noteClick} data-offer-link>
-              Watch the free video
+              Watch the video
             </a>
-            <ul>
-              <li>Rob&apos;s stock of the day and short of the day</li>
-              <li>Real-time alerts on your phone and computer</li>
-              <li>A Monday morning webinar before the market opens</li>
-            </ul>
           </div>
         </aside>
       )}

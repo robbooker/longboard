@@ -109,6 +109,12 @@ async function visitor(viewport = computer) {
     const img = card.querySelector('img'), box = img.getBoundingClientRect(), frame = card.getBoundingClientRect();
     return { id: card.dataset.entryId, top: Math.round(frame.top), left: Math.round(frame.left), right: frame.right, width: box.width, height: box.height, natural: [img.naturalWidth, img.naturalHeight], fit: getComputedStyle(img).objectFit, src: img.getAttribute('src') };
   }));
+  /** The video's picture: loaded, whole (a square photo in a square place, nothing cut off), no bigger than the photo itself, and a press on it lands on the one link. */
+  const videoPicture = () => page.$eval('[data-offer] img', (img) => {
+    const box = img.getBoundingClientRect(), place = img.parentElement.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return { loaded: img.complete && img.naturalWidth === 480 && img.naturalHeight === 480, whole: Math.abs(box.width - box.height) <= 1 && box.left >= place.left - 1 && box.top >= place.top - 1 && box.right <= place.right + 1 && box.bottom <= place.bottom + 1 && getComputedStyle(img).objectFit === 'contain', small: box.width <= 480, onScreen: box.top >= 0 && box.bottom <= window.innerHeight, opens: top.closest('a')?.hasAttribute('data-offer-link') ?? false };
+  });
+  const WHOLE = { loaded: true, whole: true, small: true, onScreen: true, opens: true };
   /** The finished page's video button: how far down the page is scrolled, whether all of it is in the window, and whether it is filled in. */
   const videoButton = () => page.$eval('[data-offer-link]', (link) => {
     const box = link.getBoundingClientRect(), look = getComputedStyle(link), pageLook = getComputedStyle(link.closest('[data-offer]'));
@@ -116,7 +122,7 @@ async function visitor(viewport = computer) {
   });
   // An answer whose body never arrives (the page moved on first) is left out after a short wait.
   const everything = async () => (await Promise.all(received.map((body) => Promise.race([body, sleep(5000).then(() => null)])))).filter(Boolean);
-  return { context, page, api, press, progress, waitProgress, pair, open, pickLeft, pickByApi, enter, pictures, videoButton, everything, viewport };
+  return { context, page, api, press, progress, waitProgress, pair, open, pickLeft, pickByApi, enter, pictures, videoButton, videoPicture, WHOLE, everything, viewport };
 }
 /**
  * Runs in the finished page before any of its own script: on every frame, where each button, link
@@ -375,12 +381,11 @@ try {
     const before = (selector) => Boolean(document.querySelector(selector).compareDocumentPosition(card) & Node.DOCUMENT_POSITION_PRECEDING);
     return { text: card.innerText.trim().replace(/\s+/g, ' '), links: [...card.querySelectorAll('a,button')].map((a) => [a.textContent.trim(), a.getAttribute('href'), a.target]), first: ['[data-finale-screen]', '[data-everyone]', '[data-gallery-toggle]', '[data-comment-sent]', '[data-draw-entered]'].every(before) };
   });
-  for (const words of ['Free video from Rob, about 9 minutes', 'Join the Booker Stock Club and get the Booker App for $1', 'It is $1, one time. No monthly fees and no renewal.', 'Watch the free video']) assert.ok(offer.text.includes(words), `the card says "${words}": ${offer.text}`);
-  // The picture is there, and a press on it lands on the same one link.
-  assert.deepEqual(await ann.page.$eval('[data-offer] img', (img) => { const box = img.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return [img.complete && img.naturalWidth > 0, top.closest('a')?.hasAttribute('data-offer-link') ?? false]; }), [true, true], 'the picture opens the video too');
-  assert.deepEqual(offer.links, [['Watch the free video', '/webinar?utm_source=robbooker&utm_medium=design_vote&utm_campaign=second_paycheck_20261218&utm_content=design_vote', '_blank']]);
+  assert.equal(offer.text, 'Want to use the Booker App? You can get access to the Booker App for $1. Watch the short video to see what is inside. Watch the video');
+  assert.deepEqual(offer.links, [['Watch the video', '/webinar?utm_source=robbooker&utm_medium=design_vote&utm_campaign=second_paycheck_20261218&utm_content=design_vote', '_blank']]);
   assert.ok(offer.first, 'the card is above everything else');
   assert.deepEqual(await ann.videoButton(), { scrolled: 0, onScreen: true, solid: true }, 'the button is seen without scrolling');
+  assert.deepEqual(await ann.videoPicture(), ann.WHOLE, 'Rob\'s whole picture is shown');
   // Pressing it is noted with a bare POST: no body, nothing in the address.
   await ann.page.$eval('[data-offer-link]', (a) => a.addEventListener('click', (event) => event.preventDefault()));
   const noted = ann.page.waitForRequest((request) => request.url() === `${base}/api/design-vote/offer-click`);
@@ -429,6 +434,7 @@ try {
   await ben.pickLeft(1);
   await ben.page.waitForSelector('[data-design-vote="done"]');
   assert.deepEqual(await ben.videoButton(), { scrolled: 0, onScreen: true, solid: true }, 'the button is the first thing a phone shows');
+  assert.deepEqual(await ben.videoPicture(), ben.WHOLE, 'Rob\'s whole picture is shown');
   await shot(ben.page, '10b-phone-just-finished', false);
   assert.equal(await ben.page.$$eval('[data-favourite-name]', (names) => names.length), 3);
   assert.ok(await ben.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the finished page fits a phone');
