@@ -67,14 +67,14 @@ export default function MultiNav(p: Props) {
     if (!place || p.place(index, key)) p.focus(index);
     else trigger.current?.focus();
   }
-  function room(slug: ChatRoom, label: string) {
+  function room(slug: ChatRoom, label: string, full?: string) {
     const count = counts[slug] ?? 0;
     const target = destination(p.shown, p.active, slug);
     return (
       <button key={slug} data-menu-room={slug} data-unread={count || undefined}
         aria-current={p.shown[p.active] === slug || undefined}
         data-shown={!target.place || undefined} onClick={() => pick(slug)}>
-        <span>{label}</span>
+        <span>{label}{full && <span className={s.srOnly}> ({full})</span>}</span>
         {p.live.has(slug) && <strong>On air</strong>}
         {!!count && <b aria-label={count + " unread"}>{count}</b>}
         {!target.place && <small aria-label={"Pane " + (target.index + 1)}>{target.index + 1}</small>}
@@ -107,7 +107,7 @@ export default function MultiNav(p: Props) {
           const rows = group?.rows.filter(r => !r.locked && p.rooms.includes(r.slug));
           return group && rows?.length ? <div key={id}>
             <h3>{group.label}</h3>
-            {rows.map(r => room(r.slug, r.short ?? r.label))}
+            {rows.map(r => room(r.slug, r.short ?? r.label, r.short ? r.label : undefined))}
           </div> : null;
         })}
         {links(false)}

@@ -458,7 +458,8 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
               requestAnimationFrame(() => {
                 const pane = root.current?.querySelector<HTMLElement>(`[data-menu-pane="${index + 1}"]`);
                 const input = pane?.querySelector<HTMLElement>("textarea:not(:disabled)");
-                (input ?? pane?.querySelector<HTMLElement>("select, button:not(:disabled)"))?.focus({ preventScroll: true });
+                // Nowhere to type here: the pane itself takes the focus, never its room picker, which a key would change.
+                (input ?? pane)?.focus({ preventScroll: true });
               });
             }}
           />}
@@ -471,6 +472,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                 key={index}
                 className={styles.pane}
                   data-menu-pane={menu ? index + 1 : undefined}
+                  tabIndex={menu ? -1 : undefined}
                   data-current={menu && (expanded ?? touched) === index || undefined}
                 onFocusCapture={() => {
                   setActive(index);

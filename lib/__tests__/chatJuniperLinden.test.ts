@@ -595,3 +595,10 @@ describe("Juniper and Linden", () => {
     expect(rollback.slice(rollback.indexOf("alter table"))).toEqual(sql.slice(sql.indexOf("alter table")));
   });
 });
+
+it("gives a face in a direct message a size in every look that shows one", () => {
+  for (const theme of ["juniper", "rowan", "alder"]) {
+    const face = rule(css.dms ?? read("components/chat/DirectInbox.module.css"), `[data-theme="${theme}"] .message .face`);
+    expect([face.width, face.height], theme).toEqual(["var(--face)", "var(--face)"]);
+  }
+});

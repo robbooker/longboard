@@ -1096,7 +1096,7 @@ function ChatHeader({
         )}
         {juniper?.host ? createPortal(
           <Bar theme={juniper.theme} view="Single" search={juniper.search} jump={juniper.jump}
-            locationLabel={inlineDm ? dmView ?? "Direct messages" : pageTitle ?? (searchOpen ? "Search" : room === "main" ? "LB Room" : roomTitle)}>{juniper.theme === "rowan" && unreadDms}{bell}{help}{menu}</Bar>, juniper.host
+            locationLabel={inlineDm ? dmView ?? "Direct messages" : pageTitle ?? (searchOpen ? "Search" : room === "main" ? "LB Room" : roomTitle)}>{juniper.theme !== "juniper" && unreadDms}{bell}{help}{menu}</Bar>, juniper.host
         ) : <>{help}{bell}{menu}</>}
       </div>
     </header>

@@ -61,6 +61,8 @@ it("renders allowed rooms in saved order with activity, pane and host informatio
   expect(html).not.toContain('data-unread="5"');
   expect(html).toContain("On air");
   expect(html).toContain("/chat/studio?room=main");
+  // Two groups can use the same short name: a screen reader hears the whole one.
+  expect(html).toMatch(/Chat \+ Webinars<span class="[^"]*"> \([^)]+\)<\/span>/);
   expect(render(false)).not.toContain("/chat/studio");
 });
 

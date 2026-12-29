@@ -8,6 +8,7 @@
 .menu :focus-visible { outline:2px solid var(--chat-palm); outline-offset:-2px; }
 .strip :is(button,a) { flex-direction:column; justify-content:center; min-height:62px; font-size:calc(11px * var(--chat-text-scale, 1)); padding:4px 0; }
 .list span { flex:1; overflow-wrap:anywhere; }
+.list .srOnly { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .list strong { color:var(--chat-error); white-space:nowrap; }
 .list h2,.list h3 { margin:14px 8px 4px; color:var(--chat-muted); font-size:calc(12px * var(--chat-text-scale, 1)); }
 .list [aria-current] { color:var(--chat-palm); box-shadow:inset 3px 0 var(--chat-palm-fill); font-weight:650; }

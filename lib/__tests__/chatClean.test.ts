@@ -143,7 +143,12 @@ describe("Clean", () => {
   it("is a light theme: the Gainers Table and the gainers pages use their light look", () => {
     expect(isLightChatTheme("clean")).toBe(true);
     expect(gainersThemeOf("clean")).toBe("light");
-    expect(readFileSync(path.join(root, "components/gainers/GainersPage.tsx"), "utf8")).toContain('s==="clean"?"light"');
+    const page = readFileSync(path.join(root, "components/gainers/GainersPage.tsx"), "utf8");
+    expect(page).toContain('s==="clean"?"light"');
+    // The page's first paint knows every look, so none of them flashes the device's own shade.
+    const script = page.slice(page.indexOf("const themeScript"), page.indexOf("const CountryTag"));
+    const [light, dark] = [script.slice(0, script.indexOf('?"light"')), script.slice(script.indexOf('?"light"'))];
+    for (const theme of CHAT_THEME_VALUES) expect(gainersThemeOf(theme) === "light" ? light : dark, theme).toContain(`s==="${theme}"`);
     expect(luminance(panel)).toBeGreaterThan(0.95);
     expect(luminance(t("--chat-text"))).toBeLessThan(0.02);
   });

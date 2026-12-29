@@ -1081,7 +1081,7 @@ function RoomNav({
           navRef.current?.querySelectorAll<HTMLElement>(
             "a[href],button:not(:disabled),input:not(:disabled)",
           ) ?? [],
-        );
+        ).filter((control) => control.getClientRects().length > 0);
         const first = controls[0],
           last = controls[controls.length - 1];
         if (event.shiftKey && document.activeElement === first) {

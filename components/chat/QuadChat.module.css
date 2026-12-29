@@ -94,6 +94,7 @@
 @media(pointer:coarse) {
   .page[data-theme="rowan"] :is(.paneHeader,.tabs,.toolbar) :is(button,a,select) { min-width:44px; min-height:44px; }
 }
+.pane[data-menu-pane]:focus{outline:none}
 /* Alder */
 @media (min-width: 1100px) {
   .page[data-theme="alder"] { padding: 0 10px 10px 0; gap: 10px; }

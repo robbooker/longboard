@@ -605,6 +605,15 @@ try{
   assert.equal(await page.$eval('[data-gainers-table] thead th',th=>getComputedStyle(th).textTransform),L.heading,`${L.label}: table headings`);
   assert.ok((await overflow(page))<=0);
   await sleep(500);await shot(page,`${L.id}-gainers.png`);
+  // A direct message: the face beside a name is small and square, in the looks that show one.
+  if(L.id!=='linden'){
+   const dm='#chat-room-navigation:not([inert]) [data-dm-list] button[data-active]';
+   await page.waitForSelector(dm,{visible:true,timeout:30000});await page.$eval(dm,b=>b.click());
+   await page.waitForSelector('article[data-message-id] [data-avatar]',{visible:true,timeout:30000});
+   const faces=await page.$$eval('article[data-message-id]:not([data-continued]) [data-avatar]',es=>es.filter(e=>e.checkVisibility()).map(e=>[e.offsetWidth,e.offsetHeight]));
+   assert.ok(faces.length&&faces.every(([w,h])=>w===h&&w>=20&&w<=46),`${L.label}: faces in a direct message ${JSON.stringify(faces)}`);
+   await sleep(500);await shot(page,`${L.id}-dm.png`);
+  }
   assert.deepEqual(errors,[]);
   await context.close();
   // On a phone, already picked.

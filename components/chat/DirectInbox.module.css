@@ -289,6 +289,13 @@
 }
 /* Alder */
 [data-theme="alder"] .message { border-radius: 6px; }
+[data-theme="alder"] .message[data-own] { --face: 32px; position: relative; min-height: 40px; padding-inline-start: calc(var(--face) + 20px); }
+[data-theme="alder"] .message .face {
+  position: absolute; inset: 8px auto auto 10px; display: grid; place-items: center; width: var(--face); height: var(--face);
+  font: 500 calc(12px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
+}
+[data-theme="alder"] .message[data-continued] { min-height: 0; }
+[data-theme="alder"] .embedded[data-quad="true"] .message[data-own] { --face: 24px; }
 [data-theme="alder"] .message time { font-family: var(--alder-mono); font-size: calc(11px * var(--chat-text-scale, 1)); }
 [data-theme="alder"] .message [data-avatar] { border-radius: 50%; color: var(--chat-on-fill); }
 [data-theme="alder"] .navigationList .item[data-active="true"] {
