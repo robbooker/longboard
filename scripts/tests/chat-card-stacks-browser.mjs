@@ -16,7 +16,10 @@
 //    across the messages, an up-and-down drag and a swipe from the screen's edge do not; no slide
 //    for members who ask for reduced motion;
 //  - Six: the new card page is the picker, stacks are saved to the server and restored from it, and
-//    a sideways-scrolling table inside a card still scrolls sideways under a finger.
+//    a sideways-scrolling table inside a card still scrolls sideways under a finger;
+//  - with live updates connected (when nothing re-reads every two seconds), a card opened with the
+//    arrow shows its messages at once, also a room another card already follows; and a room with
+//    an unread reply opens on its main chat, not in the reply's thread (D-676).
 //
 // Usage: node scripts/tests/chat-card-stacks-browser.mjs [--shots <dir>]
 import { build } from 'esbuild';
@@ -42,6 +45,7 @@ const dms = Object.fromEntries(conversations.map((c) => [c.id, [{ id: randomUUID
 const table = { day: '2026-12-26', rows: ['ABCD', 'WXYZ', 'QRST', 'LMNO'].map((sym, i) => ({ sym, lastAlertAt: at(3 + i * 7), alerts: i + 1, country: 'United States', countryChecked: true, cashUsd: 12500000, cashMonthsLeft: 8, cashFlowPositive: false, cashChecked: true, instOwnPct: 4.2, instOwnChecked: true, notFound: false, quote: { price: 3.42 + i, changePct: 48.7 - i * 9, volume: 18250000 } })) };
 const activity = { mentions: [], dms: [], mentionCount: 0, dmCount: 0, mentionThrough: 0, dmThrough: 0, roomCounts: {}, roomThrough: {}, roomMessageCounts: Object.fromEntries(rooms.map((room) => [room, 0])), roomMessageThrough: {} };
 const writes = [], requests = [];
+let unreadReply = null;
 let savedSix = null, sixVersion = null, sixClashes = 0;
 // What the real route does about two devices (unit-tested in chatCardLayoutRoute.test.ts): every
 // save is a new version, and a save made from an older one is refused with the cards as they are.
@@ -61,12 +65,20 @@ const supabaseMock = `export function createClient(){
     removeChannel(c){c.state='leaving';return new Promise(done=>setTimeout(()=>{if(live.get(c.name)===c)live.delete(c.name);done('ok')},600))},
     auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}
   }}`;
+// The live connection. Off, as a window whose connection fails, unless the test turns it on for the
+// page: then every room channel attaches and nothing polls, as for a member on a good connection.
+const ablyMock = `export function createClient(){
+  const on=[],channels=new Map(),state=localStorage.getItem('test-live')?'connected':'disconnected';
+  const connection={state:'connecting',on(a,b){on.push(typeof a==='function'?{cb:a}:{names:[].concat(a),cb:b})}};
+  setTimeout(()=>{connection.state=state;for(const l of on)if(!l.names||l.names.includes(state))l.cb({current:state})},50);
+  return {connection,auth:{authorize:async()=>({})},close(){},channels:{get(name){if(!channels.has(name))channels.set(name,{state:'attached',on(){},subscribe:async()=>null,unsubscribe(){},detach:async()=>{},publish:async()=>{},whenState:async()=>null});return channels.get(name)}}};
+}`;
 await build({
   stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import QuadChat from './components/chat/QuadChat';import SixChat from './components/chat/SixChat';const Shell=location.pathname==='/chat/six'?SixChat:QuadChat;createRoot(document.getElementById('root')).render(<Shell dual={location.pathname==='/chat/dual'} accountId="test-account" bootstrap={${JSON.stringify({ accountId: 'test-account', room: 'main', member, roomState, messages: [], reactions: [], counts: {}, featureChannel: false })}} allowedRooms={${JSON.stringify(rooms)}} serverSession={false} room="main" popout fontVariableClass="" appVersion="test"/>);`, resolveDir: root, loader: 'tsx' },
   bundle: true, platform: 'browser', jsx: 'automatic', outfile: join(dir, 'bundle.js'), define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
   plugins: [{ name: 'test-platform', setup(b) {
-    b.onResolve({ filter: /^(next\/(link|image|dynamic|navigation)|@\/lib\/supabase\/client)$/ }, (a) => ({ path: a.path, namespace: 'mock' }));
-    b.onLoad({ filter: /.*/, namespace: 'mock' }, (a) => ({ loader: 'tsx', resolveDir: root, contents: a.path === 'next/dynamic' ? `import React from 'react';export default function dynamic(load){const C=React.lazy(load);return props=><React.Suspense fallback={<p>Loading…</p>}><C {...props}/></React.Suspense>;}` : a.path === 'next/navigation' ? `export const useRouter=()=>({push:url=>location.href=url,refresh:()=>{}});export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>location.pathname;` : a.path.includes('supabase') ? supabaseMock : `import React from 'react';export default function Component({children,unoptimized,fill,priority,scroll,...props}){return React.createElement(${a.path === 'next/link' ? "'a'" : "'img'"},props,children);}` }));
+    b.onResolve({ filter: /^(next\/(link|image|dynamic|navigation)|@\/lib\/supabase\/client|@ably\/pubsub-device)$/ }, (a) => ({ path: a.path, namespace: 'mock' }));
+    b.onLoad({ filter: /.*/, namespace: 'mock' }, (a) => ({ loader: 'tsx', resolveDir: root, contents: a.path === 'next/dynamic' ? `import React from 'react';export default function dynamic(load){const C=React.lazy(load);return props=><React.Suspense fallback={<p>Loading…</p>}><C {...props}/></React.Suspense>;}` : a.path === 'next/navigation' ? `export const useRouter=()=>({push:url=>location.href=url,refresh:()=>{}});export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>location.pathname;` : a.path.includes('supabase') ? supabaseMock : a.path.includes('ably') ? ablyMock : `import React from 'react';export default function Component({children,unoptimized,fill,priority,scroll,...props}){return React.createElement(${a.path === 'next/link' ? "'a'" : "'img'"},props,children);}` }));
   } }],
 });
 function read(path) {
@@ -75,7 +87,14 @@ function read(path) {
   if (u.pathname === '/api/chat/quad-options') return { accountId: 'test-account', rooms, conversations, gainersTable: true };
   if (u.pathname === '/api/chat/history') return { messages: messages[room] || [], reactions: [], hasMore: false };
   if (u.pathname === '/api/chat/thread-counts') return { counts: {} };
+  if (u.pathname === '/api/chat/opening' && unreadReply && room === unreadReply.parent.room_slug && !u.searchParams.get('thread')) {
+    const { parent, reply } = unreadReply;
+    return { messageId: parent.id, parentId: parent.id, unreadMessageId: reply.id, readThrough: reply.unread_seq, latestThrough: reply.unread_seq, combined: true, page: { messages: messages[room], reactions: [], range: `${messages[room][0].unread_seq},${messages[room].at(-1).unread_seq}`, hasMore: false, hasNewer: false }, replies: { counts: { [parent.id]: 1 } } };
+  }
   if (u.pathname === '/api/chat/opening') return { messageId: null, readThrough: 0 };
+  if (u.pathname === '/api/chat/realtime-token') return { mac: 'test', capability: JSON.stringify(Object.fromEntries(rooms.map((r) => [`private:chat:room:${r}`, ['subscribe']]))) };
+  if (u.pathname === '/api/chat/events') return { head: 100, complete: true, events: [], pins: 0, state: 0 };
+  if (u.pathname === '/api/chat/thread' && unreadReply?.parent.id === u.searchParams.get('messageId')) return { parent: unreadReply.parent, replies: [unreadReply.reply], hasMore: false, hasNewer: false };
   if (u.pathname === '/api/chat/thread') return { parent: (messages[room] || []).find((m) => m.id === u.searchParams.get('messageId')) ?? messages[room][0], replies: [], hasMore: false };
   if (u.pathname === '/api/chat/inbox') { const id = u.searchParams.get('conversation'); return id ? { messages: dms[id] || [], hasMore: false } : { conversations }; }
   if (u.pathname === '/api/chat/activity') return activity;
@@ -471,6 +490,37 @@ try {
   // Back on the table: it is where it was left.
   await p.waitForFunction((s) => { const e = [...document.querySelectorAll(`${s} *`)].find((n) => n.querySelector('table') && n.scrollWidth > n.clientWidth + 20); return e && e.scrollLeft > 40; }, { timeout: 15000 }, card(2));
   await shot('2c-six-tablet');
+
+  // 12. D-676, with live updates connected: nothing re-reads a room every two seconds, so a card shows
+  // only what it reads itself. Card 1 stacks SS and LB. Card 2 is a DM, which counts as following
+  // the page's room (LB): LB is then up to date as far as the live updates know, and nothing but
+  // the card's own first read fills it.
+  const live = await browser.newPage(); live.on('pageerror', (e) => { errors.push(e.message); console.log('pageerror:', e.message); });
+  await live.evaluateOnNewDocument(() => { localStorage.removeItem('rb-chat-six-v1:test-account'); localStorage.setItem('test-live', '1'); });
+  sixSave([{ type: 'room', source: 'shortscout', stack: [{ type: 'room', source: 'shortscout' }, { type: 'room', source: 'main' }], at: 0 }, { type: 'dm', source: conversations[0].id }, null, null, null, null]);
+  await live.setViewport({ width: 1920, height: 1080 }); await live.goto(base + '/chat/six');
+  const liveList = `${card(1)} [role=log]`, holds = (text, timeout = 4000) => live.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), { timeout }, liveList, text);
+  await holds('Welcome to shortscout', 15000);
+  await live.waitForFunction((s) => document.querySelector(s)?.textContent.includes('Hello from Bob'), { timeout: 15000 }, card(2)); await pause(1500);
+  // Really live: the rooms are not read again on a two-second timer.
+  const reads = (room) => requests.filter((r) => r.path === `/api/chat/history?room=${room}`).length, quiet = reads('shortscout'); await pause(5000);
+  assert.equal(reads('shortscout'), quiet, 'no two-second reads while live');
+  const step = (name) => live.click(`${sixStrip(1)} button[aria-label="${name}"]`);
+  await step('Next card'); await holds('LB line 70');
+  await step('Previous card'); await holds('Welcome to shortscout');
+  await step('Next card'); await holds('LB line 70');
+  // Someone replied in an SS conversation meanwhile: SS opens on its main chat, at that conversation.
+  const parent = messages.shortscout[0];
+  unreadReply = { parent, reply: { id: randomUUID(), room_slug: 'shortscout', member_id: conversations[0].otherId, guest_id: null, author_label: 'Bob', body: 'Unread card reply', reply_to_id: parent.id, created_at: new Date().toISOString(), unread_seq: 5000 } };
+  await step('Previous card'); await holds('Welcome to shortscout'); await pause(1200);
+  assert.equal(await live.$(`${card(1)} aside[aria-label="Comment replies"]`), null, 'the room opened on its main chat, not in the thread');
+  assert.equal(await live.$eval(liveList, (e) => getComputedStyle(e).visibility), 'visible');
+  if (shots) await live.screenshot({ path: join(shots, '8-six-live.png') });
+  // The conversation is on screen with its count; its thread opens when that is chosen.
+  await live.waitForSelector(`${card(1)} [data-thread-link]`); assert.match(await live.$eval(`${card(1)} [data-thread-link]`, (e) => e.textContent), /1 reply/);
+  await live.click(`${card(1)} [data-thread-link]`);
+  await live.waitForFunction((s) => document.querySelector(`${s} aside[aria-label="Comment replies"]`)?.textContent.includes('Unread card reply'), { timeout: 8000 }, card(1));
+  await live.close(); unreadReply = null;
 
   assert.deepEqual(errors, []);
   console.log('chat-card-stacks-browser: all checks passed');
