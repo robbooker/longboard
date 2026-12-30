@@ -799,6 +799,21 @@
   font-size: 0.8rem;
 }
 
+.offerDrawerMember {
+  margin: 0;
+  color: #dbe4f0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
+.offerDrawerMember a {
+  display: inline-block;
+  padding: 10px 2px;
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .offerDrawerButton {
   width: 100%;
   min-height: 48px;

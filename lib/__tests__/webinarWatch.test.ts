@@ -1640,5 +1640,8 @@ describe("WebinarWatchPage render", () => {
     expect(resumeHtml).toContain("Join the Booker Stock Club for $1");
     expect(resumeHtml).toContain('role="region"');
     expect(resumeHtml).toContain('aria-label="Booker Stock Club offer"');
+    // Members are sent to the page that checks who they are, never straight to the Inner Circle checkout.
+    expect(resumeHtml).toMatch(/Already a member\?[^<]*<a href="\/chat\/upgrade" target="_blank" rel="noopener noreferrer">Add just the Inner Circle<\/a>/);
+    expect(resumeHtml).not.toContain("buy.stripe.com");
   });
 });

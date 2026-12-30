@@ -2613,6 +2613,14 @@ export default function WebinarWatch({
               {media.offerLabel}
             </button>
             {media.offerNotice && <p className={styles.offerDrawerTerms}>{media.offerNotice.terms}</p>}
+            {/* That page asks people to sign in and shows the Inner Circle alone only to club members (Liz, 12-30).
+                A new tab, so the video stays where it is. */}
+            <p className={styles.offerDrawerMember}>
+              Already a member?{" "}
+              <a href="/chat/upgrade" target="_blank" rel="noopener noreferrer">
+                Add just the Inner Circle
+              </a>
+            </p>
           </div>
         </section>
       )}
