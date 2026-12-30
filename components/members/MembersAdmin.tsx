@@ -6,6 +6,7 @@ import type {
   MemberDetail,
   MemberSummary,
 } from "@/lib/members/admin";
+import MemberLinks from "./MemberLinks";
 import styles from "./MembersAdmin.module.css";
 
 type AccessOption = { key: string; label: string };
@@ -128,7 +129,7 @@ function welcomeSummary(welcome: NonNullable<MemberDetail["welcome"]>): {
 }
 
 /** #574: Member Management dashboard for Rob Booker Chat. */
-export default function MembersAdmin() {
+export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
   const [theme, setTheme] = useState<"auto" | "light" | "dark">("auto");
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -318,6 +319,10 @@ export default function MembersAdmin() {
       setSelectedTag(available[0] ?? "");
     }
   }, []);
+
+  useEffect(() => {
+    if (initialKey) void loadMemberDetail(initialKey);
+  }, [initialKey, loadMemberDetail]);
 
   // Keep the Add tag picker pointing at an available tag when the open card refreshes.
   const availableTags = member ? knownTags.filter((t) => !member.tags.includes(t)) : knownTags;
@@ -557,6 +562,7 @@ export default function MembersAdmin() {
       data-theme={theme === "auto" ? undefined : theme}
     >
       <div className={styles.container}>
+        <MemberLinks />
         <header className={styles.header}>
           <div>
             <p className={styles.eyebrow}>Rob Booker Chat</p>

@@ -33,12 +33,18 @@ await db.query('insert into public.chat_member_managers(user_id, added_by) value
 // Seed a buyer with no chat profile so search and card display cover non-chat buyers too.
 const claireId = (await db.query("insert into public.member_people(email, name) values('claire@example.test', 'Claire Buyer') returning id")).rows[0].id;
 const clairePurchaseId = (await db.query(
-  "insert into public.member_purchases(person_id, product_key, kind, status, amount, currency, livemode) values($1, 'booker-stock-club', 'subscription', 'active', 2900, 'usd', false) returning id",
+  "insert into public.member_purchases(person_id, product_key, kind, status, amount, currency, livemode) values($1, 'booker-stock-club', 'subscription', 'active', 2900, 'usd', true) returning id",
   [claireId],
 )).rows[0].id;
 await db.query(
   "insert into public.member_entitlements(person_id, entitlement_key, product_key, purchase_id, granted_by) values($1, 'gainers', 'booker-stock-club', $2, 'stripe'), ($1, 'club-room', 'booker-stock-club', $2, 'stripe')",
   [claireId, clairePurchaseId],
+);
+
+const noraId = (await db.query("insert into public.member_people(email, name) values('nora@example.test', 'Nora Moss') returning id")).rows[0].id;
+await db.query(
+  "insert into public.member_purchases(person_id, product_key, kind, status, amount, currency, livemode) values($1, 'booker-stock-club', 'one_time', 'paid', 100, 'usd', true)",
+  [noraId],
 );
 
 // #583: Seed a ShortScout-only sign-in member with a distinct ShortScout user ID (subject != account_id),

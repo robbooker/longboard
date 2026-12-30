@@ -390,10 +390,12 @@ function PersonEmails({
 }
 
 export default function WebinarRegistrationsAdmin({
+  canManageMembers,
   initialData,
   briefingEnded = false,
   fontClassName,
 }: {
+  canManageMembers?: boolean;
   initialData: WebinarAdminClientPayload;
   /** True once the briefing has closed (landing and watch pages show "This briefing has ended"). */
   briefingEnded?: boolean;
@@ -557,6 +559,7 @@ export default function WebinarRegistrationsAdmin({
             </p>
           </div>
           <div className={styles.headActions}>
+            {canManageMembers && <a href="/admin/members/paying">Paying members</a>}
             <button
               type="button"
               className={styles.primaryBtn}
