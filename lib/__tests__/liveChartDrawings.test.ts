@@ -81,12 +81,12 @@ describe("live chart drawings kept on the device", () => {
     expect([store.drawingsOf("DFLI")[0].id, store.canUndo("DFLI"), heard]).toEqual(["theirs", false, ["DFLI", null]]);
   });
 
-  it("keeps notes beside the shapes, and only ones that stand inside the chart", async () => {
-    const note = (id: string, x: number, y: number): Note => ({ id, kind: "text", text: "Watch VWAP", x, y });
-    kept.set("liveChart.drawings", JSON.stringify({ DFLI: [level("one"), note("two", 0, 1), note("out", 1.2, 0.5), { ...note("none", 0, 0), y: null }, { ...note("wordless", 0, 0), text: 4 }] }));
+  it("keeps notes beside the shapes, each at its place in pixels", async () => {
+    const note = (id: string, x: number, y: number): Note => ({ id, kind: "text", text: "Watch VWAP", x, y, w: 280 });
+    kept.set("liveChart.drawings", JSON.stringify({ DFLI: [level("one"), note("two", 412, 90.5), note("out", -4, 20), { ...note("no width", 5, 5), w: undefined }, { ...note("none", 0, 0), y: null }, { ...note("wordless", 0, 0), text: 4 }] }));
     const store = await load();
     expect(store.drawingsOf("DFLI").map(({ id }) => id)).toEqual(["one", "two"]);
-    expect([store.drawingsOf("DFLI").filter(store.isShape).length, store.drawingsOf("DFLI").filter(store.isNote)]).toEqual([1, [note("two", 0, 1)]]);
+    expect([store.drawingsOf("DFLI").filter(store.isShape).length, store.drawingsOf("DFLI").filter(store.isNote)]).toEqual([1, [note("two", 412, 90.5)]]);
   });
 
   it("leaves out what is not a drawing, and goes on without storage", async () => {

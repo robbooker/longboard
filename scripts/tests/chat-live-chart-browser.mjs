@@ -274,6 +274,13 @@ try {
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.drawings')).DFLI[3]?.text === 'Failed twice, now under VWAP');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction((s) => document.querySelector(`${s} [data-note]`)?.textContent === 'Failed twice, now under VWAP', {}, CHART);
+  // Another size of window does not move it either.
+  const held = await note(), { width, height } = page.viewport();
+  await page.setViewport({ width: width + 140, height: height + 90 });
+  await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width > w + 100, {}, CHART, place.width);
+  assert.deepEqual(await note(), held, 'only a hand moves a note');
+  await page.setViewport({ width, height });
+  await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.width);
   // The bin, while a note is being written, throws away that note and nothing else.
   const drawn4 = await drawn();
   await press('Drawing tools');

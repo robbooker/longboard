@@ -1,6 +1,6 @@
 // What is put on the live chart by hand: trend lines, price levels, boxes and text notes. A shape is
 // held by time and price, so it stays on its candles as the chart moves. A note is held by its place
-// in the chart's window, so it stays where it was left whatever the candles do. Each stock has its
+// in the chart's window, so it stays where it was left until someone moves it. Each stock has its
 // own, kept on this device and shared by every chart open on it.
 import { CANDLE } from "./bars";
 
@@ -10,8 +10,8 @@ export const NOTE_LENGTH = 500;
 export type Spot = { t: number; price: number };
 /** A level uses only the price of `a`. */
 export type Shape = { id: string; kind: (typeof SHAPES)[number]; a: Spot; b: Spot };
-/** `x` and `y` go from 0 to 1 over the room the note's box can move in: 0 is against the left or top edge, 1 the right or bottom. */
-export type Note = { id: string; kind: "text"; text: string; x: number; y: number };
+/** `x` and `y` are pixels from the chart's top left corner, and `w` the widest its box may be, so nothing but a hand changes where it stands. */
+export type Note = { id: string; kind: "text"; text: string; x: number; y: number; w: number };
 export type Drawing = Shape | Note;
 export type Kind = Drawing["kind"];
 export const isShape = (one: Drawing): one is Shape => one.kind !== "text";
@@ -68,11 +68,11 @@ export function gripAt(kind: Shape["kind"], p: Point, a: Point, b: Point, reach:
 const KEPT = "liveChart.drawings";
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const spot = (value: unknown): value is Spot => !!value && number((value as Spot).t) && number((value as Spot).price);
-const share = (value: unknown) => number(value) && value >= 0 && value <= 1;
+const pixels = (value: unknown) => number(value) && value >= 0;
 const drawing = (value: unknown): value is Drawing => {
   const d = value as Drawing | null;
   if (!d || typeof d.id !== "string") return false;
-  return isNote(d) ? typeof d.text === "string" && share(d.x) && share(d.y) : SHAPES.includes(d.kind) && spot(d.a) && spot(d.b);
+  return isNote(d) ? typeof d.text === "string" && pixels(d.x) && pixels(d.y) && pixels(d.w) : SHAPES.includes(d.kind) && spot(d.a) && spot(d.b);
 };
 
 function everything(): Record<string, unknown> {

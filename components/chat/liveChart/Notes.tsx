@@ -11,15 +11,15 @@ export type Pen = {
   /** Throw away the note being written, and say whether there was one. */
   drop: () => boolean;
 };
-/** The note being written. A new one has no `id` yet, and stands at this place in pixels. */
-type Writing = { id: string; text: string } | { id: null; text: string; left: number; top: number };
+/** The note being written, and where it stands. A new one has no `id` yet. */
+type Writing = Pick<Note, "text" | "x" | "y" | "w"> & { id: string | null };
 /** `left` and `top` are where the box stood when the press began, `x` and `y` where it is now. */
 type Drag = { id: string; from: Point; left: number; top: number; x: number; y: number; moved: boolean; picked: boolean };
 const DRAG = 4;
 /** A new note has at least this much room to its right, or it starts further left. */
 const ROOM = 200;
-/** The same share of the chart's window and of the box itself, so the box always stands inside. */
-const stand = ({ x, y }: Note): CSSProperties => ({ left: `${x * 100}%`, top: `${y * 100}%`, transform: `translate(${-x * 100}%, ${-y * 100}%)` });
+/** At its own place. Only a chart too small to hold it there shows it further in, and that is not kept. */
+const stand = ({ x, y, w }: Pick<Note, "x" | "y" | "w">): CSSProperties => ({ left: `max(0px, min(${x}px, 100% - var(--wide, 0px)))`, top: `max(0px, min(${y}px, 100% - var(--high, 0px)))`, maxWidth: `min(20em, ${w}px, 100%)` });
 const clamp = (n: number, high: number) => Math.min(Math.max(n, 0), Math.max(high, 0));
 
 /** Makes a box as wide as its longest line: text that wrapped would otherwise leave it at its full width. */
@@ -34,6 +34,8 @@ function hug(box: HTMLElement | null) {
   const { paddingLeft, paddingRight, borderLeftWidth, borderRightWidth } = getComputedStyle(box);
   const around = [paddingLeft, paddingRight, borderLeftWidth, borderRightWidth, getComputedStyle(words).paddingRight].reduce((sum, px) => sum + parseFloat(px), 0);
   box.style.width = `${Math.ceil(Math.max(...lines.map((line) => line.right)) - Math.min(...lines.map((line) => line.left)) + around)}px`;
+  box.style.setProperty("--wide", `${box.offsetWidth}px`);
+  box.style.setProperty("--high", `${box.offsetHeight}px`);
 }
 
 /**
@@ -50,11 +52,16 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
     read();
     return hearDrawings((changed) => { if (changed === symbol || changed === null) read(); });
   }, [symbol]);
+  /** The room beside the prices and above the times, where a hand can put a note. */
+  const room = () => {
+    const all = area.current!, css = getComputedStyle(all), px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
+    return { width: all.clientWidth - px("--axis"), height: all.clientHeight - px("--foot") };
+  };
   useImperativeHandle(ref, () => ({
     write({ x, y }) {
-      const { clientWidth, clientHeight } = area.current!;
+      const { width, height } = room(), left = clamp(x - 12, width - ROOM);
       // Drawn at once, inside the press that asked for it: a phone opens its keyboard only then.
-      flushSync(() => setWriting({ id: null, text: "", left: clamp(x - 12, clientWidth - ROOM), top: clamp(y - 16, clientHeight - 32) }));
+      flushSync(() => setWriting({ id: null, text: "", x: left, y: clamp(y - 16, height - 32), w: width - left }));
     },
     drop() {
       if (!writing) return false;
@@ -80,12 +87,6 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
     return () => size.disconnect();
   }, [notes, writing?.id]);
 
-  /** Where a box stands, as a share of the room it has to move in. */
-  const placed = (box: HTMLElement, left: number, top: number) => {
-    const { clientWidth, clientHeight } = area.current!;
-    const share = (at: number, room: number) => (room > 0 ? clamp(at / room, 1) : 0);
-    return { x: share(left, clientWidth - box.offsetWidth), y: share(top, clientHeight - box.offsetHeight) };
-  };
   const spotOf = (box: HTMLElement) => {
     const inner = box.getBoundingClientRect(), outer = area.current!.getBoundingClientRect();
     return { left: inner.left - outer.left, top: inner.top - outer.top };
@@ -94,27 +95,29 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
   function done(keep: boolean, picks = false) {
     const box = area.current?.querySelector<HTMLElement>("[data-writing]");
     if (!writing || !box) return;
-    const { id } = writing, text = writing.text.trim(), list = drawingsOf(symbol);
+    const { id, x, y, w } = writing, text = writing.text.trim(), list = drawingsOf(symbol);
     const before = notes.find((note) => note.id === id);
-    hug(box);
-    const at = writing.id === null ? placed(box, writing.left, writing.top) : null;
     setWriting(null);
     if (!keep || text === (before?.text ?? "")) return;
     if (!text) return changeDrawings(symbol, list.filter((one) => one.id !== id));
-    if (at) {
-      const note: Note = { id: crypto.randomUUID(), kind: "text", text, ...at };
+    if (id === null) {
+      const note: Note = { id: crypto.randomUUID(), kind: "text", text, x, y, w };
       changeDrawings(symbol, [...list, note]);
       return picks ? pick(note.id) : undefined;
     }
-    changeDrawings(symbol, list.map((one) => (one.id === id ? { ...one, text } : one)));
-    if (picks && id) pick(id);
+    changeDrawings(symbol, list.map((one) => (one.id === id ? { ...one, text, w } : one)));
+    if (picks) pick(id);
   }
   // A chart that closes, or changes its stock, while a note is written keeps what there is of it.
   const finish = useRef(() => {});
   useLayoutEffect(() => { finish.current = () => done(true); });
   useLayoutEffect(() => () => finish.current(), []);
 
-  const edit = (note: Note) => flushSync(() => setWriting({ id: note.id, text: note.text }));
+  // Moved since it was written, it may have more room to its right now, or less.
+  const edit = (note: Note, box: HTMLElement) => {
+    const w = Math.max(room().width - note.x, box.offsetWidth);
+    flushSync(() => setWriting({ id: note.id, text: note.text, x: note.x, y: note.y, w }));
+  };
   const down = (event: PointerEvent<HTMLElement>, note: Note) => {
     if (!event.isPrimary || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -125,8 +128,8 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
   const dragged = (event: PointerEvent<HTMLElement>, from: Drag): Drag => {
     const x = event.clientX - from.from.x, y = event.clientY - from.from.y, box = event.currentTarget;
     if (!from.moved && Math.hypot(x, y) < DRAG) return from;
-    const { clientWidth, clientHeight } = area.current!;
-    return { ...from, x: clamp(from.left + x, clientWidth - box.offsetWidth), y: clamp(from.top + y, clientHeight - box.offsetHeight), moved: true };
+    const { width, height } = room();
+    return { ...from, x: clamp(from.left + x, width - box.offsetWidth), y: clamp(from.top + y, height - box.offsetHeight), moved: true };
   };
   const move = (event: PointerEvent<HTMLElement>) => { if (drag) setDrag(dragged(event, drag)); };
   const up = (event: PointerEvent<HTMLElement>, note: Note) => {
@@ -134,14 +137,13 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
     const last = dragged(event, drag);
     setDrag(null);
     if (last.moved) {
-      const at = placed(event.currentTarget, last.x, last.y);
-      changeDrawings(symbol, drawingsOf(symbol).map((one) => (one.id === note.id ? { ...note, ...at } : one)));
-    } else if (drag.picked) return edit(note);
+      changeDrawings(symbol, drawingsOf(symbol).map((one) => (one.id === note.id ? { ...note, x: last.x, y: last.y } : one)));
+    } else if (drag.picked) return edit(note, event.currentTarget);
     pick(note.id);
   };
 
-  const paper = (at: Writing, style: CSSProperties) => (
-    <div key={`writing ${at.id}`} className={s.text} data-writing style={style}>
+  const paper = (at: Writing) => (
+    <div key={`writing ${at.id}`} className={s.text} data-writing style={stand(at)}>
       <span aria-hidden="true">{`${at.text || "Type a note"}\u200b`}</span>
       <textarea
         autoFocus value={at.text} aria-label="Note" placeholder="Type a note" maxLength={NOTE_LENGTH} rows={1}
@@ -165,15 +167,15 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
   return (
     <div ref={area} className={s.texts} data-drawing={drawing || undefined}>
       {notes.map((note) => {
-        if (writing?.id === note.id) return paper(writing, stand(note));
+        if (writing?.id === note.id) return paper(writing);
         const at = drag?.id === note.id && drag.moved ? drag : null;
         return (
           <div
             key={note.id} className={s.text} data-note role="button" tabIndex={0} title="Drag to move, click twice to edit" data-picked={picked === note.id || undefined}
-            style={at ? { left: at.x, top: at.y } : stand(note)}
+            style={stand(at ? { ...at, w: note.w } : note)}
             onPointerDown={(event) => down(event, note)} onPointerMove={move} onPointerUp={(event) => up(event, note)} onPointerCancel={() => setDrag(null)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") { event.preventDefault(); edit(note); }
+              if (event.key === "Enter" || event.key === " ") { event.preventDefault(); edit(note, event.currentTarget); }
               else if ((event.key === "Delete" || event.key === "Backspace") && picked !== note.id) { event.preventDefault(); changeDrawings(symbol, drawingsOf(symbol).filter((one) => one.id !== note.id)); }
             }}
           >
@@ -181,7 +183,7 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
           </div>
         );
       })}
-      {writing && writing.id === null && paper(writing, { left: writing.left, top: writing.top, maxWidth: `min(20em, 100% - ${writing.left}px)` })}
+      {writing && writing.id === null && paper(writing)}
     </div>
   );
 }
