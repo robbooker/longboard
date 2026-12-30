@@ -1,0 +1,74 @@
+// Live Chart browser test: a stand-in for the market data provider, loaded into the Next server.
+// No request leaves this machine. Bars are made up here; the price stream is a small WebSocket
+// class that says what the test writes into a file, one JSON event a line ({"drop":true} cuts
+// the connection, {"fail":true|false} makes the bar requests fail or work again).
+import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const port = new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3963').port;
+const script = join(tmpdir(), `chat-live-chart-${port}.jsonl`);
+const lines = () => (existsSync(script) ? readFileSync(script, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
+
+const MINUTE = 60_000;
+const etDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(ms));
+const etMinute = (ms) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms)).split(':'); return h * 60 + +m; };
+const wave = (i) => Math.sin(i / 9) * 0.06 + Math.sin(i / 2.3) * 0.02;
+/** A bar at `t` around `middle`, repeatable. */
+const bar = (t, middle) => { const i = t / MINUTE, o = middle + wave(i - 1), c = middle + wave(i); return { t, o, h: Math.max(o, c) + 0.015, l: Math.min(o, c) - 0.015, c, v: 20_000 + 15_000 * Math.abs(wave(i * 3)) * 10 }; };
+
+function bars(count, span, from, to) {
+  const now = Date.now(), out = [];
+  if (span === 'hour') {
+    // Last month: high 3.4, low 2.6, last 3 → a monthly pivot of 3.000.
+    const t = Date.parse(`${from}T15:00:00Z`) + 4 * 24 * 60 * MINUTE;
+    return [{ t, o: 3, h: 3.4, l: 2.6, c: 3, v: 1 }, { t: now - 60 * MINUTE, o: 9, h: 9, l: 9, c: 9, v: 1 }];
+  }
+  const step = count * MINUTE;
+  const start = Math.max(Date.parse(`${from}T00:00:00Z`), now - 6 * 24 * 60 * MINUTE);
+  for (let t = Math.floor(start / step) * step; t < now; t += step) {
+    const day = etDay(t), minute = etMinute(t);
+    if (day < from || day > to || minute < 240 || minute >= 1200) continue;
+    if (from === to && t + MINUTE > now) continue; // only finished minutes of today
+    out.push(bar(t, 2.9 + (from === to ? (minute - 240) / 800 : 0)));
+  }
+  return out;
+}
+
+const real = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  const address = new URL(String(url?.url ?? url));
+  if (address.hostname !== 'api.polygon.io') return real(url, init);
+  const [, , , , symbol, , count, span, from, to] = address.pathname.split('/');
+  if (symbol !== 'DFLI') return new Response('{}', { status: 404 });
+  if (lines().filter((line) => 'fail' in line).at(-1)?.fail) return new Response('{}', { status: 500 });
+  return new Response(JSON.stringify({ status: 'OK', results: bars(Number(count), span, from, to) }), { headers: { 'content-type': 'application/json' } });
+};
+
+globalThis.WebSocket = class {
+  constructor(address) {
+    this.address = address;
+    this.read = lines().length;
+    this.timer = setInterval(() => this.poll(), 50);
+    setTimeout(() => this.say({ ev: 'status', status: 'connected' }), 20);
+  }
+  say(...events) { this.onmessage?.({ data: JSON.stringify(events) }); }
+  send(text) {
+    const { action, params } = JSON.parse(text);
+    if (action === 'auth') this.say({ ev: 'status', status: params === process.env.POLYGON_API_KEY ? 'auth_success' : 'auth_failed' });
+    else this.subscribed = params, this.say({ ev: 'status', status: 'success' });
+  }
+  poll() {
+    const all = lines();
+    for (const line of all.slice(this.read)) {
+      this.read += 1;
+      if (line.drop) return this.close();
+      if (line.ev && this.subscribed?.includes(`${line.ev}.${line.sym}`)) this.say(line);
+    }
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.timer);
+    this.onclose?.();
+  }
+};

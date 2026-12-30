@@ -18,6 +18,8 @@
 .tradingDesk.tradingDesk { height: 100%; min-height: 0; padding: 0; overflow: auto; background: var(--chat-bg); display: flex; flex-direction: column; }
 /* Tasks on a card or Quad pane: the list scrolls inside the card. */
 .tasks.tasks { height: 100%; min-height: 0; padding: 0; overflow: hidden; background: var(--chat-bg); display: flex; flex-direction: column; }
+/* The live chart on a card or Quad pane: the chart fills it. */
+.liveChart.liveChart { height: 100%; min-height: 0; padding: 0; overflow: hidden; background: var(--chat-bg); display: flex; flex-direction: column; }
 /* Superstar Shorts on a card or Quad pane: scrolls inside the card using container queries. */
 .superstar.superstar { height: 100%; min-height: 0; padding: 0; overflow: auto; background: var(--chat-bg); display: flex; flex-direction: column; }
 /* Weekly Crossword on a card or Quad pane: internal scrollArea scrolls above the bottom keyboard. */

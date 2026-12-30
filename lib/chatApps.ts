@@ -42,6 +42,13 @@ export const CHAT_APPS = [
     site: { title: "Rob's Week" },
   },
   {
+    // One stock's live 2-minute chart. Who has it: canUseLiveChart (lib/liveChart/access.ts), the owner for now.
+    id: "live-chart",
+    label: "Live Chart",
+    initials: "LC",
+    description: "A live 2-minute chart with VWAP, the 200 SMA and the monthly pivot",
+  },
+  {
     // #528: the day's gainers as balloons, for the members with the Gainers room.
     id: "balloons",
     label: "Gainer Balloons",

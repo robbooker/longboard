@@ -149,7 +149,7 @@ import type { ChatAppId } from "@/lib/chatApps";
 import { isClubAppId } from "@/lib/clubApps";
 import { isResearchPage, reportOnPage, RESEARCH_PAGES } from "@/lib/club/reports";
 import AppSiteFrame from "./AppSiteFrame";
-import { BALLOONS_PAGE, CLUB_APP_PAGES, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TASKS_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
+import { BALLOONS_PAGE, CLUB_APP_PAGES, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, LIVE_CHART_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TASKS_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
 import ChatHeader, { COMPACT_LAYOUT } from "./room/ChatHeader";
 import { CHAT_SHOW_DMS_EVENT, CHAT_SHOW_DMS_HASH } from "@/lib/chatUnreadDms";
 import { tabBaseTitle } from "@/lib/chatTabCount";
@@ -222,6 +222,7 @@ const TradingDesk = dynamic(() => import("./tradingDesk/TradingDesk"), { ssr: fa
 // Tasks (whoever the server lists it for), downloaded only when it opens.
 // #528: Gainer Balloons; its 3D scene (three.js) is a further download made only once it is open.
 const GainerBalloons = dynamic(() => import("./balloons/GainerBalloons"), { ssr: false });
+const LiveChart = dynamic(() => import("./liveChart/LiveChart"), { ssr: false });
 const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { ssr: false });
 const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: false });
 // Booker Stock Club apps: Free Willy, The $5,000 Project, Big Trades.
@@ -3119,14 +3120,14 @@ function PublicChatContent({
     if (yourAiShown) setSearchOpen(false);
   }, [yourAiShown]);
   const yourAiName = useDirectAi(yourAiShown ? accountId : null, chatPage?.id)?.name ?? "Your Bot";
-  const pageTitle = yourAiShown ? yourAiName : pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GROK_BOT_GUIDE_PAGE ? "Grok Bot guide" : chatPage?.id === "rockwell-journal" ? "Rockwell Journal" : isResearchPage(chatPage?.id) ? (reportOnPage(chatPage!.id)?.title ?? "Research") : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
+  const pageTitle = yourAiShown ? yourAiName : pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GROK_BOT_GUIDE_PAGE ? "Grok Bot guide" : chatPage?.id === "rockwell-journal" ? "Rockwell Journal" : isResearchPage(chatPage?.id) ? (reportOnPage(chatPage!.id)?.title ?? "Research") : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === TASKS_PAGE ? "Tasks" : chatPage?.id === LIVE_CHART_PAGE ? "Live Chart" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
   // of its own, so several chats can be popped out at once.
   const popoutPage = !pageShown || !chatPage
     ? null
     : shownPage
       ? shownPage.slug
-      : isBotPage(chatPage.id) || chatPage.id === GROK_BOT_GUIDE_PAGE || chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === TASKS_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE || isClubAppId(chatPage.id) || chatPage.id === "rockwell-journal" || isResearchPage(chatPage.id)
+      : isBotPage(chatPage.id) || chatPage.id === GROK_BOT_GUIDE_PAGE || chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === TASKS_PAGE || chatPage.id === LIVE_CHART_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE || isClubAppId(chatPage.id) || chatPage.id === "rockwell-journal" || isResearchPage(chatPage.id)
         ? chatPage.id
         : null;
   const popoutTarget = useMemo<ChatPopoutTarget>(
@@ -3568,6 +3569,8 @@ function PublicChatContent({
                 <PanelErrorBoundary key="trading-desk" name="Trading Desk" {...DESK_FALLBACK}><TradingDesk /></PanelErrorBoundary>
               ) : chatPage!.id === TASKS_PAGE ? (
                 <PanelErrorBoundary key="tasks" name="Tasks page"><AppSiteFrame app="tasks" /></PanelErrorBoundary>
+              ) : chatPage!.id === LIVE_CHART_PAGE ? (
+                <PanelErrorBoundary key="live-chart" name="Live Chart page"><LiveChart /></PanelErrorBoundary>
               ) : chatPage!.id === BALLOONS_PAGE ? (
                 <PanelErrorBoundary key="balloons" name="Gainer Balloons page"><GainerBalloons /></PanelErrorBoundary>
               ) : chatPage!.id === SUPERSTAR_PAGE ? (
@@ -4320,6 +4323,12 @@ export default function PublicChat(props: PublicChatProps) {
     if (wanted === TASKS_PAGE && !props.pane && !!member && !!props.apps?.includes("tasks")) {
       pageLink.current = null;
       showChatPage(TASKS_PAGE);
+      return;
+    }
+    // Live Chart: its link opens only for the account the server gave it to; for anyone else nothing opens.
+    if (wanted === LIVE_CHART_PAGE && !props.pane && !!member && !!props.apps?.includes("live-chart")) {
+      pageLink.current = null;
+      showChatPage(LIVE_CHART_PAGE);
       return;
     }
     // #528: Gainer Balloons' link opens for the members the server gave it to (the Gainers room).

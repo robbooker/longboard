@@ -3,7 +3,7 @@
 ## In plain English
 
 The chat is one app, but it is built in **areas**: Rockwell Journal, Gainers, Booker Stock Club, DMs, TV,
-Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
+Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, the Live Chart, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
 the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, the Goal Grid, the Guided Tour, the Juniper Layout, and the Trading Desk. Each area is a group of files that do
 one job.
@@ -336,6 +336,19 @@ Lives in: `lib/chatTasks*`, `components/chat/tasks/`, `app/api/chat/tasks/`, `sc
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
 | `lib/chatTasksAccess.ts` | Who may open Tasks | Only `lib/chatApps.server.ts` |
+
+Allowed crossings: none.
+
+#### Live chart (`live-chart`)
+
+The live 2-minute chart: who may open it, its bars and studies, and the connection that brings the prices.
+
+Lives in: `lib/liveChart/`, `components/chat/liveChart/`, `app/api/chat/live-chart/`.
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/liveChart/LiveChart.tsx` | The chart, as a page, a card and a pane | Only `PublicChat.tsx` and `cardComponents.tsx` |
+| `lib/liveChart/access.ts` | Who may open the live chart | Only `lib/chatApps.server.ts` |
 
 Allowed crossings: none.
 
