@@ -1,5 +1,9 @@
 [
   { "day": "2026-12-30", "ticker": "AKAN", "file": "2026-12-30/AKAN.webp", "width": 1600, "height": 1176 },
+  { "day": "2026-12-29", "ticker": "GEMI", "file": "2026-12-29/GEMI.webp", "width": 1600, "height": 1138 },
+  { "day": "2026-12-29", "ticker": "SEED", "file": "2026-12-29/SEED.webp", "width": 1600, "height": 1138 },
+  { "day": "2026-12-29", "ticker": "SNTI", "file": "2026-12-29/SNTI.webp", "width": 1600, "height": 1138 },
+  { "day": "2026-12-28", "ticker": "SPPL", "file": "2026-12-28/SPPL.webp", "width": 1600, "height": 1138 },
   { "day": "2026-12-24", "ticker": "AXNX", "file": "2026-12-24/AXNX.webp", "width": 1600, "height": 1053 },
   { "day": "2026-12-24", "ticker": "CLRB", "file": "2026-12-24/CLRB.webp", "width": 1600, "height": 1053 },
   { "day": "2026-12-23", "ticker": "HTCR", "file": "2026-12-23/HTCR.webp", "width": 1600, "height": 984 },
