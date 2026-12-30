@@ -1,12 +1,12 @@
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, Logical, SeriesAttachedParameter, Time } from "lightweight-charts";
-import { canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, indexAt, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Spot } from "@/lib/liveChart/drawings";
+import { canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, indexAt, isShape, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Shape, type Spot } from "@/lib/liveChart/drawings";
 import type { Rgb } from "./plush";
 
-/** What the buttons need to know: the tool in hand, whether a drawing is picked, how many there are, and whether there is a step back. */
-export type Drawn = { tool: Kind | null; picked: boolean; count: number; back: boolean };
-type Place = { symbol: string; candles: () => { t: number }[]; /** The bottom of the prices, in pixels. */ floor: () => number; colors: () => { line: Rgb; back: Rgb }; digits: () => number };
+/** What the buttons need to know: the tool in hand, which drawing is picked, how many there are, and whether there is a step back. */
+export type Drawn = { tool: Kind | null; picked: string | null; count: number; back: boolean };
+type Place = { symbol: string; candles: () => { t: number }[]; /** The bottom of the prices, in pixels. */ floor: () => number; colors: () => { line: Rgb; back: Rgb }; digits: () => number; /** A note was asked for at this point. */ write: (at: Point) => void };
 /** `b` waits for a second click when the first was not a drag. */
-type Action = { grip: Grip; drawing: Drawing; from: Point; at: Spot; index: number; fresh: boolean; moved: boolean; waiting: boolean };
+type Action = { grip: Grip; drawing: Shape; from: Point; at: Spot; index: number; fresh: boolean; moved: boolean; waiting: boolean };
 
 const REACH = 6, THUMB = 16, DRAG = 5;
 const css = ([r, g, b]: Rgb, alpha = 1) => `rgba(${r},${g},${b},${alpha})`;
@@ -24,12 +24,12 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
 
   const x = (t: number) => scale.logicalToCoordinate(indexAt(place.candles(), t) as Logical);
   const y = (price: number) => series.priceToCoordinate(price);
-  function corners({ a, b }: Drawing): [Point, Point] | null {
+  function corners({ a, b }: Shape): [Point, Point] | null {
     const spots = [x(a.t), y(a.price), x(b.t), y(b.price)];
     return spots.some((n) => n === null) ? null : [{ x: spots[0]!, y: spots[1]! }, { x: spots[2]!, y: spots[3]! }];
   }
   /** Those kept, with the one in hand as it is now. */
-  const all = () => {
+  const all = (): Drawing[] => {
     const kept = drawingsOf(symbol);
     if (!action) return kept;
     const { drawing, fresh } = action;
@@ -38,7 +38,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   function tell() {
     const list = drawingsOf(symbol);
     if (picked && !action && !list.some(({ id }) => id === picked)) picked = null;
-    told({ tool, picked: picked !== null, count: list.length, back: canUndo(symbol) });
+    told({ tool, picked, count: list.length, back: canUndo(symbol) });
     redraw();
   }
   /** While something is drawn or moved the chart itself stays still. */
@@ -46,7 +46,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     const free = !tool && !action;
     chart.applyOptions({ handleScroll: { pressedMouseMove: free, horzTouchDrag: free, vertTouchDrag: false } });
     box.style.touchAction = free ? "" : "none";
-    box.style.cursor = tool ? "crosshair" : "";
+    box.style.cursor = tool === "text" ? "text" : tool ? "crosshair" : "";
   }
 
   const point = (event: PointerEvent): Point => {
@@ -60,10 +60,10 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     const index = Math.round(logical);
     return { index, at: { t: timeAt(place.candles(), index), price } };
   }
-  function under(p: Point, reach: number): { drawing: Drawing; grip: Grip } | null {
+  function under(p: Point, reach: number): { drawing: Shape; grip: Grip } | null {
     if (!inside(p)) return null;
     // The picked one first, then the newest.
-    const list = [...all()].sort((one, two) => Number(one.id === picked) - Number(two.id === picked));
+    const list = all().filter(isShape).sort((one, two) => Number(one.id === picked) - Number(two.id === picked));
     for (const drawing of list.reverse()) {
       const at = corners(drawing);
       const grip = at && gripAt(drawing.kind, p, ...at, reach);
@@ -77,6 +77,19 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     set("pointermove", moved as EventListener);
     set("pointerup", letGo as EventListener);
     set("pointercancel", dropped);
+  }
+  /** Waits for the press that says where a note goes to end. */
+  function pen(on: boolean) {
+    const set = on ? window.addEventListener : window.removeEventListener;
+    set("pointerup", landed as EventListener);
+    set("pointercancel", landed as EventListener);
+  }
+  function landed(event: PointerEvent) {
+    if (!event.isPrimary) return;
+    pen(false);
+    if (event.type !== "pointerup" || tool !== "text") return;
+    take(null);
+    place.write(point(event));
   }
   function start(next: Action) {
     action = next;
@@ -120,6 +133,11 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     if (action || !inside(p)) return;
     const here = spot(p);
     if (!here) return;
+    if (tool === "text") {
+      // On letting go: until then a press would take the keyboard away from the note again.
+      mine = true;
+      return pen(true);
+    }
     if (tool) {
       mine = true;
       const { at, index } = here;
@@ -157,6 +175,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     else if (!action.waiting) done();
   }
   function key(event: KeyboardEvent) {
+    if (event.defaultPrevented) return;
     if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
     if (event.key === "Escape" && (action || tool || picked)) {
       dropped();
@@ -168,7 +187,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   }
   // A thumb on a drawing is not the chart's: held still, it would turn the chart to reading candles and leave it there.
   const mineAlone = (event: TouchEvent) => {
-    if (!action) return;
+    if (!action && tool !== "text") return;
     event.stopPropagation();
     if (event.cancelable) event.preventDefault();
   };
@@ -209,7 +228,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
           ctx.rect(0, 0, scale.width() * rx, place.floor() * ry);
           ctx.clip();
           ctx.lineCap = ctx.lineJoin = "round";
-          for (const drawing of all()) {
+          for (const drawing of all().filter(isShape)) {
             const at = corners(drawing);
             if (!at) continue;
             const chosen = drawing.id === picked;
@@ -243,7 +262,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
       }),
     }],
     // A level says its price on the price scale.
-    priceAxisViews: () => all().filter(({ kind }) => kind === "level").map(({ a }) => ({
+    priceAxisViews: () => all().filter(isShape).filter(({ kind }) => kind === "level").map(({ a }) => ({
       coordinate: () => y(a.price) ?? -100,
       text: () => a.price.toFixed(place.digits()),
       textColor: () => css(place.colors().back),
@@ -261,6 +280,12 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
 
   return {
     take,
+    /** Pick one, as a click on it does. */
+    pick(id: string) {
+      take(null);
+      picked = id;
+      tell();
+    },
     remove,
     /** One step back: the last thing drawn, moved or deleted. */
     undo() {
@@ -272,6 +297,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     took: () => mine,
     end() {
       follow(false);
+      pen(false);
       deaf();
       box.removeEventListener("pointerdown", pressed, true);
       for (const name of ["touchstart", "touchmove"] as const) box.removeEventListener(name, mineAlone, true);

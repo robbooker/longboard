@@ -3,9 +3,10 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { AutoscaleInfo, CustomSeriesOptions, Logical, LogicalRange, MouseEventParams, Time, UTCTimestamp } from "lightweight-charts";
 import { easternClock, easternDay, SYMBOL, symbolOf, todayWithStudies, type Candle } from "@/lib/liveChart/bars";
 import { watchChart, type Chart, type Status } from "@/lib/liveChart/watch";
-import type { Kind } from "@/lib/liveChart/drawings";
+import type { Kind, Point } from "@/lib/liveChart/drawings";
 import { CardPlace } from "../cards/cardPlace";
 import { handDrawings, type Drawn } from "./draw";
+import Notes, { type Pen } from "./Notes";
 import { MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
 import s from "./LiveChart.module.css";
 
@@ -14,7 +15,7 @@ type Now = { price: number; sma: number | null; vwap: number | null; ema: number
 type Shown = Record<Study, boolean>;
 /** The candle being read: under the pointer, or held by a tap or the buttons. */
 type Reading = { candle: Candle; held: boolean };
-type Hooks = { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void };
+type Hooks = { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void; write: (at: Point) => void };
 const RETRY_MS = 5_000;
 /** The Willy strip is never lower than this, and never takes the candles under this share of the height. */
 const STRIP_MIN = 64, CANDLE_SHARE = 0.47;
@@ -184,6 +185,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     floor: () => box.clientHeight - scale.height() - scene.volume - scene.strip,
     colors: () => ({ line: scene.colors.draw, back: scene.colors.back }),
     digits: () => scene.digits,
+    write: hooks.write,
   }, hooks.drawn);
   const moved = (event: MouseEventParams<Time>) => {
     const at = index(event);
@@ -374,11 +376,12 @@ const ICONS = {
   line: "M6.5 17.5l11-11M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   level: "M3 12h6M15 12h6M12 14.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z",
   box: "M5 6.5h14v11H5z",
+  text: "M5 8V5h14v3M12 5v14M9 19h6",
   undo: "M9 14L4.5 9.5 9 5M5 9.5h9a5.5 5.5 0 0 1 0 11h-3",
   bin: "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 11v5M13.7 11v5",
 } as const;
 const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
-const TOOLS: [Kind, string][] = [["line", "Trend line"], ["level", "Price level"], ["box", "Box"]];
+const TOOLS: [Kind, string][] = [["line", "Trend line"], ["level", "Price level"], ["box", "Box"], ["text", "Text"]];
 
 /** The stock's symbol, which opens a box to type another one in. Enter shows it; Escape, or leaving the box, changes nothing. */
 function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string) => void }) {
@@ -435,7 +438,9 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const [reading, setReading] = useState<Reading | null>(null);
   const [away, setAway] = useState(false);
   const [drawing, setDrawing] = useState(false);
-  const [drawn, setDrawn] = useState<Drawn>({ tool: null, picked: false, count: 0, back: false });
+  const [drawn, setDrawn] = useState<Drawn>({ tool: null, picked: null, count: 0, back: false });
+  const pen = useRef<Pen>(null);
+  const [writing, setWriting] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [on, setOn] = useState<Shown>(allOn);
   const chosen = useRef(on);
@@ -466,6 +471,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         read: (next) => setReading((before) => (before && next && same(before.candle, next.candle) && before.held === next.held ? before : next)),
         away: setAway,
         drawn: setDrawn,
+        write: (at) => pen.current?.write(at),
       }, chosen.current));
       const end = watchChart(symbol, {
         draw(data, change) {
@@ -508,6 +514,8 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   // The numbers beside the names are the newest ones, or those of the candle being read.
   const at = now && (read ? { ...read, volume: read.v } : now);
   const counted = !now ? null : read ? read.t : now.counted !== now.at ? now.counted : null;
+  /** One drawing is picked, or a note is being written: the bin is for that one. */
+  const one = writing || drawn.picked !== null;
   const chip = (id: Study, name: string, value?: string | null, more?: string | null) => (
     <button type="button" className={s.chip} data-study={id} aria-pressed={on[id]} onClick={() => flip(id)}>
       <i aria-hidden="true" />{name}{value && <b>{value}</b>}{more && <span className={s.extra}>{more}</span>}
@@ -530,6 +538,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         </div>
         {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol}. Check the symbol.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
       </div>
+      {now && <Notes key={symbol} ref={pen} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}
       <div className={s.head} data-part="head">
         <header className={s.top}>
           <SymbolPicker symbol={symbol} pick={setSymbol} />
@@ -544,8 +553,10 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
               <button key={kind} type="button" aria-label={name} title={name} aria-pressed={drawn.tool === kind} onClick={() => made.current?.hand.take(drawn.tool === kind ? null : kind)}><Icon name={kind} /></button>
             ))}
             {drawing && <button type="button" aria-label="Undo" title="Undo" disabled={!drawn.back} onClick={() => made.current?.hand.undo()}><Icon name="undo" /></button>}
-            {(drawing || drawn.picked) && (
-              <button type="button" aria-label={drawn.picked ? "Delete this drawing" : "Delete all drawings"} title={drawn.picked ? "Delete this drawing" : "Delete all drawings"} disabled={!drawn.count} onClick={() => made.current?.hand.remove()}><Icon name="bin" /></button>
+            {(drawing || one) && (
+              // While a note is written the press must not take the keyboard from it: that would finish it, and the bin would then mean all of them.
+              <button type="button" aria-label={one ? "Delete this drawing" : "Delete all drawings"} title={one ? "Delete this drawing" : "Delete all drawings"} disabled={!drawn.count && !writing}
+                onMouseDown={(event) => { if (writing) event.preventDefault(); }} onClick={() => { if (!pen.current?.drop()) made.current?.hand.remove(); }}><Icon name="bin" /></button>
             )}
           </div>
         )}

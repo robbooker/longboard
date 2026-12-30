@@ -1,13 +1,21 @@
-// What is drawn on the live chart by hand: trend lines, price levels and boxes. A drawing is held by
-// time and price, so it stays on its candles as the chart moves. Each stock has its own, kept on
-// this device and shared by every chart open on it.
+// What is put on the live chart by hand: trend lines, price levels, boxes and text notes. A shape is
+// held by time and price, so it stays on its candles as the chart moves. A note is held by its place
+// in the chart's window, so it stays where it was left until someone moves it. Each stock has its
+// own, kept on this device and shared by every chart open on it.
 import { CANDLE } from "./bars";
 
-export const KINDS = ["line", "level", "box"] as const;
-export type Kind = (typeof KINDS)[number];
+export const SHAPES = ["line", "level", "box"] as const;
+/** The longest a note can be. */
+export const NOTE_LENGTH = 500;
 export type Spot = { t: number; price: number };
 /** A level uses only the price of `a`. */
-export type Drawing = { id: string; kind: Kind; a: Spot; b: Spot };
+export type Shape = { id: string; kind: (typeof SHAPES)[number]; a: Spot; b: Spot };
+/** `x` and `y` are pixels from the chart's top left corner, and `w` the widest its box may be, so nothing but a hand changes where it stands. */
+export type Note = { id: string; kind: "text"; text: string; x: number; y: number; w: number };
+export type Drawing = Shape | Note;
+export type Kind = Drawing["kind"];
+export const isShape = (one: Drawing): one is Shape => one.kind !== "text";
+export const isNote = (one: Drawing): one is Note => one.kind === "text";
 export type Point = { x: number; y: number };
 /** The part of a drawing under a pointer: one of its corners, or the whole of it. */
 export type Grip = "a" | "b" | "all";
@@ -47,7 +55,7 @@ function fromLine(p: Point, a: Point, b: Point): number {
 }
 
 /** The part of a drawing within `reach` pixels of `p`, or null. `a` and `b` are where its corners are on the screen. */
-export function gripAt(kind: Kind, p: Point, a: Point, b: Point, reach: number): Grip | null {
+export function gripAt(kind: Shape["kind"], p: Point, a: Point, b: Point, reach: number): Grip | null {
   if (kind === "level") return Math.abs(p.y - a.y) <= reach ? "all" : null;
   if (far(p, a) <= reach + 2) return "a";
   if (far(p, b) <= reach + 2) return "b";
@@ -58,11 +66,13 @@ export function gripAt(kind: Kind, p: Point, a: Point, b: Point, reach: number):
 }
 
 const KEPT = "liveChart.drawings";
-const number = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const spot = (value: unknown): value is Spot => !!value && number((value as Spot).t) && number((value as Spot).price);
+const pixels = (value: unknown) => number(value) && value >= 0;
 const drawing = (value: unknown): value is Drawing => {
   const d = value as Drawing | null;
-  return !!d && typeof d.id === "string" && KINDS.includes(d.kind) && spot(d.a) && spot(d.b);
+  if (!d || typeof d.id !== "string") return false;
+  return isNote(d) ? typeof d.text === "string" && pixels(d.x) && pixels(d.y) && pixels(d.w) : SHAPES.includes(d.kind) && spot(d.a) && spot(d.b);
 };
 
 function everything(): Record<string, unknown> {
