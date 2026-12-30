@@ -11,9 +11,9 @@ export const YEARLY_PRICES_FROM_ISO = "2027-01-01T06:00:00Z";
 /** The one-time Payment Links: the club for $1 (the same as the briefing's offer), and the Inner Circle alone for $99. */
 export const CLUB_PAYMENT_LINK = "https://buy.stripe.com/4gMeVd8iF3Vjdie0yy4Vy07";
 export const UPGRADE_PAYMENT_LINK = "https://buy.stripe.com/6oU8wP9mJgI55PM0yy4Vy08";
-/** The yearly Payment Links, made by Liz in Stripe. Null until we have them: then nobody is offered a button to pay. */
-export const YEARLY_CLUB_PAYMENT_LINK: string | null = null;
-export const YEARLY_UPGRADE_PAYMENT_LINK: string | null = null;
+/** The yearly Payment Links, made by Liz in Stripe: the club with the Inner Circle as the tick box, and the Inner Circle alone. Null: nobody is offered a button to pay. */
+export const YEARLY_CLUB_PAYMENT_LINK: string | null = "https://buy.stripe.com/fZu8wP9mJfE1fqmgxw4Vy09";
+export const YEARLY_UPGRADE_PAYMENT_LINK: string | null = "https://buy.stripe.com/6oUdR956tajH5PM1CC4Vy0a";
 
 export type ClubPricing = {
   yearly: boolean;
