@@ -155,10 +155,32 @@ describe("live chart price feed", () => {
     expect(asked.slice(2).map((q) => q.symbols)).toEqual([["DFLI", "AAPL"], ["DFLI"]]);
   });
 
-  it("splits more stocks than one question can name", async () => {
-    for (let i = 0; i < 251; i++) subscribe(`S${i}`, () => {});
+  it("splits more stocks than one question can name, and one refused part leaves the others their prices", async () => {
+    const heard: FeedMessage[] = [];
+    subscribe("S0", (m) => heard.push(m));
+    for (let i = 1; i < 251; i++) subscribe(`S${i}`, () => {});
     await go(ROUND);
     expect(asked.slice(1).map((q) => q.symbols.length)).toEqual([250, 1]);
+    answer = (symbols) => (symbols.length === 1 ? 500 : symbols.map((s) => snap(s, 7)));
+    await go(4 * ROUND);
+    expect(asked).toHaveLength(11);
+    expect([pricesIn(heard).slice(-4), heard.filter((m) => m.type === "feed").at(-1)]).toEqual([[7, 7, 7, 7], { type: "feed", up: true }]);
+  });
+
+  it("never runs twice at once, whoever leaves and comes back meanwhile", async () => {
+    // Leaves while the answer is on its way, and somebody else comes.
+    subscribe("DFLI", () => {})();
+    subscribe("DFLI", () => {})();
+    expect(vi.getTimerCount()).toBe(2); // only the two time limits of what was given up
+    // Leaves while being told a price.
+    let leave = () => {};
+    leave = subscribe("DFLI", (m) => { if (m.type === "price") leave(); });
+    await go(0);
+    expect(vi.getTimerCount()).toBe(0);
+    asked = [];
+    subscribe("AAPL", () => {});
+    await go(4 * ROUND);
+    expect(asked).toHaveLength(5);
   });
 
   it("does not take an old price or minute for news", async () => {
@@ -200,6 +222,8 @@ describe("live chart price feed", () => {
     await go(5_001);
     expect([asked.length, asked[0].signal.aborted]).toEqual([2, true]);
     leave();
+    await go(0);
+    expect(vi.getTimerCount()).toBe(0);
     await go(60_000);
     expect(asked).toHaveLength(2);
   });
@@ -420,11 +444,37 @@ describe("live chart routes", () => {
 
   it("opens for the Inner Circle and above", async () => {
     vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [] })));
     const { GET } = await import("@/app/api/chat/live-chart/route");
+    const { GET: stream } = await import("@/app/api/chat/live-chart/stream/route");
     for (const access of [{ member: ["bsc-inner-circle"] }, { member: ["ic"] }, { shortscout: true }, { longboard: true }, { admin: true }, { shortscoutMember: true, member: ["club-room", "bsc-inner-circle"] }]) {
       mock.auth = signedIn(access);
-      expect((await GET(request("?part=today"))).status, JSON.stringify(access)).toBe(200);
+      const prices = await stream(request());
+      expect([(await GET(request("?part=today"))).status, prices.status, prices.headers.get("content-type")], JSON.stringify(access)).toEqual([200, 200, "text/event-stream; charset=utf-8"]);
+      await prices.body!.cancel();
     }
+  });
+
+  it("keeps one account from asking without end, and nobody else notices", async () => {
+    vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [] })));
+    const { GET } = await import("@/app/api/chat/live-chart/route");
+    const { GET: stream } = await import("@/app/api/chat/live-chart/stream/route");
+    const other = { ...signedIn({ longboard: true }), user: { id: "00000000-0000-4000-8000-0000000000b2" } };
+    mock.auth = signedIn({ longboard: true });
+    for (let i = 0; i < 120; i++) expect((await GET(request("?part=today"))).status).toBe(200);
+    expect(mock.aggs).toHaveBeenCalledTimes(1); // all within two seconds: one read serves them
+    const open = [];
+    for (let i = 0; i < 30; i++) open.push(await stream(request()));
+    expect([(await GET(request("?part=today"))).status, (await stream(request())).status, open.at(-1)!.status]).toEqual([429, 429, 200]);
+    mock.auth = other;
+    const theirs = await stream(request());
+    expect([(await GET(request("?part=today"))).status, theirs.status]).toEqual([200, 200]);
+    mock.auth = signedIn({ longboard: true });
+    await open[0].body!.cancel();
+    const again = await stream(request());
+    expect(again.status).toBe(200);
+    for (const response of [...open.slice(1), theirs, again]) await response.body!.cancel();
   });
 
   it("gives the bars, last month's pivot, the missed ones and, once loaded, only today's minutes", async () => {
@@ -435,9 +485,14 @@ describe("live chart routes", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.json()).toEqual({ symbol: "DFLI", day: "2026-12-30", now: OPEN, pivot: 2, missed: [{ price: 25, month: "Dec 23" }], candles: [[OPEN, 1, 2, 1, 2, 7]], minutes: [[OPEN, 1, 2, 1, 2, 7]] });
     expect(mock.aggs.mock.calls).toEqual([["DFLI", 2, "minute", "2026-11-30", "2026-12-29"], ["DFLI", 1, "hour", "2023-11-26", "2026-12-30"], ["DFLI", 1, "minute", "2026-12-30", "2026-12-30"]]);
+    // Today's minutes are shared for two seconds, then read again; the days before are read once.
     await GET(request("?part=today"));
+    expect(mock.aggs).toHaveBeenCalledTimes(3);
+    vi.setSystemTime(OPEN + 2_000);
+    await GET(request("?part=today"));
+    vi.setSystemTime(OPEN + 4_000);
     await GET(request());
-    expect(mock.aggs).toHaveBeenCalledTimes(5); // the days before are read once
+    expect(mock.aggs).toHaveBeenCalledTimes(5);
   });
 
   it("reads any stock, keeps each one's days before apart, and refuses what is not a symbol", async () => {
@@ -447,6 +502,7 @@ describe("live chart routes", () => {
     mock.auth = signedIn({ longboard: true });
     expect(await (await GET(request("?symbol=brk-b"))).json()).toMatchObject({ symbol: "BRK.B" });
     expect(await (await GET(request("?symbol=AAPL"))).json()).toMatchObject({ symbol: "AAPL" });
+    vi.setSystemTime(OPEN + 2_000);
     await GET(request("?symbol=BRK.B"));
     await GET(request("?symbol=AAPL&part=today"));
     expect(mock.aggs.mock.calls.map(([symbol, , span]) => `${symbol} ${span}`)).toEqual(["BRK.B minute", "BRK.B hour", "BRK.B minute", "AAPL minute", "AAPL hour", "AAPL minute", "BRK.B minute", "AAPL minute"]);

@@ -70,24 +70,25 @@ async function round() {
   const limit = setTimeout(() => request.abort(), LIMIT_MS);
   const symbols = [...stocks.keys()], parts: string[][] = [];
   for (let i = 0; i < symbols.length; i += AT_ONCE) parts.push(symbols.slice(i, i + AT_ONCE));
+  // Each question by itself: one that fails leaves the other stocks their prices.
+  const answers = await Promise.allSettled(parts.map((part) => ask(part, request.signal)));
+  clearTimeout(limit);
+  if (asking !== request) return;
   let wait = EVERY_MS;
-  try {
-    const answers = await Promise.all(parts.map((part) => ask(part, request.signal)));
-    if (asking !== request) return;
+  const refused = answers.every((answer) => answer.status === "rejected") ? (answers[0] as PromiseRejectedResult).reason : null;
+  if (refused === null) {
     failures = 0;
     setUp(true);
-    answers.flat().forEach(tell);
-  } catch (error) {
-    if (asking !== request) return;
+    for (const answer of answers) if (answer.status === "fulfilled") answer.value.forEach(tell);
+  } else {
     // One slow answer is no reason to tell anyone.
     if (failures) setUp(false);
     // The status alone, never the address or what was sent.
-    else console.error("live_chart_feed", error instanceof Error && /^\d{3}$/.test(error.message) ? error.message : "failed");
+    else console.error("live_chart_feed", refused instanceof Error && /^\d{3}$/.test(refused.message) ? refused.message : "failed");
     wait = RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)];
-  } finally {
-    clearTimeout(limit);
   }
-  next = setTimeout(round, Math.max(0, started + wait - Date.now()));
+  // The last one may have left while being told.
+  if (asking === request) next = setTimeout(round, Math.max(0, started + wait - Date.now()));
 }
 
 /** Hear every message about one stock until the returned function is called. */

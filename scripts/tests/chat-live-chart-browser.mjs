@@ -276,11 +276,12 @@ try {
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.drawings')).DFLI[3]?.text === 'Failed twice, now under VWAP');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction((s) => document.querySelector(`${s} [data-note]`)?.textContent === 'Failed twice, now under VWAP', {}, CHART);
-  // Another size of window does not move it either.
-  const held = await note(), { width, height } = page.viewport();
+  // Another size of window does not move it within the chart either.
+  const within = () => page.$eval(`${CHART} [data-note]`, (e, s) => { const r = e.getBoundingClientRect(), c = document.querySelector(s).getBoundingClientRect(); return [r.x - c.x, r.y - c.y, r.width, r.height].map(Math.round); }, CHART);
+  const held = await within(), { width, height } = page.viewport();
   await page.setViewport({ width: width + 140, height: height + 90 });
   await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width > w + 40, {}, CHART, place.w);
-  assert.deepEqual(await note(), held, 'only a hand moves a note');
+  assert.deepEqual(await within(), held, 'only a hand moves a note');
   await page.setViewport({ width, height });
   await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.w);
   // The bin, while a note is being written, throws away that note and nothing else.
@@ -312,10 +313,12 @@ try {
   const CLUB = ['club-room', 'gainers', 'reader'];
   const opens = async () => {
     const ivy = await signedIn(1, 'Ivy Inner', [...CLUB, 'bsc-inner-circle']);
+    // Nobody is watching by now: she starts from these, not from the later times used above.
+    say({ ev: 'AM', sym: 'DFLI', s: (Math.floor(Date.now() / MINUTE) - 1) * MINUTE, o: 3.41, h: 3.44, l: 3.4, c: 3.43, v: 60_000 });
+    price(3.44);
     await ivy.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
     await ivy.waitForSelector(`${CHART} [data-live-price]`);
     assert(await ivy.$(ROW), 'an Inner Circle member has the row');
-    say({ ev: 'AM', sym: 'DFLI', s: (Math.floor(Date.now() / MINUTE) - 1) * MINUTE, o: 3.41, h: 3.44, l: 3.4, c: 3.43, v: 60_000 });
     price(3.446);
     await shown(ivy, '3.446');
     if (!shots) return;
@@ -345,7 +348,7 @@ try {
   };
   const staysShut = async () => {
     const cleo = await signedIn(2, 'Cleo Club', CLUB);
-    await cleo.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
+    await cleo.goto(`${base}/chat?room=club&page=live-chart`, { waitUntil: 'domcontentloaded' });
     await cleo.waitForSelector('#chat-room-navigation a[data-chat-app]', { visible: true });
     await cleo.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
     assert.equal(await cleo.$(ROW), null, 'a club-only member has no Live Chart row');
