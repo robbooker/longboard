@@ -473,3 +473,53 @@ describe("the access rule", () => {
     expect([disputeLabel({ dispute_status: "under_review", dispute_hold: "open" }), disputeLabel({ dispute_status: "won" }), disputeLabel({ dispute_status: "lost", dispute_hold: "lost" }), disputeLabel({ dispute_status: "warning_closed", dispute_inquiry: true }), disputeLabel({ dispute_status: null })]).toEqual(["open", "won", "lost", "closed", null]);
   });
 });
+
+describe("yearly club and Inner Circle on one invoice", () => {
+  const lines = [{ ...club, amount: 9900 }, { ...ic, amount: 29900 }];
+  const yearly = (cancel = false) => subscription({ cancel_at_period_end: cancel, items: { data: lines.map((line) => ({
+    price: { id: line.priceId, product: line.productId, unit_amount: line.amount }, current_period_end: nowS() + DAY * 365,
+  })) } });
+  const refund = (amount: number) => event("charge.refunded", {
+    id: "ch_year", invoice: "in_year", amount: 39800, amount_refunded: amount, refunded: amount === 39800,
+  });
+  const sent: string[] = [];
+  beforeEach(async () => {
+    m.api = fakeApi({ lineItems: async () => lines, subscription: async () => yearly() });
+    await deliver(event("checkout.session.completed", checkout({ mode: "subscription", subscription: "sub_test_club", invoice: "in_year", amount_total: 39800, payment_intent: null })));
+    sent.length = 0;
+    process.env.RESEND_API_KEY = "re_synthetic_never_real";
+    process.env.MEMBERS_FROM_EMAIL = "Booker Stock Club <club@example.test>";
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const mail = JSON.parse(String(init.body));
+      sent.push(mail.text);
+      return new Response("{}", { status: 200 });
+    }));
+  });
+  for (const amount of [39800, 29900, 9900]) {
+    it(`ends only the refunded shares for ${amount} cents and alerts once`, async () => {
+      const payload = refund(amount);
+      await deliver(payload);
+      await deliver(payload);
+      await deliver(refund(amount));
+      await deliver(event("customer.subscription.updated", yearly()));
+      await deliver(event("invoice.paid", { id: "in_second", subscription: "sub_test_club", amount_paid: 39800 }));
+      expect(m.mem.purchases.map((row) => row.refunded_amount)).toEqual([amount === 29900 ? 0 : 9900, amount === 9900 ? 0 : 29900]);
+      expect(m.mem.activeKeys("buyer@example.test")).toEqual(amount === 39800 ? [] : amount === 29900 ? ALL.slice(1) : [ALL[0]]);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain(amount === 39800 ? "cancel the subscription" : "remove the refunded item");
+      expect(sent[0]).toContain("https://dashboard.stripe.com/test/subscriptions/sub_test_club");
+    });
+  }
+  it("skips the refund alert when already set to cancel", async () => {
+    await deliver(event("customer.subscription.updated", yearly(true)));
+    await deliver(refund(39800));
+    expect(sent).toEqual([]);
+  });
+  it("holds both purchases during a chargeback and restores both on a win", async () => {
+    const claim = dispute({ amount: 39800, payment_intent: null, charge: { id: "ch_year", invoice: "in_year" } });
+    await deliver(event("charge.dispute.created", claim));
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual([]);
+    await deliver(event("charge.dispute.closed", { ...claim, status: "won" }));
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(ALL);
+  });
+});

@@ -1,7 +1,7 @@
 import { isEntitlementKey, normalizeEmail } from "@/lib/memberAccess";
 import type { MemberDispute, MemberPerson, MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } from "@/lib/members/types";
 import { parseUpgradeRef } from "@/lib/members/upgrade";
-import { DISPUTE_FINAL, disputeNoticeKind, governingDispute, isInquiry, purchaseDisputeHold, type DisputeNotice } from "@/lib/members/disputes";
+import { DISPUTE_FINAL, disputeNoticeKind, governingDispute, isInquiry, purchaseDisputeHold, type DisputeNotice, type RefundNotice } from "@/lib/members/disputes";
 
 /**
  * #384: what each Stripe event does to the members tables. Pure logic over a MemberStore and a
@@ -11,16 +11,20 @@ import { DISPUTE_FINAL, disputeNoticeKind, governingDispute, isInquiry, purchase
  *   checkout.session.completed, checkout.session.async_payment_succeeded
  *     -> the buyer (by email) and the purchase; entitlements when paid. A client_reference_id
  *        that is a webinar registration's id links the purchase to it (never affects access).
- *        A one-time checkout with an add-on ticked (BSC Inner Circle on the club's Payment Link)
+ *        A checkout with an add-on ticked (BSC Inner Circle on the club's Payment Link)
  *        also gets one add-on purchase per other mapped product, under the main one.
  *   customer.subscription.created / updated / deleted
- *     -> status and billing period; access follows them.
+ *     -> choose the club first in either item order. Mirror status and billing periods on
+ *        subscription add-ons. Remove or restore access as items leave or return.
+ *        A checkout that names another member moves the grants with the purchase.
  *   invoice.paid            -> a renewal: the period moves on, access is extended.
- *   invoice.payment_failed  -> past_due: access stays until the period end + grace, while Stripe
- *                              retries; if Stripe finally cancels, subscription.deleted ends it.
+ *   invoice.payment_failed  -> past_due: after a failed renewal access stays until the end of the
+ *                              last paid period + grace, while Stripe retries; a first payment
+ *                              that fails opens nothing. subscription.deleted ends it.
  *   charge.refunded         -> a full refund ends the purchase's access (and its add-ons'); a
  *                              partial one ends each add-on it fully covers (e.g. the $99 only)
- *                              and is otherwise recorded on the main purchase.
+ *                              and records the rest on the main purchase. A full item refund on a
+ *                              running subscription alerts the team to stop future charges.
  *   charge.dispute.created / updated / closed / funds_withdrawn / funds_reinstated
  *                           -> a chargeback: recorded on the purchase the charge paid for (and its
  *                              same-checkout add-ons, paid by the same charge); their access is off
@@ -66,7 +70,7 @@ export const ADDON_PRODUCT_KEYS: ReadonlySet<string> = new Set(["bsc-inner-circl
 export const CLUB_ENTITLEMENT_KEY = "club-room";
 
 /**
- * A one-time checkout above this (cents) may carry an add-on: if Stripe's line items can't be read
+ * A checkout above this (cents) may carry an add-on: if Stripe's line items can't be read
  * for it, the webhook fails (Stripe retries) rather than record the club alone. The $1 club alone
  * stays tolerant, as before.
  */
@@ -105,6 +109,7 @@ type Deps = {
   upgrades?: Set<string>;
   /** Filled with the chargeback alerts this event asks for, sent to the team after the database work. */
   disputes?: DisputeNotice[];
+  refunds?: RefundNotice[];
 };
 
 /** STRIPE_PRODUCT_MAP="price_123:booker-stock-club,prod_456:booker-stock-club" (table rows work too). */
@@ -129,12 +134,27 @@ export async function handleStripeEvent(event: StripeLike, deps: Deps): Promise<
   };
   if ((await store.claimEvent(record)) === "duplicate") return { status: "duplicate", outcome: "already_processed" };
   try {
-    const outcome = await route(event, object, deps);
+    const outcome = await routeAgainAfterRace(event, object, deps);
     await store.finishEvent(event.id, { outcome });
     return { status: outcome === "ignored" ? "ignored" : "processed", outcome };
   } catch (error) {
     await store.finishEvent(event.id, { error: error instanceof Error ? error.message.slice(0, 500) : "failed" }).catch(() => {});
     throw error;
+  }
+}
+
+/**
+ * One checkout sends several events at once, handled side by side: the one that loses a race to
+ * create a row finds it when it looks again. Every write is safe to repeat; each pass can lose at
+ * most one more race (the purchase, the add-on, then their access rows).
+ */
+async function routeAgainAfterRace(event: StripeLike, object: Obj, deps: Deps): Promise<string> {
+  for (let pass = 1; ; pass += 1) {
+    try {
+      return await route(event, object, deps);
+    } catch (error) {
+      if (pass > 5 || !/duplicate key/i.test(error instanceof Error ? error.message : "")) throw error;
+    }
   }
 }
 
@@ -149,9 +169,9 @@ async function route(event: StripeLike, object: Obj, deps: Deps): Promise<string
       return subscriptionChanged(event, object, deps);
     case "invoice.paid":
     case "invoice.payment_succeeded":
-      return invoicePaid(event, object, deps);
+      return invoiceChanged(event, object, deps, true);
     case "invoice.payment_failed":
-      return invoiceFailed(event, object, deps);
+      return invoiceChanged(event, object, deps, false);
     case "charge.refunded":
       return chargeRefunded(event, object, deps);
     case "charge.dispute.created":
@@ -204,19 +224,44 @@ function addonsOf(keyed: { item: LineItem; key: string | null }[], mainKey: stri
   return [...byKey.values()];
 }
 
+/** A missing or partial list is not evidence that Stripe removed an item. */
+function subscriptionItems(sub: Obj) {
+  const list = obj(sub.items);
+  if (!Array.isArray(list.data) || list.has_more) return [];
+  const items = list.data.map((value: unknown) => {
+    const raw = obj(value);
+    const price = obj(raw.price);
+    const unit = num(price.unit_amount);
+    return { raw, priceId: idOf(raw.price), productId: idOf(price.product), amount: unit === null ? null : unit * (num(raw.quantity) ?? 1) };
+  });
+  return items.every((item) => item.priceId || item.productId) ? items : [];
+}
+
+async function splitItems<T extends LineItem>(deps: Deps, items: T[]) {
+  const keyed = await Promise.all(items.map(async (item) => ({ item, key: await itemProduct(deps, item) })));
+  const main = keyed.filter(({ key }) => !key || !ADDON_PRODUCT_KEYS.has(key));
+  return { keyed, candidates: main.length ? main : keyed };
+}
+
+/** Newer Stripe versions schedule a cancellation with a date instead of the period-end flag. */
+function endsWithPeriod(sub: Obj, item: Obj) {
+  const at = num(sub.cancel_at);
+  const end = num(item.current_period_end) ?? num(sub.current_period_end);
+  return at !== null && end !== null && at <= end;
+}
+
 /** Subscription fields across API versions (the period moved onto the items in 2025). */
-function subscriptionFields(sub: Obj, deleted = false) {
-  const item = obj((obj(sub.items).data as unknown[] | undefined)?.[0]);
+function subscriptionFields(sub: Obj, item: Obj, deleted = false) {
   const price = obj(item.price);
   const status = deleted ? "canceled" : (str(sub.status) ?? "incomplete");
   return {
     status,
     current_period_start: time(sub.current_period_start ?? item.current_period_start),
     current_period_end: time(sub.current_period_end ?? item.current_period_end),
-    cancel_at_period_end: sub.cancel_at_period_end === true,
+    cancel_at_period_end: sub.cancel_at_period_end === true || endsWithPeriod(sub, item),
     canceled: status === "canceled",
     canceled_at: time(sub.canceled_at ?? sub.ended_at),
-    stripe_price_id: str(price.id),
+    stripe_price_id: idOf(item.price),
     stripe_product_id: idOf(price.product),
     amount: num(price.unit_amount),
     currency: str(price.currency) ?? str(sub.currency),
@@ -301,18 +346,41 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
       }
     }
   }
-  // One item (the usual club checkout): no add-on possible, so no extra lookups.
-  const keyed = items.length > 1 ? await Promise.all(items.map(async (item) => ({ item, key: await itemProduct(deps, item) }))) : items.map((item) => ({ item, key: null as string | null }));
-  // The main purchase comes from the items that aren't add-ons, whatever order Stripe lists them in.
-  const mainItems = keyed.filter(({ key }) => !(key && ADDON_PRODUCT_KEYS.has(key)));
-  const candidates = mainItems.length ? mainItems : keyed;
+  const total = num(s.amount_total);
+  const recurring = kind === "subscription";
+  // A line list that exceeds the checkout total cannot reliably identify what was bought.
+  const unreadable = !items.length || items.some((item) => !item.priceId && !item.productId) ||
+    (total !== null && items.reduce((sum, item) => sum + (item.amount ?? 0), 0) > total);
+  const stale = recurring && existing && isStale(existing, event);
+  const needsState = !existing || (!stale && existing.status === "incomplete");
+  let sub: Obj | null = null;
+  if (recurring && (needsState || unreadable)) {
+    sub = obj(s.subscription).items ? obj(s.subscription) : subscriptionId && deps.api ? await deps.api.subscription(subscriptionId).catch(() => null) : null;
+    if (unreadable) {
+      items = subscriptionItems(sub ?? {});
+      if (!items.length && total !== null && total > ADDON_CHECK_ABOVE_CENTS) throw new Error("line_items_unavailable");
+    }
+  }
+  const raw = sub ? subscriptionItems(sub) : [];
+  const matchingItem = (item: LineItem) => raw.find((i) => (i.priceId && i.priceId === item.priceId) || (i.productId && i.productId === item.productId));
+  if (recurring && items.length > 1) {
+    items = items.map((item) => ({ ...item, amount: item.amount ?? matchingItem(item)?.amount }));
+  }
+  const { keyed, candidates } = recurring || items.length > 1
+    ? await splitItems(deps, items)
+    : { keyed: [], candidates: items.map((item) => ({ item, key: null })) };
   const first = candidates[0]?.item ?? { priceId: null, productId: null };
   const productKey =
-    existing?.product_key ??
+    existing?.product_key ?? (recurring ? candidates[0]?.key : null) ??
     (await resolveProduct(deps, s.metadata, [first.priceId, first.productId, idOf(s.payment_link), ...candidates.flatMap(({ item }) => [item.priceId, item.productId])]));
-  // Add-ons are one-time items on a one-time checkout; the main row keeps the rest of the total.
-  const addons = kind === "one_time" ? addonsOf(keyed, productKey) : [];
-  const total = num(s.amount_total);
+  const addons = addonsOf(keyed, productKey);
+  if (recurring && total !== null) {
+    let left = total;
+    for (const addon of addons) {
+      addon.amount = Math.min(left, addon.amount ?? Math.max(0, left - (first.amount ?? left)));
+      left -= addon.amount;
+    }
+  }
   const addonTotal = addons.reduce<number | null>((sum, a) => (sum === null || a.amount === null ? null : sum + a.amount), 0);
   const mainAmount = total !== null && addons.length && addonTotal !== null ? Math.max(0, total - addonTotal) : total;
   const fields: Partial<MemberPurchase> = {
@@ -335,12 +403,13 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
   }
   if (kind === "one_time") {
     if (!existing?.refunded) fields.status = "paid";
-  } else if (!existing || existing.status === "incomplete") {
+  } else if (needsState) {
     // The subscription's own events carry its status and period; until one arrives, read it.
-    const sub = subscriptionId && deps.api ? await deps.api.subscription(subscriptionId).catch(() => null) : null;
     if (sub) {
-      const { stripe_price_id, stripe_product_id, amount, currency, ...state } = subscriptionFields(sub);
+      const item = matchingItem(first) ?? raw[0];
+      const { stripe_price_id, stripe_product_id, amount, currency, ...state } = subscriptionFields(sub, item?.raw ?? {});
       Object.assign(fields, state, {
+        last_event_at: new Date(event.created * 1000).toISOString(),
         stripe_price_id: fields.stripe_price_id ?? stripe_price_id,
         stripe_product_id: fields.stripe_product_id ?? stripe_product_id,
         amount: fields.amount ?? amount,
@@ -348,24 +417,38 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
       });
     } else fields.status = "active"; // paid checkout; the subscription events will correct it
   }
+  if (stale) {
+    fields.stripe_price_id = existing.stripe_price_id;
+    fields.stripe_product_id = existing.stripe_product_id;
+    fields.amount = existing.amount;
+    fields.stripe_invoice_id = existing.stripe_invoice_id ?? fields.stripe_invoice_id;
+    fields.stripe_payment_intent_id = existing.stripe_payment_intent_id ?? fields.stripe_payment_intent_id;
+  }
   const purchase = await save(deps, existing, fields, person.id, kind, event.livemode === true, welcomeProduct(productKey));
+  if (recurring) {
+    const children = await deps.store.addonPurchases(purchase.id);
+    for (const child of children) {
+      if (child.person_id !== person.id) await syncEntitlements(deps, await deps.store.updatePurchase(child.id, { person_id: person.id }));
+    }
+    if (!stale) for (const addon of addons) await saveAddon(event, deps, purchase, addon, children);
+  }
   const outcome = await syncEntitlements(deps, purchase);
-  // A paid checkout always asks for the welcome, not only on new entitlement rows: if a later step
-  // (an add-on) fails and Stripe retries, the retry still welcomes the buyer. The welcome is
+  // A paid one-time checkout always asks for the welcome, even on existing rows:
+  // if an add-on fails and Stripe retries, the retry still welcomes the buyer. The welcome is
   // claimed once on the purchase row, so a resend never sends twice.
   // An add-on bought on its own never asks for the welcome (see noteStandaloneAddon).
-  if (outcome.startsWith("granted") && !(productKey && ADDON_PRODUCT_KEYS.has(productKey))) {
+  if (!recurring && outcome.startsWith("granted") && !(productKey && ADDON_PRODUCT_KEYS.has(productKey))) {
     deps.granted?.add(person.id);
     deps.welcomes?.set(purchase.id, purchase.person_id);
   }
   await linkWebinarRegistration(event, purchase, s.client_reference_id, deps);
   if (productKey && ADDON_PRODUCT_KEYS.has(productKey)) {
-    // An upgrade gets Email 03 (sent after the database work, once per purchase); bought on its
-    // own without the reference, nothing is sent and a non-member is logged.
+    // An upgrade gets Email 03 (sent after the database work; the purchase row allows it once);
+    // bought on its own without the reference, nothing is sent and a non-member is logged.
     if (upgrade && outcome.startsWith("granted")) deps.upgrades?.add(purchase.id);
     else if (!upgrade && !existing) await noteStandaloneAddon(event, deps, person.id, productKey);
   }
-  if (!addons.length) return outcome;
+  if (recurring || !addons.length) return outcome;
   const done: string[] = [];
   for (const addon of addons) done.push(`${addon.key}=${await saveAddon(event, deps, purchase, addon)}`);
   return `${outcome} addons:${done.join(",")}`;
@@ -387,14 +470,14 @@ async function noteStandaloneAddon(event: StripeLike, deps: Deps, personId: stri
 }
 
 /**
- * An add-on bought in the same checkout: its own one-time purchase row for the same person, under
+ * An add-on bought in the same checkout: its own purchase row for the same person, under
  * the main one (parent_purchase_id; no checkout session id of its own, so the session stays the
  * main row's), with the line's amount and the same payment intent. A resend or a second event
  * for the same session finds the row by (parent, product) and only refreshes it. Its entitlements
  * go through the same sync, so the person lands in `granted` once whatever the number of rows.
  */
-async function saveAddon(event: StripeLike, deps: Deps, main: MemberPurchase, addon: Addon): Promise<string> {
-  const existing = (await deps.store.addonPurchases(main.id)).find((p) => p.product_key === addon.key) ?? null;
+async function saveAddon(event: StripeLike, deps: Deps, main: MemberPurchase, addon: Addon, children?: MemberPurchase[]): Promise<string> {
+  const existing = (children ?? await deps.store.addonPurchases(main.id)).find((p) => p.product_key === addon.key) ?? null;
   const fields: Partial<MemberPurchase> = {
     person_id: main.person_id,
     product_key: addon.key,
@@ -408,6 +491,18 @@ async function saveAddon(event: StripeLike, deps: Deps, main: MemberPurchase, ad
     source: "checkout",
     event_ids: addEvent(existing, event.id),
   };
+  if (main.kind === "subscription") {
+    Object.assign(fields, {
+      status: existing?.refunded ? existing.status : main.status,
+      current_period_start: main.current_period_start,
+      current_period_end: main.current_period_end,
+      cancel_at_period_end: main.cancel_at_period_end,
+      canceled: main.canceled,
+      canceled_at: main.canceled_at,
+      last_event_at: main.last_event_at,
+    });
+    return syncEntitlements(deps, await save(deps, existing, fields, main.person_id, main.kind, main.livemode));
+  }
   // A refund of the payment ends the add-on with the main purchase.
   if (main.refunded) Object.assign(fields, { refunded: true, status: "refunded" });
   else if (!existing?.refunded) fields.status = "paid";
@@ -458,6 +553,8 @@ async function subscriptionPurchase(deps: Deps, subscriptionId: string, customer
   return person ? { existing: null, personId: person.id, livemode } : null;
 }
 
+const isStale = (row: MemberPurchase, event: StripeLike) => !!row.last_event_at && Date.parse(row.last_event_at) > event.created * 1000;
+
 async function subscriptionChanged(event: StripeLike, sub: Obj, deps: Deps): Promise<string> {
   const subscriptionId = str(sub.id)!;
   const customer = idOf(sub.customer);
@@ -466,17 +563,31 @@ async function subscriptionChanged(event: StripeLike, sub: Obj, deps: Deps): Pro
   if (!found) return "waiting_for_checkout";
   const { existing, personId } = found;
   const eventAt = new Date(event.created * 1000).toISOString();
-  if (existing?.last_event_at && Date.parse(existing.last_event_at) > Date.parse(eventAt)) return "stale";
-  const state = subscriptionFields(sub, event.type === "customer.subscription.deleted");
-  const productKey = existing?.product_key ?? (await resolveProduct(deps, sub.metadata, [state.stripe_price_id, state.stripe_product_id]));
+  if (existing && isStale(existing, event)) return "stale";
+  const deleted = event.type === "customer.subscription.deleted";
+  const { keyed, candidates } = await splitItems(deps, subscriptionItems(sub));
+  const first = candidates[0];
+  const state = subscriptionFields(sub, first?.item.raw ?? {}, deleted);
+  // Events of the same second can arrive in any order. Stripe never revives a canceled subscription
+  // and never goes back to "incomplete", so those are older news.
+  if (existing && !deleted && (existing.canceled || (state.status === "incomplete" && existing.status !== "incomplete"))) return "stale";
+  const productKey = existing?.product_key ?? first?.key ?? (await resolveProduct(deps, sub.metadata, [state.stripe_price_id, state.stripe_product_id]));
+  if (existing && !first) {
+    state.stripe_price_id = existing.stripe_price_id;
+    state.stripe_product_id = existing.stripe_product_id;
+    state.current_period_start ??= existing.current_period_start;
+    state.current_period_end ??= existing.current_period_end;
+  }
+  // A status change carries catalog prices. Keep the actual shares from checkout
+  // or the paid invoice until a price or billing period changes.
+  const samePeriod = existing && sameTime(existing.current_period_end, state.current_period_end);
+  const keepAmount = samePeriod && existing.stripe_price_id === state.stripe_price_id && existing.amount !== null;
   const purchase = await save(
     deps,
     existing,
     {
       ...state,
-      // A refund already ended access; a later subscription event doesn't undo that.
-      ...(existing?.refunded ? { status: existing.status } : {}),
-      amount: state.amount ?? existing?.amount ?? null,
+      amount: keepAmount ? existing.amount : first?.item.amount ?? existing?.amount ?? null,
       product_key: productKey,
       stripe_subscription_id: subscriptionId,
       stripe_customer_id: customer ?? existing?.stripe_customer_id ?? null,
@@ -488,25 +599,65 @@ async function subscriptionChanged(event: StripeLike, sub: Obj, deps: Deps): Pro
     event.livemode === true,
     welcomeProduct(productKey),
   );
+  if (first || deleted) {
+    const children = await deps.store.addonPurchases(purchase.id);
+    const addons = addonsOf(keyed, productKey);
+    for (const addon of addons) {
+      const prior = children.find((row) => row.product_key === addon.key);
+      if (samePeriod && prior && prior.status !== "removed" && prior.stripe_price_id === addon.priceId) addon.amount = prior.amount ?? addon.amount;
+      await saveAddon(event, deps, purchase, addon, children);
+    }
+    for (const child of children) {
+      if (addons.some((a) => a.key === child.product_key) || isStale(child, event) || child.status === "removed") continue;
+      if (deleted) await saveAddon(event, deps, purchase, addonFromRow(child), children);
+      else if (event.type === "customer.subscription.updated" && keyed.every((i) => i.key)) {
+        const removed = await deps.store.updatePurchase(child.id, {
+          status: "removed", canceled: true, canceled_at: eventAt, last_event_at: eventAt, event_ids: addEvent(child, event.id),
+        });
+        await syncEntitlements(deps, removed);
+      }
+    }
+  }
   return syncEntitlements(deps, purchase);
+}
+
+function addonFromRow(row: MemberPurchase): Addon {
+  return { key: row.product_key!, priceId: row.stripe_price_id, productId: row.stripe_product_id, amount: row.amount };
 }
 
 function invoiceSubscription(inv: Obj): string | null {
   return idOf(inv.subscription) ?? idOf(obj(obj(inv.parent).subscription_details).subscription);
 }
 
-function invoicePeriodEnd(inv: Obj): string | null {
+/** Invoice lines can use price or pricing.price_details.price. Sum credits and charges by price. */
+function invoiceLines(inv: Obj) {
+  const amounts = new Map<string, number>();
+  const products = new Map<string, string | null>();
+  let start: string | null = null;
   let end: string | null = null;
-  for (const line of (obj(inv.lines).data as unknown[] | undefined) ?? []) end = later(end, time(obj(obj(line).period).end));
-  return end;
+  const lines = obj(inv.lines).data;
+  for (const line of Array.isArray(lines) ? lines.map(obj) : []) {
+    const price = idOf(line.price) ?? idOf(obj(obj(line.pricing).price_details).price);
+    const discounts = Array.isArray(line.discount_amounts) ? line.discount_amounts.map(obj) : [];
+    const listed = num(line.amount);
+    const amount = listed === null ? null : listed - discounts.reduce((sum, d) => sum + (num(d.amount) ?? 0), 0);
+    if (price && amount !== null) {
+      amounts.set(price, (amounts.get(price) ?? 0) + amount);
+      products.set(price, idOf(obj(line.price).product) ?? idOf(obj(obj(line.pricing).price_details).product));
+    }
+    start = later(start, time(obj(line.period).start));
+    end = later(end, time(obj(line.period).end));
+  }
+  return { amounts, products, start, end };
 }
 
-async function invoicePaid(event: StripeLike, inv: Obj, deps: Deps): Promise<string> {
+async function invoiceChanged(event: StripeLike, inv: Obj, deps: Deps, paid: boolean): Promise<string> {
   const subscriptionId = invoiceSubscription(inv);
   if (!subscriptionId) return "not_a_subscription";
   let found = await subscriptionPurchase(deps, subscriptionId, idOf(inv.customer), event.livemode === true);
   if (!found) return "waiting_for_checkout";
   if (!found.existing) {
+    if (!paid) return "waiting_for_checkout";
     // Make the row from the subscription itself, then apply the payment.
     const sub = deps.api ? await deps.api.subscription(subscriptionId).catch(() => null) : null;
     if (!sub) return "waiting_for_checkout";
@@ -515,29 +666,68 @@ async function invoicePaid(event: StripeLike, inv: Obj, deps: Deps): Promise<str
     if (!found?.existing) return "waiting_for_checkout";
   }
   const existing = found.existing!;
-  const periodEnd = later(existing.current_period_end, invoicePeriodEnd(inv));
+  // An invoice says what was paid, never which items or cancel date the subscription has, so it does
+  // not move last_event_at: a subscription event of the same moment that arrives after it still counts.
+  // One older than the state we have changes no status; its payment is kept if it is the one on record,
+  // the first, or for the same period, so a refund finds the purchase and what it paid for.
+  const stale = isStale(existing, event);
+  const { amounts, products, start, end } = invoiceLines(inv);
+  const thisPeriod = !!end && !!existing.current_period_end && Date.parse(end) >= Date.parse(existing.current_period_end);
+  if (stale && (paid ? existing.stripe_invoice_id && existing.stripe_invoice_id !== str(inv.id) && !thisPeriod : existing.status !== "past_due")) return "stale";
+  // A failed try that arrives after the same invoice was paid is old news.
+  if (!paid && existing.status === "active" && existing.stripe_invoice_id && existing.stripe_invoice_id === str(inv.id)) return "stale";
+  const children = (await deps.store.addonPurchases(existing.id)).filter((row) => row.status !== "removed");
+  let remaining = paid ? num(inv.amount_paid) : null;
+  const mainLine = amounts.get(existing.stripe_price_id ?? "");
+  const addons = children.map(addonFromRow);
+  // An item the invoice does not list was not charged on it (an item added mid-year is billed alone): its amount stays.
+  const listed = (priceId: string | null) => !amounts.size || amounts.has(priceId ?? "");
+  for (const addon of addons) {
+    if (!paid || !listed(addon.priceId)) continue;
+    const share = amounts.get(addon.priceId ?? "") ?? addon.amount;
+    if (share !== null) addon.amount = Math.max(0, Math.min(remaining ?? share, share));
+    if (remaining !== null) remaining -= addon.amount ?? 0;
+  }
+  // An add-on added mid-year and billed alone, whose own event is still on the way: Stripe sends this
+  // invoice again, and by then there is a row to put the money on. If the item is already gone again,
+  // the money is still not the club's.
+  let forAnother = false;
+  if (paid && existing.stripe_price_id && !listed(existing.stripe_price_id)) {
+    for (const price of amounts.keys()) {
+      if (addons.some((addon) => addon.priceId === price)) continue;
+      const key = await itemProduct(deps, { priceId: price, productId: products.get(price) ?? null });
+      if (key && key !== existing.product_key && ADDON_PRODUCT_KEYS.has(key)) {
+        if (!stale) throw new Error("invoice_before_its_item");
+        forAnother = true;
+      }
+    }
+  }
+  const mainCharged = listed(existing.stripe_price_id) || !(forAnother || addons.some((addon) => amounts.has(addon.priceId ?? "")));
+  // An item we have no row for yet (its event is still on the way) is not the club's money.
+  const known = new Set([existing.stripe_price_id, ...addons.map((addon) => addon.priceId)]);
+  if (mainLine !== undefined && remaining !== null && [...amounts.keys()].some((price) => !known.has(price))) remaining = Math.min(remaining, mainLine);
+  // A payment that fails before the first one went through never opens access.
+  const failedStatus = ACTIVE_SUBSCRIPTION.has(existing.status) ? "past_due" : existing.status;
   const purchase = await deps.store.updatePurchase(existing.id, {
-    status: existing.canceled || existing.refunded ? existing.status : "active",
-    current_period_end: periodEnd,
-    stripe_invoice_id: str(inv.id),
-    stripe_payment_intent_id: idOf(inv.payment_intent) ?? existing.stripe_payment_intent_id,
-    amount: num(inv.amount_paid) ?? existing.amount,
-    currency: str(inv.currency) ?? existing.currency,
-    event_ids: addEvent(existing, event.id),
-  });
-  return syncEntitlements(deps, purchase);
-}
-
-async function invoiceFailed(event: StripeLike, inv: Obj, deps: Deps): Promise<string> {
-  const subscriptionId = invoiceSubscription(inv);
-  if (!subscriptionId) return "not_a_subscription";
-  const existing = await deps.store.purchaseBy("stripe_subscription_id", subscriptionId);
-  if (!existing) return "waiting_for_checkout";
-  const purchase = await deps.store.updatePurchase(existing.id, {
-    status: existing.canceled || existing.refunded ? existing.status : "past_due",
+    status: existing.canceled || stale ? existing.status : paid ? "active" : failedStatus,
     stripe_invoice_id: str(inv.id),
     event_ids: addEvent(existing, event.id),
+    ...(paid ? {
+      current_period_start: later(existing.current_period_start, start),
+      current_period_end: later(existing.current_period_end, end),
+      stripe_payment_intent_id: idOf(inv.payment_intent) ?? existing.stripe_payment_intent_id,
+      amount: mainCharged ? (remaining ?? mainLine ?? existing.amount) : existing.amount,
+      currency: str(inv.currency) ?? existing.currency,
+    } : {}),
   });
+  for (const addon of addons) await saveAddon(event, deps, purchase, addon, children);
+  // Stripe moves the period on before it charges a renewal, so the unpaid year is not theirs yet:
+  // access runs to the start of that period plus the grace days.
+  if (!paid && purchase.status === "past_due" && inv.billing_reason === "subscription_cycle" && start) {
+    const until = new Date(Date.parse(start) + GRACE_MS).toISOString();
+    for (const row of await deps.store.addonPurchases(purchase.id)) await syncEntitlements(deps, row, until);
+    return syncEntitlements(deps, purchase, until);
+  }
   return syncEntitlements(deps, purchase);
 }
 
@@ -562,12 +752,19 @@ async function purchaseForCharge(deps: Deps, paymentIntent: string | null, invoi
 }
 
 async function chargeRefunded(event: StripeLike, ch: Obj, deps: Deps): Promise<string> {
-  const purchase = await purchaseForCharge(deps, idOf(ch.payment_intent), idOf(ch.invoice));
+  // strict: a yearly payment is only found through Stripe, and a refund we miss leaves access on.
+  const purchase = await purchaseForCharge(deps, idOf(ch.payment_intent), idOf(ch.invoice), { strict: true });
   if (!purchase) return "unknown_purchase";
   const addons = purchase.parent_purchase_id ? [] : await deps.store.addonPurchases(purchase.id);
   const amount = num(ch.amount) ?? 0;
   const refundedAmount = num(ch.amount_refunded) ?? 0;
-  const full = ch.refunded === true || (amount > 0 && refundedAmount >= amount);
+  const recurring = purchase.kind === "subscription";
+  const whole = ch.refunded === true || (amount > 0 && refundedAmount >= amount);
+  // An item added mid-year is billed alone: refunding all of that charge ends that item only.
+  const rows = [purchase, ...addons.filter((row) => row.status !== "removed")];
+  const paidFor = rows.filter((row) => row.amount === amount);
+  const alone = recurring && whole && rows.length > 1 && paidFor.length === 1 && rows.reduce((sum, row) => sum + (row.amount ?? 0), 0) > amount ? paidFor[0] : null;
+  const full = whole && !alone;
   // Which add-ons the refund covers. Full: all of them. Partial: amount_refunded is the charge's
   // running total, so walk the add-ons newest first and end each one it fully covers (refunding
   // just the $99 ends the Inner Circle and leaves the club). What's left is the main row's part.
@@ -575,14 +772,16 @@ async function chargeRefunded(event: StripeLike, ch: Obj, deps: Deps): Promise<s
   const ending: MemberPurchase[] = [];
   for (const addon of [...addons].reverse()) {
     const price = addon.amount ?? 0;
-    if (full || (price > 0 && remaining >= price)) {
+    if (alone ? alone.id === addon.id : full || (price > 0 && remaining >= price)) {
       ending.push(addon);
       remaining = Math.max(0, remaining - price);
     }
   }
+  // Exactly the club's share: half of the add-on given back is not a refund of the club.
+  const endMain = full || (alone ? alone.id === purchase.id : recurring && addons.length > 0 && !!purchase.amount && remaining === purchase.amount);
   const updated = await deps.store.updatePurchase(purchase.id, {
-    refunded: purchase.refunded || full,
-    refunded_amount: addons.length ? remaining : Math.max(purchase.refunded_amount ?? 0, refundedAmount),
+    refunded: purchase.refunded || endMain,
+    refunded_amount: recurring ? Math.max(purchase.refunded_amount, remaining) : addons.length ? remaining : Math.max(purchase.refunded_amount ?? 0, refundedAmount),
     status: full && purchase.kind === "one_time" ? "refunded" : purchase.status,
     event_ids: addEvent(purchase, event.id),
   });
@@ -596,7 +795,25 @@ async function chargeRefunded(event: StripeLike, ch: Obj, deps: Deps): Promise<s
     });
     ended.push(`${addon.product_key}=${await syncEntitlements(deps, row)}`);
   }
-  if (full) return syncEntitlements(deps, updated);
+  const mainOutcome = endMain ? await syncEntitlements(deps, updated) : null;
+  // The same event can retry after one of its writes failed. A completed event is
+  // already filtered by claimEvent. A different event for the same refund is not new.
+  const newlyEnded = [...(endMain ? [purchase] : []), ...ending].filter(
+    (row) => (!row.refunded || row.event_ids.includes(event.id)) && row.status !== "removed",
+  );
+  if (deps.refunds && recurring && newlyEnded.length && purchase.stripe_subscription_id &&
+      !purchase.canceled && !purchase.cancel_at_period_end && ACTIVE_SUBSCRIPTION.has(purchase.status)) {
+    const person = await deps.store.personById(purchase.person_id).catch(() => null);
+    const products = await Promise.all(newlyEnded.map(async (row) =>
+      (row.product_key && (await deps.store.product(row.product_key).catch(() => null))?.name) || "membership"));
+    deps.refunds.push({
+      eventId: event.id, subscriptionId: purchase.stripe_subscription_id, livemode: purchase.livemode,
+      buyer: person?.name || person?.email || "a member", products, renews: purchase.current_period_end,
+      removeItem: !full && addons.some((row) => row.status !== "removed"),
+      key: `${idOf(ch) ?? purchase.id}-${refundedAmount}`,
+    });
+  }
+  if (mainOutcome) return mainOutcome;
   return ended.length ? `partial_refund addons:${ended.join(",")}` : "partial_refund";
 }
 
@@ -741,8 +958,12 @@ export function purchaseAccess(purchase: MemberPurchase, product: Pick<MemberPro
   return { active: true, endsAt: endsAt.toISOString(), reason: purchase.status };
 }
 
-/** Make the purchase's entitlement rows match its state. Returns the handler's outcome. */
-export async function syncEntitlements(deps: Deps, purchase: MemberPurchase): Promise<string> {
+/**
+ * Make the purchase's entitlement rows match its state. Returns the handler's outcome.
+ * noLaterThan caps the end after a failed renewal; while the payment is past due nothing moves it
+ * later again, and the next paid invoice does.
+ */
+export async function syncEntitlements(deps: Deps, purchase: MemberPurchase, noLaterThan: string | null = null): Promise<string> {
   if (!purchase.product_key) return "unmapped_product";
   const product = await deps.store.product(purchase.product_key);
   if (!product) return "unknown_product";
@@ -754,18 +975,22 @@ export async function syncEntitlements(deps: Deps, purchase: MemberPurchase): Pr
       await deps.store.updateEntitlement(row.id, { revoked_at: now.toISOString(), revoked_by: "stripe", revoked_reason: access.reason });
     return `revoked:${access.reason}`;
   }
+  // The checkout may have moved the purchase to another member since this handler read it.
+  const personId = (await deps.store.purchaseById(purchase.id))?.person_id ?? purchase.person_id;
   let inserted = false;
   for (const key of product.entitlements) {
     const row = rows.find((r) => r.entitlement_key === key);
+    const ends = [access.endsAt, noLaterThan, purchase.status === "past_due" && row && !row.revoked_at ? row.ends_at : null].filter((at): at is string => !!at);
+    const endsAt = ends.length ? ends.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a)) : null;
     if (!row) {
       inserted = true;
       await deps.store.insertEntitlement({
-        person_id: purchase.person_id,
+        person_id: personId,
         entitlement_key: key,
         product_key: product.key,
         purchase_id: purchase.id,
         starts_at: now.toISOString(),
-        ends_at: access.endsAt,
+        ends_at: endsAt,
         granted_by: "stripe",
         granted_by_user: null,
         note: null,
@@ -776,16 +1001,18 @@ export async function syncEntitlements(deps: Deps, purchase: MemberPurchase): Pr
       });
     } else if (row.revoked_by === "admin") {
       continue; // an admin's revoke stands
-    } else if (!sameTime(row.ends_at, access.endsAt) || row.revoked_at) {
-      await deps.store.updateEntitlement(row.id, { ends_at: access.endsAt, revoked_at: null, revoked_by: null, revoked_reason: null });
+    } else if (row.person_id !== personId || !sameTime(row.ends_at, endsAt) || row.revoked_at) {
+      await deps.store.updateEntitlement(row.id, { person_id: personId, ends_at: endsAt, revoked_at: null, revoked_by: null, revoked_reason: null });
     }
   }
   // A renewal, a resend or a late event only moves existing rows; a new row is a first grant.
   // An add-on product never triggers the welcome by itself: with the club in the same checkout
   // the club's grant does (one welcome); bought alone, there's no welcome for now.
+  if (inserted && purchase.kind === "subscription" && ADDON_PRODUCT_KEYS.has(product.key) &&
+      (purchase.source === "app" || purchase.source === "email")) deps.upgrades?.add(purchase.id);
   if (inserted && !ADDON_PRODUCT_KEYS.has(product.key)) {
-    deps.granted?.add(purchase.person_id);
-    deps.welcomes?.set(purchase.id, purchase.person_id);
+    deps.granted?.add(personId);
+    deps.welcomes?.set(purchase.id, personId);
   }
   return `granted:${access.reason}`;
 }

@@ -1,16 +1,76 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import type { AutoscaleInfo, IPriceLine, UTCTimestamp } from "lightweight-charts";
-import { easternClock, extended, todayWithStudies, type Candle } from "@/lib/liveChart/bars";
+import { useContext, useEffect, useRef, useState } from "react";
+import type { AutoscaleInfo, CustomSeriesOptions, Logical, LogicalRange, MouseEventParams, Time, UTCTimestamp } from "lightweight-charts";
+import { easternClock, easternDay, SYMBOL, symbolOf, todayWithStudies, type Candle } from "@/lib/liveChart/bars";
 import { watchChart, type Chart, type Status } from "@/lib/liveChart/watch";
+import type { Kind } from "@/lib/liveChart/drawings";
+import { CardPlace } from "../cards/cardPlace";
+import { handDrawings, type Drawn } from "./draw";
+import { MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
 import s from "./LiveChart.module.css";
 
-type Now = { symbol: string; price: number; sma: number | null; vwap: number | null; pivot: number | null };
+/** `counted` is the newest candle with volume: the candle still being made has none until its first minute is finished. */
+type Now = { price: number; sma: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; rvol: number | null; counted: number; at: number; willy: number | null; dayWilly: number | null };
+type Shown = Record<Study, boolean>;
+/** The candle being read: under the pointer, or held by a tap or the buttons. */
+type Reading = { candle: Candle; held: boolean };
+type Hooks = { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void };
 const RETRY_MS = 5_000;
+/** The Willy strip is never lower than this, and never takes the candles under this share of the height. */
+const STRIP_MIN = 64, CANDLE_SHARE = 0.47;
+/** Candles open at least this wide, so a body and its rim can be told apart. */
+const COMFORT_PX = 6;
 
-const decimals = (price: number) => (price < 10 ? 3 : 2);
+const decimals = (price: number) => (price < 1 ? 4 : price < 10 ? 3 : 2);
 const clock = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+const date = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const time = (t: number) => (easternClock(t) / 1000) as UTCTimestamp;
+const item = (candle: Candle): Item => ({ time: time(candle.t), candle });
+const same = (a: Candle, b: Candle) => a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v && a.sma === b.sma && a.vwap === b.vwap
+  && a.ema === b.ema && a.willy === b.willy && a.dayWilly === b.dayWilly && a.mark === b.mark && a.heavy === b.heavy && a.rvol === b.rvol;
+/** A whole number below zero, with a real minus sign. */
+const depth = (willy: number | null) => (willy === null ? "–" : Math.round(willy) === 0 ? "0" : `−${Math.abs(Math.round(willy))}`);
+const times = (rvol: number | null) => (rvol === null ? null : `${rvol.toFixed(1)}×`);
+
+/** Which studies are switched on. The choice is kept on this device; without storage everything is on. */
+const KEPT = "liveChart.off";
+const allOn = () => Object.fromEntries(STUDIES.map((id) => [id, true])) as Shown;
+function kept(): Shown {
+  const on = allOn();
+  try {
+    const off: unknown = JSON.parse(localStorage.getItem(KEPT) ?? "[]");
+    if (Array.isArray(off)) for (const id of STUDIES) if (off.includes(id)) on[id] = false;
+  } catch { /* no storage, or not ours: everything stays on */ }
+  return on;
+}
+function keep(on: Shown) {
+  try {
+    localStorage.setItem(KEPT, JSON.stringify(STUDIES.filter((id) => !on[id])));
+  } catch { /* the choice lasts until the page is closed */ }
+}
+/** The stock each place was left on ("page", or a card's spot), and the last one chosen anywhere. Kept on this device. */
+const CHOSEN = "liveChart.symbols";
+function chosenSymbols(): Record<string, string> {
+  try {
+    const all: unknown = JSON.parse(localStorage.getItem(CHOSEN) ?? "{}");
+    return all && typeof all === "object" ? (all as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+function firstSymbol(place: string): string {
+  const all = chosenSymbols();
+  return symbolOf(String(all[place] ?? all.last ?? SYMBOL)) ?? SYMBOL;
+}
+function keepSymbol(place: string, symbol: string) {
+  const all = chosenSymbols();
+  if (all[place] === symbol && all.last === symbol) return;
+  try {
+    localStorage.setItem(CHOSEN, JSON.stringify({ ...all, [place]: symbol, last: symbol }));
+  } catch { /* the choice lasts until the page is closed */ }
+}
+const clamp = (n: number, low: number, high: number) => Math.min(Math.max(n, low), high);
 
 function said({ state, at }: Status): string {
   if (state === "closed") return "Market closed";
@@ -20,102 +80,205 @@ function said({ state, at }: Status): string {
 }
 
 /** The chart itself: made once, then told about new candles. It reads its colors from the look around it. */
-function makeChart(box: HTMLElement, { createChart, ColorType, LineStyle, LineType }: typeof import("lightweight-charts")) {
-  // The chart library reads plain colors only, so each one goes through a pixel first.
+function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, CrosshairMode, LineStyle, customSeriesDefaultOptions }: typeof import("lightweight-charts"), hooks: Hooks, on: Shown) {
+  // The drawing needs plain colors, so each one goes through a pixel first.
   const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!pixel) throw new Error("no canvas");
+  const section = box.closest<HTMLElement>("[data-live-chart]")!;
+  const part = (name: string) => section.querySelector<HTMLElement>(`[data-part="${name}"]`)!;
+  const over = part("over"), band = part("band"), bead = part("bead"), ring = part("ring"), thread = part("thread"), priceTag = part("price"), pivotTag = part("pivot"), head = part("head");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+  const black: Rgb = [0, 0, 0];
+  const scene: Scene = {
+    colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black },
+    dark: false, font: "sans-serif", fontSize: 11, digits: 2, on, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
+  };
   const chart = createChart(box, {
     autoSize: true,
-    timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 4, minBarSpacing: 0.2 },
-    rightPriceScale: { scaleMargins: { top: 0.06, bottom: 0.22 } },
+    layout: { background: { type: ColorType.Solid, color: "transparent" } },
+    timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 4, minBarSpacing: 0.5, borderVisible: false },
+    rightPriceScale: { borderVisible: false },
+    grid: { vertLines: { visible: false } },
+    crosshair: { mode: CrosshairMode.Normal, vertLine: { visible: false }, horzLine: { style: LineStyle.Dotted } },
+    // A thumb moving up or down scrolls the page; sideways it moves the chart.
+    handleScroll: { vertTouchDrag: false },
   });
-  const quiet = { priceLineVisible: false, lastValueVisible: false } as const;
-  // The hours outside 9:30 to 4: a filled band that is either full height or nothing.
-  const shade = chart.addAreaSeries({
-    ...quiet, priceScaleId: "hours", lineVisible: false, lineType: LineType.WithSteps, crosshairMarkerVisible: false,
-    autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } }),
-  });
-  chart.priceScale("hours").applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
-  const volume = chart.addHistogramSeries({ ...quiet, priceScaleId: "volume", priceFormat: { type: "volume" } });
-  chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false });
-  const line = { ...quiet, lineWidth: 2 as const, crosshairMarkerVisible: false };
-  const sma = chart.addLineSeries(line);
-  const vwap = chart.addLineSeries(line);
-  let pivot: number | null = null;
-  let pivotLine: IPriceLine | undefined;
-  const candles = chart.addCandlestickSeries({
-    borderVisible: false,
+  const scale = chart.timeScale();
+  const series = chart.addCustomSeries<Item, CustomSeriesOptions>(plushView(scene, customSeriesDefaultOptions), {
+    priceLineVisible: false, lastValueVisible: false,
     // Keep the pivot in view while that leaves the candles at least half the height.
     autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
       const info = original();
-      if (!info?.priceRange || pivot === null) return info;
+      if (!info?.priceRange || scene.pivot === null || !scene.on.pivot) return info;
       const { minValue, maxValue } = info.priceRange;
-      const low = Math.min(minValue, pivot), high = Math.max(maxValue, pivot);
+      const low = Math.min(minValue, scene.pivot), high = Math.max(maxValue, scene.pivot);
       return high - low <= 2 * (maxValue - minValue) ? { ...info, priceRange: { minValue: low, maxValue: high } } : info;
     },
   });
-  const colors = { up: "", down: "", text: "" };
   let shown: Candle[] = [];
+  let todays = 0;
+  let opened = false;
+  /** The candle under the pointer, and the one held by a tap or the buttons. */
+  let hover: number | null = null, held: number | null = null;
+  let away = false, homeBars = 120;
+  let ease = false;
+  let fitted = "";
 
-  const parts = (c: Candle) => ({
-    candle: { time: time(c.t), open: c.o, high: c.h, low: c.l, close: c.c },
-    volume: { time: time(c.t), value: c.v, color: `${c.c >= c.o ? colors.up : colors.down}66` },
-    shade: { time: time(c.t), value: extended(c.t) ? 1 : 0 },
-    sma: c.sma === null ? { time: time(c.t) } : { time: time(c.t), value: c.sma },
-    vwap: c.vwap === null ? { time: time(c.t) } : { time: time(c.t), value: c.vwap },
-  });
+  // What floats over the drawing only moves when its place changes.
+  const was = new Map<string, string>();
+  function set(element: HTMLElement, name: string, value: string) {
+    if (was.get(name) === value) return;
+    was.set(name, value);
+    element.style.setProperty(name, value);
+  }
+  function show(element: HTMLElement, on: boolean) {
+    if (element.hidden === on) element.hidden = !on;
+  }
+  function placeBand() {
+    const at = hover ?? held;
+    const x = at === null ? null : scale.logicalToCoordinate(at as Logical);
+    show(band, x !== null);
+    if (x === null) return;
+    set(over, "--band-x", `${x}px`);
+    set(over, "--band-w", `${Math.max(scale.options().barSpacing, 14)}px`);
+  }
+  function placed({ x, price, pivot, space, height }: Placed) {
+    // Shown from the first candle on: until there is one, nothing says where these belong.
+    over.toggleAttribute("data-ready", true);
+    over.toggleAttribute("data-ease", ease);
+    ease = false;
+    set(section, "--axis", `${chart.priceScale("right").width()}px`);
+    set(section, "--foot", `${scale.height()}px`);
+    const inside = (y: number | null): y is number => y !== null && y >= 0 && y <= height;
+    show(priceTag, inside(price));
+    show(thread, inside(price));
+    show(bead, inside(price) && x !== null);
+    if (inside(price)) {
+      set(over, "--price-y", `${price}px`);
+      // The bead floats just right of the newest candle, never on it.
+      set(over, "--last-x", `${x === null ? 0 : x + space / 2 + 11}px`);
+    }
+    show(pivotTag, scene.on.pivot && inside(pivot));
+    if (inside(pivot)) set(over, "--pivot-y", `${inside(price) && Math.abs(pivot - price) < 24 ? price + (pivot >= price ? 24 : -24) : pivot}px`);
+    placeBand();
+  }
+  function tell() {
+    const at = hover ?? held;
+    const candle = at === null ? undefined : shown[at];
+    if (!candle) return hooks.read(null);
+    hooks.read({ candle, held: hover === null });
+  }
+  const index = ({ point, logical }: MouseEventParams<Time>) => (point && logical !== undefined && shown[Math.round(logical)] ? Math.round(logical) : null);
+
+  // A mouse reads the candle under it. A thumb taps one to hold it, taps it again to let go, or presses and slides.
+  let touch = false, heldBefore: number | null = null;
+  const pressed = (event: PointerEvent) => {
+    touch = event.pointerType !== "mouse";
+    heldBefore = held;
+  };
+  box.addEventListener("pointerdown", pressed, true);
+  const hand = handDrawings(chart, series, box, {
+    symbol,
+    candles: () => shown,
+    floor: () => box.clientHeight - scale.height() - scene.volume - scene.strip,
+    colors: () => ({ line: scene.colors.draw, back: scene.colors.back }),
+    digits: () => scene.digits,
+  }, hooks.drawn);
+  const moved = (event: MouseEventParams<Time>) => {
+    const at = index(event);
+    if (touch) {
+      if (hand.took() || at === null || at === held) return;
+      held = at;
+    } else {
+      if (at === hover) return;
+      hover = at;
+    }
+    placeBand();
+    tell();
+  };
+  const tapped = (event: MouseEventParams<Time>) => {
+    if (!touch || hand.took()) return;
+    const at = index(event);
+    held = at === heldBefore ? null : at;
+    hover = null;
+    placeBand();
+    tell();
+  };
+  chart.subscribeCrosshairMove(moved);
+  chart.subscribeClick(tapped);
+
+  function home() {
+    homeBars = Math.min(Math.max(todays + 5, 120), Math.max(30, Math.floor(scale.width() / COMFORT_PX)));
+    scale.setVisibleLogicalRange({ from: shown.length - homeBars, to: shown.length + 4 });
+  }
+  const ranged = (range: LogicalRange | null) => {
+    if (!range || !opened) return;
+    const next = Math.abs(range.to - (shown.length + 4)) > 1.5 || Math.abs(range.to - range.from - (homeBars + 4)) > 2;
+    if (next !== away) hooks.away((away = next));
+  };
+  scale.subscribeVisibleLogicalRangeChange(ranged);
+
+  /** Room at the top for the floating panels and the hour names, and at the bottom for volume and the Willy strip. */
+  function fit() {
+    const height = box.clientHeight - scale.height();
+    if (height <= 0) return;
+    // Only a new height or width counts: a panel that grows a pixel sideways with a new price moves nothing.
+    const size = `${box.clientWidth} ${height} ${head.offsetTop + head.offsetHeight} ${scene.fontSize} ${STUDIES.map((id) => +scene.on[id]).join("")}`;
+    if (size === fitted) return;
+    fitted = size;
+    scene.top = head.offsetTop + head.offsetHeight;
+    const top = scene.top + scene.fontSize + 18;
+    scene.volume = scene.on.volume ? Math.round(clamp(height * 0.12, 36, 100)) : 0;
+    scene.strip = 0;
+    // The strip is left out rather than squeezed: with it, the candles keep about half the height.
+    if (scene.on.willy) {
+      const strip = Math.round(clamp(height * 0.17, STRIP_MIN, 140)), volume = scene.on.volume ? Math.round(clamp(height * 0.1, 36, 100)) : 0;
+      if (height - top - volume - strip >= CANDLE_SHARE * height) [scene.strip, scene.volume] = [strip, volume];
+    }
+    set(section, "--top", `${scene.top + 8}px`);
+    set(section, "--volume", `${scene.volume}px`);
+    set(section, "--strip", `${scene.strip}px`);
+    section.toggleAttribute("data-strip", scene.strip > 0);
+    chart.priceScale("right").applyOptions({ scaleMargins: { top: clamp(top / height, 0.06, 0.5), bottom: (scene.volume + scene.strip + 8) / height } });
+    if (opened && !away) home();
+  }
+  const sizes = new ResizeObserver(fit);
+  sizes.observe(box);
+  sizes.observe(head);
+
   function setAll(next: Candle[]) {
     shown = next;
-    const all = next.map(parts);
-    candles.setData(all.map((p) => p.candle));
-    volume.setData(all.map((p) => p.volume));
-    shade.setData(all.map((p) => p.shade));
-    sma.setData(all.map((p) => p.sma));
-    vwap.setData(all.map((p) => p.vwap));
-    const digits = decimals(next[next.length - 1]?.c ?? 0);
-    for (const series of [sma, vwap, candles]) series.applyOptions({ priceFormat: { type: "price", precision: digits, minMove: 10 ** -digits } });
-  }
-  function setLast(c: Candle) {
-    const p = parts(c);
-    candles.update(p.candle);
-    volume.update(p.volume);
-    shade.update(p.shade);
-    sma.update(p.sma);
-    vwap.update(p.vwap);
-  }
-  function setPivot(price: number | null) {
-    if (price === pivot && pivotLine) return;
-    if (pivotLine) candles.removePriceLine(pivotLine);
-    pivot = price;
-    pivotLine = price === null ? undefined : candles.createPriceLine({ price, color: colors.text, lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Monthly pivot" });
+    const digits = (scene.digits = decimals(next[next.length - 1]?.c ?? 0));
+    series.applyOptions({ priceFormat: { type: "price", precision: digits, minMove: 10 ** -digits } });
+    series.setData(next.map(item));
   }
 
-  const plain = (color: string) => {
+  const plain = (color: string): Rgb => {
     pixel.clearRect(0, 0, 1, 1);
     pixel.fillStyle = color;
     pixel.fillRect(0, 0, 1, 1);
-    return [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data;
+    return [r, g, b];
   };
-  const section = box.closest<HTMLElement>("[data-live-chart]")!;
   const read = (name: string) => plain(getComputedStyle(section.querySelector(`[data-color="${name}"]`)!).color);
-  const color = (name: string) => `#${read(name).map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+  const css = ([r, g, b]: Rgb, alpha = 1) => `rgba(${r},${g},${b},${alpha})`;
   function paint() {
+    const { colors } = scene;
     const [r, g, b] = read("back");
-    section.toggleAttribute("data-dark", 0.299 * r + 0.587 * g + 0.114 * b < 128);
-    colors.up = color("up");
-    colors.down = color("down");
-    colors.text = color("text");
+    scene.dark = 0.299 * r + 0.587 * g + 0.114 * b < 128;
+    // First, because the two study lines have their own colors on a dark look.
+    section.toggleAttribute("data-dark", scene.dark);
+    for (const name of Object.keys(colors) as (keyof typeof colors)[]) colors[name] = read(name);
+    const sized = parseFloat(getComputedStyle(section).getPropertyValue("--chat-text-scale")) || 1;
+    scene.font = getComputedStyle(box).fontFamily;
+    scene.fontSize = 11 * sized;
     chart.applyOptions({
-      layout: { background: { type: ColorType.Solid, color: color("back") }, textColor: color("muted"), fontFamily: getComputedStyle(box).fontFamily },
-      grid: { vertLines: { visible: false }, horzLines: { color: color("line") } },
-      rightPriceScale: { borderColor: color("line") },
-      timeScale: { borderColor: color("line") },
+      layout: { textColor: css(colors.muted), fontFamily: scene.font, fontSize: Math.round(12 * sized) },
+      grid: { horzLines: { color: css(colors.text, 0.07) } },
+      crosshair: { horzLine: { color: css(colors.text, 0.55), labelBackgroundColor: css(colors.text) }, vertLine: { labelBackgroundColor: css(colors.text) } },
     });
-    candles.applyOptions({ upColor: colors.up, downColor: colors.down, wickUpColor: colors.up, wickDownColor: colors.down });
-    shade.applyOptions({ topColor: color("shade"), bottomColor: color("shade") });
-    sma.applyOptions({ color: color("sma") });
-    vwap.applyOptions({ color: color("vwap") });
-    pivotLine?.applyOptions({ color: colors.text });
+    fit();
     if (shown.length) setAll(shown);
   }
   paint();
@@ -126,65 +289,206 @@ function makeChart(box: HTMLElement, { createChart, ColorType, LineStyle, LineTy
   const dark = matchMedia("(prefers-color-scheme: dark)");
   dark.addEventListener("change", paint);
 
-  let opened = false;
   return {
     draw({ history, past, minutes }: Chart, change: "price" | "bars"): Candle | null {
       const today = todayWithStudies(past, minutes);
       const last = today[today.length - 1] ?? past[past.length - 1] ?? null;
-      if (change === "price" && opened && last) {
+      const before = shown[shown.length - 1];
+      todays = today.length;
+      scene.missed = history.missed ?? [];
+      scene.reached = today.length ? [Math.min(...today.map((c) => c.l)), Math.max(...today.map((c) => c.h))] : null;
+      // A new candle is not only a new price: the one before it is finished now, and may have earned a mark.
+      if (change === "price" && opened && last && scene.pivot === history.pivot && shown.length === past.length + today.length) {
+        // The same price again changes nothing, so nothing is drawn.
+        if (before && same(before, last)) return last;
         shown = [...past, ...today];
-        setLast(last);
-      } else setAll([...past, ...today]);
-      setPivot(history.pivot);
+        ease = true;
+        series.update(item(last));
+        // One soft ring when the price moves.
+        if (before && before.t === last.t && before.c !== last.c && !calm.matches && !bead.hidden) {
+          ring.animate([{ transform: "scale(1)", opacity: 0.55 }, { transform: "scale(3.2)", opacity: 0 }], { duration: 620, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" });
+        }
+      } else {
+        scene.pivot = history.pivot;
+        setAll([...past, ...today]);
+      }
+      if (last) bead.dataset.dir = last.c >= last.o ? "up" : "down";
       if (!opened && last) {
         opened = true;
-        // Open on today, or on the latest hours when today has little yet.
-        const bars = Math.max(today.length + 5, 120);
-        chart.timeScale().setVisibleLogicalRange({ from: shown.length - bars, to: shown.length + 4 });
+        // Open on today, or on the latest hours when today has little yet or the chart is narrow.
+        home();
       }
+      if ((hover ?? held) !== null) tell();
       return last;
+    },
+    /** Read the candle before or after the one being read, starting from the newest. */
+    step(by: number) {
+      if (!shown.length) return;
+      held = clamp((hover ?? held ?? shown.length - 1 - by) + by, 0, shown.length - 1);
+      hover = null;
+      const range = scale.getVisibleLogicalRange();
+      if (range && (held < range.from + 1 || held > range.to - 1)) {
+        const from = held < range.from + 1 ? held - 4 : held + 4 - (range.to - range.from);
+        scale.setVisibleLogicalRange({ from, to: from + range.to - range.from });
+      }
+      placeBand();
+      tell();
+    },
+    /** More or fewer candles, keeping the right edge where it is. */
+    zoom(by: number) {
+      const range = scale.getVisibleLogicalRange();
+      if (range) scale.setVisibleLogicalRange({ from: range.to - clamp((range.to - range.from) * by, 12, shown.length + 12), to: range.to });
+    },
+    /** The newest candle that has volume. */
+    counted: () => shown.findLast((c) => c.v > 0) ?? null,
+    /** A study switched on or off: the room and the scale are worked out again. */
+    show(next: Shown) {
+      scene.on = next;
+      fit();
+      if (shown.length) setAll(shown);
+    },
+    release() {
+      held = hover = null;
+      placeBand();
+      tell();
+    },
+    hand,
+    now() {
+      this.release();
+      home();
     },
     remove() {
       looks.disconnect();
+      sizes.disconnect();
       dark.removeEventListener("change", paint);
+      box.removeEventListener("pointerdown", pressed, true);
+      over.removeAttribute("data-ready");
+      hand.end();
       chart.remove();
     },
   };
 }
 
-/** A live 2-minute chart with its VWAP, 200 SMA and current monthly pivot (lib/liveChart/bars.ts says how each is worked out). */
+const ICONS = {
+  pencil: "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1zM14.5 6.5l3 3",
+  line: "M6.5 17.5l11-11M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  level: "M3 12h6M15 12h6M12 14.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z",
+  box: "M5 6.5h14v11H5z",
+  undo: "M9 14L4.5 9.5 9 5M5 9.5h9a5.5 5.5 0 0 1 0 11h-3",
+  bin: "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 11v5M13.7 11v5",
+} as const;
+const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
+const TOOLS: [Kind, string][] = [["line", "Trend line"], ["level", "Price level"], ["box", "Box"]];
+
+/** The stock's symbol, which opens a box to type another one in. Enter shows it; Escape, or leaving the box, changes nothing. */
+function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = (focus: boolean) => {
+    setTyped(null);
+    setWrong(false);
+    if (focus) requestAnimationFrame(() => button.current?.focus());
+  };
+  if (typed === null)
+    return (
+      <h2>
+        <button ref={button} type="button" className={s.symbol} title="Change the symbol" aria-label={`${symbol}, change the symbol`} onClick={() => setTyped(symbol)}>{symbol}</button>
+      </h2>
+    );
+  return (
+    <form
+      className={s.pick}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const next = symbolOf(typed);
+        if (!next) return setWrong(true);
+        close(true);
+        if (next !== symbol) pick(next);
+      }}
+    >
+      <input
+        autoFocus value={typed} onFocus={(event) => event.target.select()} aria-label="Symbol" aria-invalid={wrong} placeholder="Symbol" maxLength={12}
+        autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} enterKeyHint="go"
+        onChange={(event) => { setTyped(event.target.value.toUpperCase()); setWrong(false); }}
+        onBlur={() => close(false)}
+        onKeyDown={(event) => {
+          // The keys belong to this box, not to the page's shortcuts.
+          event.stopPropagation();
+          if (event.key === "Escape") close(true);
+        }}
+      />
+    </form>
+  );
+}
+
+/** A live 2-minute chart with its studies, each with its own switch (lib/liveChart/bars.ts and willy.ts say how each is worked out). */
 export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  const made = useRef<ReturnType<typeof makeChart> | null>(null);
+  const place = useContext(CardPlace);
+  const [symbol, setSymbol] = useState(() => firstSymbol(place));
   const [now, setNow] = useState<Now | null>(null);
-  const [failed, setFailed] = useState(false);
+  /** Nothing to show: the chart could not be read, or this symbol has no prices. */
+  const [trouble, setTrouble] = useState<"failed" | "empty" | null>(null);
   const [status, setStatus] = useState<Status>({ state: "connecting", at: null });
+  const [reading, setReading] = useState<Reading | null>(null);
+  const [away, setAway] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [drawn, setDrawn] = useState<Drawn>({ tool: null, picked: false, count: 0, back: false });
   const [attempt, setAttempt] = useState(0);
+  const [on, setOn] = useState<Shown>(allOn);
+  const chosen = useRef(on);
+  // After the first paint, so the server and the browser start from the same page.
+  useEffect(() => {
+    const next = kept();
+    chosen.current = next;
+    setOn(next);
+    made.current?.show(next);
+  }, []);
+  const flip = (id: Study) => {
+    const next = { ...chosen.current, [id]: !chosen.current[id] };
+    chosen.current = next;
+    setOn(next);
+    keep(next);
+    made.current?.show(next);
+  };
 
   useEffect(() => {
     const element = box.current;
     if (!element || !visible) return;
-    let gone = false;
+    let gone = false, kept = false;
     let again: ReturnType<typeof setTimeout> | undefined;
     let stop = () => {};
     void import("lightweight-charts").then((library) => {
       if (gone) return;
-      const chart = makeChart(element, library);
-      const end = watchChart({
+      const chart = (made.current = makeChart(symbol, element, library, {
+        read: (next) => setReading((before) => (before && next && same(before.candle, next.candle) && before.held === next.held ? before : next)),
+        away: setAway,
+        drawn: setDrawn,
+      }, chosen.current));
+      const end = watchChart(symbol, {
         draw(data, change) {
           const last = chart.draw(data, change);
-          setFailed(false);
-          if (last) setNow({ symbol: data.history.symbol, price: last.c, sma: last.sma, vwap: last.vwap, pivot: data.history.pivot });
+          setTrouble(last ? null : "empty");
+          if (!last) return;
+          if (!kept) keepSymbol(place, symbol);
+          kept = true;
+          const counted = chart.counted() ?? last;
+          const next: Now = { price: last.c, sma: last.sma, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
+          setNow((before) => (before && (Object.keys(next) as (keyof Now)[]).every((key) => before[key] === next[key]) ? before : next));
         },
         status: (next) => setStatus((before) => (before.state === next.state && before.at === next.at ? before : next)),
-        failed: () => setFailed(true),
+        failed: () => setTrouble("failed"),
       });
       stop = () => {
         end();
         chart.remove();
+        made.current = null;
       };
     }).catch(() => {
       if (gone) return;
-      setFailed(true);
+      setTrouble("failed");
       again = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
     });
     return () => {
@@ -192,34 +496,103 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
       clearTimeout(again);
       stop();
       setNow(null);
-      setFailed(false);
+      setTrouble(null);
+      setReading(null);
+      setAway(false);
       setStatus({ state: "connecting", at: null });
     };
-  }, [visible, attempt]);
+  }, [visible, attempt, symbol, place]);
 
   const money = (value: number | null) => (value === null ? "–" : value.toFixed(decimals(now!.price)));
+  const read = now && reading ? reading.candle : null;
+  // The numbers beside the names are the newest ones, or those of the candle being read.
+  const at = now && (read ? { ...read, volume: read.v } : now);
+  const counted = !now ? null : read ? read.t : now.counted !== now.at ? now.counted : null;
+  const chip = (id: Study, name: string, value?: string | null, more?: string | null) => (
+    <button type="button" className={s.chip} data-study={id} aria-pressed={on[id]} onClick={() => flip(id)}>
+      <i aria-hidden="true" />{name}{value && <b>{value}</b>}{more && <span className={s.extra}>{more}</span>}
+    </button>
+  );
   return (
     <section className={s.chart} aria-label="Live chart" data-live-chart data-state={now ? status.state : "loading"}>
-      <header className={s.top}>
-        <h2>{now?.symbol ?? "Live chart"}</h2>
-        {now && <strong className={s.price} data-live-price>{money(now.price)}</strong>}
-        {now && <span className={s.state} data-live-state={status.state}>{said(status)}</span>}
-        <span className={s.about}>2-minute, Eastern time</span>
-      </header>
-      {now && (
-        <ul className={s.values}>
-          <li data-line="vwap">VWAP <b>{money(now.vwap)}</b></li>
-          <li data-line="sma">200 SMA <b>{money(now.sma)}</b></li>
-          <li data-line="pivot">Monthly pivot <b>{money(now.pivot)}</b></li>
-        </ul>
-      )}
       <div className={s.plot}>
         <div ref={box} className={s.box} />
-        <div data-colors hidden>
-          {["up", "down", "shade", "text", "back", "muted", "line", "sma", "vwap"].map((name) => <i key={name} data-color={name} />)}
+        <div className={s.over} data-part="over" aria-hidden="true">
+          <i className={s.band} data-part="band" />
+          <i className={s.thread} data-part="thread" />
+          <i className={s.bead} data-part="bead"><i data-part="ring" /></i>
+          <i className={s.veil} />
+          <span className={s.tag} data-part="pivot"><small>Pivot</small>{now && money(now.pivot)}</span>
+          <span className={s.tag} data-part="price">{now && money(now.price)}</span>
         </div>
-        {!now && <p className={s.note} role="status">{failed ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
+        <div data-colors hidden>
+          {["up", "down", "shade", "text", "back", "muted", "line", "sma", "vwap", "ema", "breach", "deep", "day", "draw"].map((name) => <i key={name} data-color={name} />)}
+        </div>
+        {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol}. Check the symbol.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
       </div>
+      <div className={s.head} data-part="head">
+        <header className={s.top}>
+          <SymbolPicker symbol={symbol} pick={setSymbol} />
+          {now && <strong className={s.price} data-live-price>{money(now.price)}</strong>}
+          {now && <span className={s.state} data-live-state={status.state}>{said(status)}</span>}
+          <span className={s.about}>2-minute</span>
+        </header>
+        {now && (
+          <div className={s.draw} role="group" aria-label="Drawing">
+            <button type="button" aria-label="Drawing tools" title="Drawing tools" aria-expanded={drawing} onClick={() => { if (drawing) made.current?.hand.take(null); setDrawing(!drawing); }}><Icon name="pencil" /></button>
+            {drawing && TOOLS.map(([kind, name]) => (
+              <button key={kind} type="button" aria-label={name} title={name} aria-pressed={drawn.tool === kind} onClick={() => made.current?.hand.take(drawn.tool === kind ? null : kind)}><Icon name={kind} /></button>
+            ))}
+            {drawing && <button type="button" aria-label="Undo" title="Undo" disabled={!drawn.back} onClick={() => made.current?.hand.undo()}><Icon name="undo" /></button>}
+            {(drawing || drawn.picked) && (
+              <button type="button" aria-label={drawn.picked ? "Delete this drawing" : "Delete all drawings"} title={drawn.picked ? "Delete this drawing" : "Delete all drawings"} disabled={!drawn.count} onClick={() => made.current?.hand.remove()}><Icon name="bin" /></button>
+            )}
+          </div>
+        )}
+        {now && (
+          <ul className={s.values}>
+            <li data-line="vwap">{chip("vwap", "VWAP", money(at!.vwap))}</li>
+            <li data-line="sma">{chip("sma", "200 SMA", money(at!.sma))}</li>
+            <li data-line="ema">{chip("ema", "9 EMA", money(at!.ema))}</li>
+            <li data-line="pivot">{chip("pivot", "Monthly pivot", money(now.pivot))}</li>
+            <li data-line="missed">{chip("missed", "Missed pivots")}</li>
+          </ul>
+        )}
+      </div>
+      {read && (
+        <div className={s.card} data-read={read.c >= read.o ? "up" : "down"}>
+          <p role="status">
+            <i aria-hidden="true">{read.c >= read.o ? "▲" : "▼"}</i>
+            <b>{easternDay(read.t) === now!.day ? "" : `${date.format(read.t)}, `}{clock.format(read.t)}</b>
+            <span className={s.spoken}>{read.c >= read.o ? "closed up" : "closed down"}</span>
+          </p>
+          <dl>
+            {([["O", "Open", read.o], ["H", "High", read.h], ["L", "Low", read.l], ["C", "Close", read.c]] as const).map(([letter, name, value]) => (
+              <div key={letter}><dt><abbr title={name}>{letter}</abbr></dt><dd>{money(value)}</dd></div>
+            ))}
+            <div><dt><abbr title="Volume">Vol</abbr></dt><dd>{compact.format(read.v)}</dd></div>
+            <div className={s.lines}><dt>VWAP</dt><dd>{money(read.vwap)}</dd></div>
+            <div className={s.lines}><dt>200</dt><dd>{money(read.sma)}</dd></div>
+          </dl>
+          {read.mark && <span className={s.mark} data-mark={read.mark}>{MARKS[read.mark].words}</span>}
+          {reading!.held && <button type="button" aria-label="Stop reading this candle" onClick={() => made.current?.release()}>×</button>}
+        </div>
+      )}
+      {now && (
+        <div className={s.low}>
+          <div>{chip("volume", "Volume", compact.format(at!.volume), [times(at!.rvol) && `${times(at!.rvol)} average`, counted !== null && clock.format(counted)].filter(Boolean).join(", "))}</div>
+          <div>{chip("willy", "Free Willy", depth(at!.willy), `day ${depth(at!.dayWilly)}`)}</div>
+        </div>
+      )}
+      {now && (
+        <div className={s.tools}>
+          <button type="button" aria-label="Read the candle before" title="Candle before" onClick={() => made.current?.step(-1)}>‹</button>
+          <button type="button" aria-label="Read the candle after" title="Candle after" onClick={() => made.current?.step(1)}>›</button>
+          <button type="button" aria-label="Show more time" title="Show more time" onClick={() => made.current?.zoom(1.5)}>−</button>
+          <button type="button" aria-label="Show less time" title="Show less time" onClick={() => made.current?.zoom(1 / 1.5)}>+</button>
+        </div>
+      )}
+      {now && away && <button type="button" className={s.now} onClick={() => made.current?.now()}>Now <i aria-hidden="true">→</i></button>}
     </section>
   );
 }
