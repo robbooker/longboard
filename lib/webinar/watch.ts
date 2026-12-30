@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   SECOND_PAYCHECK_WEBINAR,
   hasBriefingClosed,
-  hasOfferEnded,
+  offerLeftMs,
   safeHttpsUrl,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
@@ -443,10 +443,10 @@ function sanitizeCaptionTracks(tracks: readonly WebinarCaptionTrack[] | undefine
 export function buildWatchMediaPayload(
   media: WebinarMediaConfig,
   record: Pick<WatchRegistrationRecord, "maxPositionSeconds"> & { id?: string },
-  /** The price named in the video has ended: the page says so and sells at the new one. */
-  offerEnded = false,
+  /** offerLeftMs(): at 0 the page says the price named in the video has ended, and sells at the new one. */
+  offerLeft: number | null = null,
 ): WatchMediaPayload {
-  const after = offerEnded ? media.afterOffer : undefined;
+  const after = offerLeft === 0 ? media.afterOffer : undefined;
   const offer = after ?? media;
   return {
     introVideoUrl: safeHttpsUrl(media.introVideoUrl),
@@ -460,6 +460,7 @@ export function buildWatchMediaPayload(
     offerUrl: offerUrlForRegistration(safeHttpsUrl(offer.offerUrl), record.id),
     offerLabel: offer.offerLabel,
     offerNotice: after?.offerNotice ?? null,
+    offerEndsInMs: !after && media.afterOffer ? offerLeft : null,
     captions: sanitizeCaptionTracks(media.captions),
     resumeSeconds: Math.max(0, Math.min(MAX_WATCH_POSITION_SECONDS, record.maxPositionSeconds)),
   };
@@ -510,7 +511,7 @@ export async function resolveWatchPageData(
   if (!premiered) {
     return { ...base, premiered: false };
   }
-  return { ...base, premiered: true, ...buildWatchMediaPayload(media, record, hasOfferEnded(now, config)) };
+  return { ...base, premiered: true, ...buildWatchMediaPayload(media, record, offerLeftMs(now, config)) };
 }
 
 export type WatchStateReply =
@@ -585,7 +586,7 @@ export async function getWatchStateReply(
       viewerKey,
       serverNowIso: now.toISOString(),
       startsAtIso: config.startsAtIso,
-      ...buildWatchMediaPayload(media, record, hasOfferEnded(now, config)),
+      ...buildWatchMediaPayload(media, record, offerLeftMs(now, config)),
     },
   };
 }
@@ -655,9 +656,8 @@ export async function postWatchProgressReply(
 
 export type WatchOfferClickReply =
   | { status: 401 | 409 | 503; body: { ok: false; error?: string } }
-  | { status: 200; body: { ok: true; offerEnded?: true } };
+  | { status: 200; body: { ok: true } };
 
-/** offerEnded: the price in the video has ended, so a page opened before then reloads instead of selling it. */
 export async function postWatchOfferClickReply(
   token: string | undefined,
   deps: { config?: WebinarConfig; store: WebinarWatchStore; now?: () => Date },
@@ -680,7 +680,7 @@ export async function postWatchOfferClickReply(
 
   try {
     await deps.store.recordOfferClick(record.id, now.toISOString());
-    return { status: 200, body: { ok: true, ...(hasOfferEnded(now, config) ? { offerEnded: true as const } : {}) } };
+    return { status: 200, body: { ok: true } };
   } catch {
     return { status: 503, body: { ok: false } };
   }

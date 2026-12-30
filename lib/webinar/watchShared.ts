@@ -578,6 +578,8 @@ export interface WatchMediaPayload {
   offerLabel: string;
   /** Said above the join button once the price named in the video has ended. Null while it still holds. */
   offerNotice: WebinarOfferNotice | null;
+  /** How long after this answer the price named in the video ends. Null once it has, or when it never does. */
+  offerEndsInMs: number | null;
   captions: WebinarCaptionTrack[];
   resumeSeconds: number;
 }

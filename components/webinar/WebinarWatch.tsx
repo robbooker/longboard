@@ -318,6 +318,7 @@ export default function WebinarWatch({
           offerUrl: initialData.offerUrl,
           offerLabel: initialData.offerLabel,
           offerNotice: initialData.offerNotice,
+          offerEndsInMs: initialData.offerEndsInMs,
           captions: initialData.captions,
           resumeSeconds: initialData.resumeSeconds,
         }
@@ -1195,6 +1196,7 @@ export default function WebinarWatch({
             offerUrl: body.offerUrl,
             offerLabel: body.offerLabel,
             offerNotice: body.offerNotice ?? null,
+            offerEndsInMs: body.offerEndsInMs ?? null,
             captions: Array.isArray(body.captions) ? body.captions : [],
             resumeSeconds: body.resumeSeconds,
           });
@@ -1937,8 +1939,19 @@ export default function WebinarWatch({
     enterVideoErrorState(videoRef.current, "media");
   }, [enterVideoErrorState]);
 
+  // A page left open past the end of the price must not sell the old one: it loads again, with today's price and note.
+  const offerEndsInMs = media?.offerEndsInMs ?? null;
+  const offerEndsAtRef = useRef(Infinity);
+  useEffect(() => {
+    offerEndsAtRef.current = offerEndsInMs === null ? Infinity : Date.now() + offerEndsInMs;
+  }, [offerEndsInMs]);
+
   const handleOfferClick = useCallback(async () => {
     if (!media?.offerUrl || offerBusy) return;
+    if (Date.now() >= offerEndsAtRef.current) {
+      window.location.reload();
+      return;
+    }
     setOfferBusy(true);
     fireTagEvent("begin_checkout", "track", "InitiateCheckout", googleTagId);
 
@@ -1946,17 +1959,13 @@ export default function WebinarWatch({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       keepalive: true,
-    })
-      .then((response) => response.json() as Promise<{ offerEnded?: boolean }>)
-      .catch(() => null);
-    const timeout = new Promise<null>((resolve) => {
-      window.setTimeout(() => resolve(null), OFFER_CLICK_TIMEOUT_MS);
+    }).catch(() => {});
+    const timeout = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, OFFER_CLICK_TIMEOUT_MS);
     });
 
-    const reply = await Promise.race([postClick, timeout]);
-    // This page was opened before the price ended: load it again, with today's price and note.
-    if (reply?.offerEnded && !media.offerNotice) window.location.reload();
-    else window.location.assign(media.offerUrl);
+    await Promise.race([postClick, timeout]);
+    window.location.assign(media.offerUrl);
   }, [media, offerBusy, googleTagId]);
 
   // State 1: No access

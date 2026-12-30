@@ -84,13 +84,15 @@ export function hasBriefingClosed(
   return now.getTime() >= closeMs;
 }
 
-/** True once the special price named in the video has ended (offerEndsAtIso). */
-export function hasOfferEnded(
-  now: Date = new Date(),
-  config: Pick<WebinarConfig, "offerEndsAtIso"> = SECOND_PAYCHECK_WEBINAR,
-): boolean {
+/** How long the special price named in the video still holds (offerEndsAtIso): 0 once it has ended, null when it has no end. */
+export function offerLeftMs(now: Date = new Date(), config: Pick<WebinarConfig, "offerEndsAtIso"> = SECOND_PAYCHECK_WEBINAR): number | null {
   const endMs = config.offerEndsAtIso ? Date.parse(config.offerEndsAtIso) : Number.NaN;
-  return Number.isFinite(endMs) && now.getTime() >= endMs;
+  return Number.isFinite(endMs) ? Math.max(0, endMs - now.getTime()) : null;
+}
+
+/** True once the special price named in the video has ended. */
+export function hasOfferEnded(now: Date = new Date(), config: Pick<WebinarConfig, "offerEndsAtIso"> = SECOND_PAYCHECK_WEBINAR): boolean {
+  return offerLeftMs(now, config) === 0;
 }
 
 /** The small line above the title. Nothing about it is limited once the special price has ended and the video stays up (Liz, 12-30). */

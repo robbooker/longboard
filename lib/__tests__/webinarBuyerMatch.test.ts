@@ -68,7 +68,10 @@ describe("the offer link carries the registration id, never personal data", () =
   it("once the $1 price has ended, the same video says so when Rob names it, and sells at the yearly price with its terms (Liz, 12-30)", () => {
     const { clubLink, clubPrice, upgradePrice } = clubPricing(new Date(SECOND_PAYCHECK_WEBINAR.offerEndsAtIso!));
     const before = buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { id: REG, maxPositionSeconds: 0 });
-    const after = buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { id: REG, maxPositionSeconds: 0 }, true);
+    const after = buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { id: REG, maxPositionSeconds: 0 }, 0);
+    // A page opened before then knows when to stop selling the old price.
+    expect(buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { id: REG, maxPositionSeconds: 0 }, 90_000)).toEqual({ ...before, offerEndsInMs: 90_000 });
+    expect([before.offerEndsInMs, after.offerEndsInMs]).toEqual([null, null]);
     expect(before.offerNotice).toBeNull();
     expect(after).toMatchObject({ mainVideoUrl: before.mainVideoUrl, captions: before.captions, offerUrl: `${clubLink}?client_reference_id=${REG}`, offerLabel: `Join for ${clubPrice}` });
     expect(after.offerNotice).toEqual({

@@ -1341,6 +1341,7 @@ describe("watch state API", () => {
       offerUrl: "https://club.example.test/offer",
       offerLabel: "Join the Booker Stock Club for $1",
       offerNotice: null,
+      offerEndsInMs: null,
       captions: MEDIA_CONFIG.captions,
       resumeSeconds: 320,
     });
@@ -1535,12 +1536,6 @@ describe("watch progress & offer-click APIs", () => {
     });
     expect(second).toEqual({ status: 200, body: { ok: true } });
     expect(fake.rows[0].offer_clicked_at).toBe("2026-12-16T17:35:00.000Z");
-
-    // A page left open past the end of the price learns it here, so it does not sell the old one.
-    const config = { ...PUBLIC_CONFIG, offerEndsAtIso: "2027-01-01T06:00:00Z" };
-    const at = (iso: string) => postWatchOfferClickReply(VALID_TOKEN, { config, store, now: () => new Date(iso) });
-    expect((await at("2027-01-01T05:59:59Z")).body).toEqual({ ok: true });
-    expect((await at("2027-01-01T06:00:00Z")).body).toEqual({ ok: true, offerEnded: true });
   });
 });
 
