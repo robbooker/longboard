@@ -350,7 +350,7 @@ try {
     const cleo = await signedIn(2, 'Cleo Club', CLUB);
     await cleo.goto(`${base}/chat?room=club&page=live-chart`, { waitUntil: 'domcontentloaded' });
     await cleo.waitForSelector('#chat-room-navigation a[data-chat-app]', { visible: true });
-    await cleo.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
+    await cleo.waitForSelector('[data-club-journal-link="header"]', { visible: true }); // the club's room, up and running
     assert.equal(await cleo.$(ROW), null, 'a club-only member has no Live Chart row');
     assert.equal(await cleo.$(CHART), null, 'its link opens nothing for them');
     for (const path of PATHS) assert.equal(await cleo.evaluate(async (p) => (await fetch(p)).status, path), 404, `a club-only member: ${path}`);
