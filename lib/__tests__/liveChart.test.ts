@@ -80,127 +80,152 @@ describe("live chart arithmetic", () => {
   });
 });
 
-class FakeSocket {
-  static all: FakeSocket[] = [];
-  sent: { action: string; params: string }[] = [];
-  closed = false;
-  onmessage: ((e: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  constructor(public url: string) { FakeSocket.all.push(this); }
-  send(text: string) { this.sent.push(JSON.parse(text)); }
-  close() { if (!this.closed) { this.closed = true; this.onclose?.(); } }
-  say(...events: unknown[]) { this.onmessage?.({ data: JSON.stringify(events) }); }
-  signIn() {
-    this.say({ ev: "status", status: "connected" });
-    this.say({ ev: "status", status: "auth_success" });
-    this.say({ ev: "status", status: "success" });
-  }
-}
-
 describe("live chart price feed", () => {
   let subscribe: typeof import("@/lib/liveChart/feed.server").subscribe;
+  type Snap = Record<string, unknown>;
+  let asked: { symbols: string[]; key: string | null; signal: AbortSignal }[];
+  let answer: (symbols: string[]) => Snap[] | number | Promise<never>;
+  const ROUND = 500;
+  const nano = (ms: number) => ms * 1e6;
+  const snap = (ticker: string, fmv: number, t = Date.now(), extra: Snap = {}): Snap => ({ ticker, fmv, fmv_last_updated: nano(t), ...extra });
+  /** A finished minute, dated a second after it ended, as the provider does. */
+  const minute = (start: number, [open, high, low, close, volume]: number[]) => ({ last_minute: { open, high, low, close, volume, last_updated: nano(start + 61_100) } });
+  const go = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const pricesIn = (heard: FeedMessage[]) => heard.flatMap((m) => (m.type === "price" ? [m.price] : []));
   beforeEach(async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(OPEN);
+    vi.useFakeTimers({ now: OPEN });
     vi.resetModules();
-    FakeSocket.all = [];
-    vi.stubGlobal("WebSocket", FakeSocket);
+    asked = [];
+    answer = (symbols) => symbols.map((s) => snap(s, 3));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, { headers, signal }: { headers: Record<string, string>; signal: AbortSignal }) => {
+      const { origin, pathname, searchParams } = new URL(url);
+      expect([origin + pathname, searchParams.get("limit"), url.includes("synthetic-key")]).toEqual(["https://api.polygon.io/v3/snapshot", "250", false]);
+      const symbols = searchParams.get("ticker.any_of")!.split(",");
+      asked.push({ symbols, key: headers.Authorization, signal });
+      const results = await answer(symbols);
+      return typeof results === "number" ? new Response("secret words", { status: results }) : Response.json({ results });
+    }));
     vi.stubEnv("POLYGON_API_KEY", "synthetic-key");
     ({ subscribe } = await import("@/lib/liveChart/feed.server"));
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-  it("shares one connection, passes on only the stock asked for, and closes it when the last one leaves", () => {
+  it("asks once for everyone, tells each price and finished minute once, and stops when the last one leaves", async () => {
     const a: FeedMessage[] = [], b: FeedMessage[] = [];
+    const bar = minute(OPEN - 60_000, [3, 4, 2, 3.5, 900]);
+    answer = () => [{ ticker: "DFLI", error: "NOT_FOUND" }, snap("DFLI", 3.41, OPEN + Math.floor((Date.now() - OPEN) / 1_000) * 1_000, bar)];
     const leaveA = subscribe("DFLI", (m) => a.push(m));
     const leaveB = subscribe("DFLI", (m) => b.push(m));
-    expect(FakeSocket.all).toHaveLength(1);
-    const ws = FakeSocket.all[0];
-    ws.signIn();
-    expect(ws.sent).toEqual([{ action: "auth", params: "synthetic-key" }, { action: "subscribe", params: "FMV.DFLI,AM.DFLI,FMV.SPY" }]);
-    ws.say({ ev: "FMV", sym: "SPY", fmv: 600, t: OPEN * 1e6 }, { ev: "FMV", sym: "DFLI", fmv: 3.41, t: OPEN * 1e6 }, { ev: "AM", sym: "DFLI", o: 3, h: 4, l: 2, c: 3.5, v: 900, s: OPEN }, { ev: "FMV", sym: "DFLI" });
-    ws.onmessage?.({ data: "not json" });
-    const heard = [{ type: "feed", up: false }, { type: "feed", up: true }, { type: "price", t: OPEN, price: 3.41 }, { type: "minute", bar: [OPEN, 3, 4, 2, 3.5, 900] }];
-    expect(a).toEqual(heard);
-    expect(b).toEqual(heard);
+    await go(0);
+    expect(asked).toMatchObject([{ symbols: ["DFLI"], key: "Bearer synthetic-key" }]);
+    const heard = [{ type: "feed", up: false }, { type: "feed", up: true }, { type: "minute", bar: [OPEN - 60_000, 3, 4, 2, 3.5, 900] }, { type: "price", t: OPEN, price: 3.41 }];
+    expect([a, b]).toEqual([heard, heard]);
+    await go(ROUND); // the same price and minute as before
+    expect([asked.length, a.length]).toEqual([2, 4]);
+    await go(ROUND);
+    expect(a.slice(4)).toEqual([{ type: "price", t: OPEN + 1_000, price: 3.41 }]);
     leaveA();
     leaveA();
-    for (let i = 0; i < 9; i++) {
-      vi.advanceTimersByTime(20_000);
-      ws.say({ ev: "FMV", sym: "SPY", fmv: 600, t: OPEN * 1e6 });
-    }
-    expect(ws.closed).toBe(false);
+    await go(5 * ROUND);
+    expect(asked).toHaveLength(8);
     leaveB();
-    expect(ws.closed).toBe(true);
-    vi.advanceTimersByTime(120_000);
-    expect(FakeSocket.all).toHaveLength(1);
+    await go(60_000);
+    expect(asked).toHaveLength(8);
     subscribe("DFLI", () => {})(); // someone comes and goes again
-    expect(FakeSocket.all.map((s) => s.closed)).toEqual([true, true]);
+    expect(asked.at(-1)!.signal.aborted).toBe(true);
+    await go(60_000);
+    expect(asked).toHaveLength(9);
   });
 
-  it("carries several stocks on one connection, asking for each once and dropping it when nobody looks", () => {
-    const heard: Record<string, FeedMessage[]> = { DFLI: [], AAPL: [], SPY: [] };
+  it("names every stock on show in one question, each once, and only its own viewers hear of it", async () => {
+    const heard: Record<string, FeedMessage[]> = { DFLI: [], AAPL: [] };
     const watch = (symbol: string) => subscribe(symbol, (m) => heard[symbol].push(m));
-    const leaveDfli = watch("DFLI");
-    const leaveSpy = watch("SPY");
-    const ws = FakeSocket.all[0];
-    ws.signIn();
-    expect(ws.sent.at(-1)).toEqual({ action: "subscribe", params: "FMV.DFLI,AM.DFLI,FMV.SPY,AM.SPY" });
-    const leaveAapl = watch("AAPL"), leaveAgain = watch("AAPL");
-    expect(ws.sent.slice(2)).toEqual([{ action: "subscribe", params: "FMV.AAPL,AM.AAPL" }]);
-    ws.say({ ev: "FMV", sym: "AAPL", fmv: 339, t: OPEN * 1e6 }, { ev: "FMV", sym: "DFLI", fmv: 4, t: OPEN * 1e6 }, { ev: "FMV", sym: "SPY", fmv: 590, t: OPEN * 1e6 });
-    expect(Object.values(heard).map((list) => list.filter((m) => m.type === "price").map((m) => m.type === "price" && m.price))).toEqual([[4], [339, 339], [590]]);
-    leaveAapl();
-    expect(ws.sent).toHaveLength(3);
-    leaveAgain();
-    // The busy stock's prices stay: they are how a dead connection is noticed.
-    leaveSpy();
-    expect(ws.sent.slice(3)).toEqual([{ action: "unsubscribe", params: "FMV.AAPL,AM.AAPL" }, { action: "unsubscribe", params: "AM.SPY" }]);
-    ws.close();
-    vi.advanceTimersByTime(1_000);
-    FakeSocket.all[1].signIn();
-    expect(FakeSocket.all[1].sent.at(-1)).toEqual({ action: "subscribe", params: "FMV.DFLI,AM.DFLI,FMV.SPY" });
-    leaveDfli();
-    expect(FakeSocket.all[1].closed).toBe(true);
-    expect(FakeSocket.all).toHaveLength(2);
-  });
-
-  it("does not connect for nobody when the last one leaves just after a drop", () => {
-    const leave = subscribe("DFLI", () => {});
-    FakeSocket.all[0].close();
+    answer = (symbols) => symbols.map((s) => snap(s, s === "AAPL" ? 339 : 4));
+    watch("DFLI");
+    await go(0);
+    const leave = watch("AAPL"), leaveAgain = watch("AAPL");
+    expect(heard.AAPL).toEqual([{ type: "feed", up: true }, { type: "feed", up: true }]);
+    await go(ROUND);
+    expect(asked.map((q) => q.symbols)).toEqual([["DFLI"], ["DFLI", "AAPL"]]);
+    expect([pricesIn(heard.DFLI), pricesIn(heard.AAPL)]).toEqual([[4, 4], [339, 339]]);
     leave();
-    vi.advanceTimersByTime(60_000);
-    expect(FakeSocket.all).toHaveLength(1);
+    await go(ROUND);
+    leaveAgain();
+    await go(ROUND);
+    expect(asked.slice(2).map((q) => q.symbols)).toEqual([["DFLI", "AAPL"], ["DFLI"]]);
   });
 
-  it("connects again after a drop, a refusal or a silent connection, less often each time", () => {
+  it("splits more stocks than one question can name, and one refused part leaves the others their prices", async () => {
+    const heard: FeedMessage[] = [];
+    subscribe("S0", (m) => heard.push(m));
+    for (let i = 1; i < 251; i++) subscribe(`S${i}`, () => {});
+    await go(ROUND);
+    expect(asked.slice(1).map((q) => q.symbols.length)).toEqual([250, 1]);
+    answer = (symbols) => (symbols.length === 1 ? 500 : symbols.map((s) => snap(s, 7)));
+    await go(4 * ROUND);
+    expect(asked).toHaveLength(11);
+    expect([pricesIn(heard).slice(-4), heard.filter((m) => m.type === "feed").at(-1)]).toEqual([[7, 7, 7, 7], { type: "feed", up: true }]);
+  });
+
+  it("never runs twice at once, whoever leaves and comes back meanwhile", async () => {
+    // Leaves while the answer is on its way, and somebody else comes.
+    subscribe("DFLI", () => {})();
+    subscribe("DFLI", () => {})();
+    expect(vi.getTimerCount()).toBe(2); // only the two time limits of what was given up
+    // Leaves while being told a price.
+    let leave = () => {};
+    leave = subscribe("DFLI", (m) => { if (m.type === "price") leave(); });
+    await go(0);
+    expect(vi.getTimerCount()).toBe(0);
+    asked = [];
+    subscribe("AAPL", () => {});
+    await go(4 * ROUND);
+    expect(asked).toHaveLength(5);
+  });
+
+  it("does not take an old price or minute for news", async () => {
+    const heard: FeedMessage[] = [];
+    answer = () => [snap("DFLI", 3, OPEN - 31_000, minute(OPEN - 240_000, [1, 1, 1, 1, 1]))];
+    subscribe("DFLI", (m) => heard.push(m));
+    await go(3_000);
+    expect(heard).toEqual([{ type: "feed", up: false }, { type: "feed", up: true }]);
+    answer = () => [snap("DFLI", 0 / 0, Date.now()), { ticker: "DFLI" }];
+    await go(1_000);
+    expect(heard).toHaveLength(2);
+  });
+
+  it("forgives one failure, says it is down after two, asks less often, and comes back", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const heard: FeedMessage[] = [];
     subscribe("DFLI", (m) => heard.push(m));
-    FakeSocket.all[0].signIn();
-    FakeSocket.all[0].close();
+    await go(0);
+    answer = () => 429;
+    await go(ROUND);
+    expect(heard.filter((m) => m.type === "feed").at(-1)).toEqual({ type: "feed", up: true });
+    await go(1_000);
     expect(heard.at(-1)).toEqual({ type: "feed", up: false });
-    vi.advanceTimersByTime(1_000);
-    expect(FakeSocket.all).toHaveLength(2);
-    FakeSocket.all[1].say({ ev: "status", status: "auth_failed", message: "secret words" });
-    expect(error.mock.calls).toEqual([["live_chart_feed_refused", "auth_failed"]]);
-    vi.advanceTimersByTime(1_999);
-    expect(FakeSocket.all).toHaveLength(2);
-    vi.advanceTimersByTime(1);
-    expect(FakeSocket.all).toHaveLength(3);
-    FakeSocket.all[2].signIn();
-    expect(heard.at(-1)).toEqual({ type: "feed", up: true });
-    vi.advanceTimersByTime(72_000); // nothing at all, not even the busy stock
-    expect(FakeSocket.all[2].closed).toBe(true);
-    expect(FakeSocket.all).toHaveLength(4);
+    expect(error.mock.calls).toEqual([["live_chart_feed", "429"]]);
+    await go(1_999);
+    expect(asked).toHaveLength(3);
+    answer = (symbols) => symbols.map((s) => snap(s, 5));
+    await go(1);
+    expect(asked).toHaveLength(4);
+    expect(heard.slice(-2)).toEqual([{ type: "feed", up: true }, { type: "price", t: Date.now(), price: 5 }]);
+    await go(ROUND);
+    expect(asked).toHaveLength(5);
   });
 
-  it("does not mistake a closed market for a dead connection", () => {
-    vi.setSystemTime(at("2026-12-31T02:00:00Z"));
-    subscribe("DFLI", () => {});
-    FakeSocket.all[0].signIn();
-    vi.advanceTimersByTime(600_000);
-    expect(FakeSocket.all).toHaveLength(1);
+  it("gives up on an answer that never comes, and asks for nobody once they have left", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    answer = () => new Promise<never>((_, reject) => asked.at(-1)!.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    const leave = subscribe("DFLI", () => {});
+    await go(5_001);
+    expect([asked.length, asked[0].signal.aborted]).toEqual([2, true]);
+    leave();
+    await go(0);
+    expect(vi.getTimerCount()).toBe(0);
+    await go(60_000);
+    expect(asked).toHaveLength(2);
   });
 });
 
@@ -389,68 +414,110 @@ describe("live chart in the browser", () => {
 });
 
 describe("live chart routes", () => {
-  const OWNER = "00000000-0000-4000-8000-0000000000a1";
-  const OTHER = "00000000-0000-4000-8000-0000000000b2";
-  const signedIn = (id: string, access = {}, extra = {}) => ({ ok: true, user: { id }, access: { admin: true, ...access }, ...extra });
+  const signedIn = (access = {}, extra = {}) => ({ ok: true, user: { id: "00000000-0000-4000-8000-0000000000a1" }, access: { longboard: false, shortscout: false, admin: false, ...access }, ...extra });
   // One hour bar a month for three years. The first month's pivot, 25, was never touched again.
   const HOURS = Array.from({ length: 38 }, (_, i) => ({ t: Date.UTC(2023, 10 + i, 27 - (i === 37 ? 11 : 0), 15), o: 2, h: i ? 3 : 30, l: i ? 1 : 20, c: i ? 2 : 25, v: 1 }));
   const request = (query = "") => ({ nextUrl: new URL(`https://chat.example.test/api/chat/live-chart${query}`), signal: new AbortController().signal }) as never;
   beforeEach(() => {
-    vi.stubEnv("CHAT_OWNER_ACCOUNT_ID", OWNER);
     vi.useFakeTimers({ now: OPEN, toFake: ["Date"] });
     mock.aggs.mockReset().mockImplementation(async (_symbol: string, _n: number, span: string) =>
       span === "hour" ? HOURS : [{ t: OPEN, o: 1, h: 2, l: 1, c: 2, v: 7 }]);
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-  it("answers 404 to everyone but the owner's own browser, and asks the provider for nothing", async () => {
+  it("answers 404 to everyone without the Inner Circle or above, bots and tokens, and asks the provider for nothing", async () => {
     const { GET } = await import("@/app/api/chat/live-chart/route");
     const { GET: stream } = await import("@/app/api/chat/live-chart/stream/route");
-    const socket = vi.fn();
-    vi.stubGlobal("WebSocket", socket);
-    for (const auth of [{ ok: false, status: 401 }, signedIn(OTHER), signedIn(OWNER, { admin: false }), signedIn(OWNER, { botRooms: true }), signedIn(OWNER, {}, { apiToken: true }), signedIn(OWNER, {}, { agent: { id: "x" } })]) {
+    const asked = vi.fn();
+    vi.stubGlobal("fetch", asked);
+    const all = { admin: true, longboard: true, shortscout: true, member: ["bsc-inner-circle", "ic"] };
+    for (const auth of [
+      { ok: false, status: 401 }, signedIn(), signedIn({ shortscoutMember: true }), signedIn({ member: ["club-room", "gainers", "reader"] }), signedIn({ member: ["rockwell"] }), signedIn({ member: ["public-webinar"] }),
+      signedIn({ ...all, botRooms: ["club"] }), signedIn(all, { apiToken: true }), signedIn(all, { agent: { id: "x" } }),
+    ]) {
       mock.auth = auth;
       expect([(await GET(request())).status, (await GET(request("?part=today"))).status, (await stream(request())).status]).toEqual([404, 404, 404]);
     }
     expect(mock.aggs).not.toHaveBeenCalled();
-    expect(socket).not.toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
   });
 
-  it("gives the owner the bars, last month's pivot, the missed ones and, once loaded, only today's minutes", async () => {
+  it("opens for the Inner Circle and above", async () => {
+    vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [] })));
+    const { GET } = await import("@/app/api/chat/live-chart/route");
+    const { GET: stream } = await import("@/app/api/chat/live-chart/stream/route");
+    for (const access of [{ member: ["bsc-inner-circle"] }, { member: ["ic"] }, { shortscout: true }, { longboard: true }, { admin: true }, { shortscoutMember: true, member: ["club-room", "bsc-inner-circle"] }]) {
+      mock.auth = signedIn(access);
+      const prices = await stream(request());
+      expect([(await GET(request("?part=today"))).status, prices.status, prices.headers.get("content-type")], JSON.stringify(access)).toEqual([200, 200, "text/event-stream; charset=utf-8"]);
+      await prices.body!.cancel();
+    }
+  });
+
+  it("keeps one account from asking without end, and nobody else notices", async () => {
+    vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [] })));
+    const { GET } = await import("@/app/api/chat/live-chart/route");
+    const { GET: stream } = await import("@/app/api/chat/live-chart/stream/route");
+    const other = { ...signedIn({ longboard: true }), user: { id: "00000000-0000-4000-8000-0000000000b2" } };
+    mock.auth = signedIn({ longboard: true });
+    for (let i = 0; i < 120; i++) expect((await GET(request("?part=today"))).status).toBe(200);
+    expect(mock.aggs).toHaveBeenCalledTimes(1); // all within two seconds: one read serves them
+    const open = [];
+    for (let i = 0; i < 30; i++) open.push(await stream(request()));
+    expect([(await GET(request("?part=today"))).status, (await stream(request())).status, open.at(-1)!.status]).toEqual([429, 429, 200]);
+    mock.auth = other;
+    const theirs = await stream(request());
+    expect([(await GET(request("?part=today"))).status, theirs.status]).toEqual([200, 200]);
+    mock.auth = signedIn({ longboard: true });
+    await open[0].body!.cancel();
+    const again = await stream(request());
+    expect(again.status).toBe(200);
+    for (const response of [...open.slice(1), theirs, again]) await response.body!.cancel();
+  });
+
+  it("gives the bars, last month's pivot, the missed ones and, once loaded, only today's minutes", async () => {
     vi.resetModules();
     const { GET } = await import("@/app/api/chat/live-chart/route");
-    mock.auth = signedIn(OWNER);
+    mock.auth = signedIn({ longboard: true });
     const response = await GET(request());
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.json()).toEqual({ symbol: "DFLI", day: "2026-12-30", now: OPEN, pivot: 2, missed: [{ price: 25, month: "Dec 23" }], candles: [[OPEN, 1, 2, 1, 2, 7]], minutes: [[OPEN, 1, 2, 1, 2, 7]] });
     expect(mock.aggs.mock.calls).toEqual([["DFLI", 2, "minute", "2026-11-30", "2026-12-29"], ["DFLI", 1, "hour", "2023-11-26", "2026-12-30"], ["DFLI", 1, "minute", "2026-12-30", "2026-12-30"]]);
+    // Today's minutes are shared for two seconds, then read again; the days before are read once.
     await GET(request("?part=today"));
+    expect(mock.aggs).toHaveBeenCalledTimes(3);
+    vi.setSystemTime(OPEN + 2_000);
+    await GET(request("?part=today"));
+    vi.setSystemTime(OPEN + 4_000);
     await GET(request());
-    expect(mock.aggs).toHaveBeenCalledTimes(5); // the days before are read once
+    expect(mock.aggs).toHaveBeenCalledTimes(5);
   });
 
   it("reads any stock, keeps each one's days before apart, and refuses what is not a symbol", async () => {
     vi.resetModules();
     const { GET } = await import("@/app/api/chat/live-chart/route");
     const { GET: stream } = await import("@/app/api/chat/live-chart/stream/route");
-    mock.auth = signedIn(OWNER);
+    mock.auth = signedIn({ longboard: true });
     expect(await (await GET(request("?symbol=brk-b"))).json()).toMatchObject({ symbol: "BRK.B" });
     expect(await (await GET(request("?symbol=AAPL"))).json()).toMatchObject({ symbol: "AAPL" });
+    vi.setSystemTime(OPEN + 2_000);
     await GET(request("?symbol=BRK.B"));
     await GET(request("?symbol=AAPL&part=today"));
     expect(mock.aggs.mock.calls.map(([symbol, , span]) => `${symbol} ${span}`)).toEqual(["BRK.B minute", "BRK.B hour", "BRK.B minute", "AAPL minute", "AAPL hour", "AAPL minute", "BRK.B minute", "AAPL minute"]);
-    const socket = vi.fn();
-    vi.stubGlobal("WebSocket", socket);
+    const asked = vi.fn();
+    vi.stubGlobal("fetch", asked);
     expect([(await GET(request("?symbol=A,B"))).status, (await stream(request("?symbol=*"))).status]).toEqual([400, 400]);
     expect(mock.aggs).toHaveBeenCalledTimes(8);
-    expect(socket).not.toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("says unavailable when the provider fails, and tries again next time", async () => {
     vi.resetModules();
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { GET } = await import("@/app/api/chat/live-chart/route");
-    mock.auth = signedIn(OWNER);
+    mock.auth = signedIn({ longboard: true });
     const works = mock.aggs.getMockImplementation()!;
     mock.aggs.mockRejectedValue(new Error("Polygon DFLI bars returned 500"));
     expect((await GET(request())).status).toBe(503);

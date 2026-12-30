@@ -20,9 +20,9 @@ describe("Gainer Balloons in Apps", () => {
     for (const app of CHAT_APPS.filter((a) => a.id === "balloons")) expect(`${app.label} ${app.description}`).not.toMatch(/buy|sell|pump|source|polygon/i);
   });
   it("is given to exactly the members who can open the Gainers room", async () => {
-    // (Longboard and ShortScout members also get the Calendar of Events, and club members the Booker Stock
-    // Club apps; each has its own test.)
-    const balloons = async (auth: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(auth)).filter((app) => app !== "calendar" && !isClubAppId(app));
+    // (Longboard and ShortScout members also get the Calendar of Events and the Live Chart, and club members
+    // the Booker Stock Club apps; each has its own test.)
+    const balloons = async (auth: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(auth)).filter((app) => app !== "calendar" && app !== "live-chart" && !isClubAppId(app));
     expect(await balloons(who({ longboard: true, boardroom: true }))).toEqual(["balloons"]);
     expect(await balloons(who({ shortscout: true }))).toEqual(["balloons"]);
     expect(await balloons(who({ member: ["gainers"] }))).toEqual(["balloons"]);

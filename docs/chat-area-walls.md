@@ -344,7 +344,7 @@ Allowed crossings: none.
 
 #### Live chart (`live-chart`)
 
-The live 2-minute chart: who may open it, its bars and studies, and the connection that brings the prices.
+The live 2-minute chart: who may open it, its bars and studies, and where its prices come from.
 
 Lives in: `lib/liveChart/`, `components/chat/liveChart/`, `app/api/chat/live-chart/`.
 

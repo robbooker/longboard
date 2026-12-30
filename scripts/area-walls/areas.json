@@ -296,7 +296,7 @@
     {
       "id": "live-chart",
       "name": "Live chart",
-      "protects": "The live 2-minute chart: who may open it, its bars and studies, and the connection that brings the prices.",
+      "protects": "The live 2-minute chart: who may open it, its bars and studies, and where its prices come from.",
       "files": ["lib/liveChart/**", "components/chat/liveChart/**", "app/api/chat/live-chart/**"],
       "public": [
         { "file": "components/chat/liveChart/LiveChart.tsx", "offers": "The chart, as a page, a card and a pane.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },

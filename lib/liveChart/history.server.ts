@@ -25,10 +25,23 @@ async function readPast(symbol: string, day: string): Promise<Past> {
   return { candles: bars.map(toRow), pivot: cmp, missed };
 }
 
-export async function loadToday(symbol: string): Promise<Today> {
-  const now = Date.now();
+/** Everyone who asks for a stock's minutes within this time gets the same answer: they all ask at once when the prices come back after a failure. */
+const SHARED_MS = 2_000;
+const shared = new Map<string, { at: number; data: Promise<Today> }>();
+
+async function readToday(symbol: string, now: number): Promise<Today> {
   const day = etDay(now);
   return { day, now, minutes: (await polygonAggsAll(symbol, 1, "minute", day, day)).map(toRow) };
+}
+
+export function loadToday(symbol: string): Promise<Today> {
+  const now = Date.now();
+  for (const [name, { at }] of shared) if (now - at >= SHARED_MS) shared.delete(name);
+  const read = shared.get(symbol) ?? { at: now, data: readToday(symbol, now) };
+  shared.set(symbol, read);
+  // A failed read is not shared.
+  read.data.catch(() => { if (shared.get(symbol) === read) shared.delete(symbol); });
+  return read.data;
 }
 
 export async function loadHistory(symbol: string): Promise<History> {
