@@ -110,8 +110,9 @@ try{
  await p.waitForSelector(`${pane(0)} [aria-label="Remove quad.png"]`);await p.select(`${pane(0)} select`,'');assert.equal(await p.$eval(`${pane(0)} select`,e=>e.value),'room:main');await p.click(`${pane(0)} [aria-label="Remove quad.png"]`);
  assert.equal(await p.evaluate(()=>window.testChannels.filter(n=>n.startsWith('chat-updates-')).length),1);await p.goto(base+'/chat/quad?single');await p.waitForSelector('button[aria-label="Chat settings"]');await p.click('button[aria-label="Chat settings"]');await p.waitForSelector('a[href="/chat/quad"]');await p.keyboard.press('Escape');await p.waitForSelector('textarea[aria-label="Message LB"]');await p.type('textarea[aria-label="Message LB"]','Single view regression');await p.$eval('textarea[aria-label="Message LB"]',e=>e.form.requestSubmit());await p.waitForFunction(()=>[...document.querySelectorAll('article')].some(e=>e.textContent.includes('Single view regression')));assert.deepEqual(errors,[]);console.log('Quad actual-component browser checks passed: isolated sends, pane threads, layouts, drafts, pending sends, revoked choices.');
 
- // SWITCH-FAST: a Quad pane whose room has an unread reply opens straight into that conversation
- // (#500), from the one opening answer: no second request for the page around the landing message.
+ // SWITCH-FAST: a Quad pane whose room has an unread reply opens on the room's main chat, at that
+ // conversation (D-676; #500 in the single chat), from the one opening answer: no second request
+ // for the page around the landing message. The thread opens there when it is chosen.
  {
   const q=await browser.newPage(),quadErrors=[];q.on('pageerror',e=>quadErrors.push(e.message));
   await q.setViewport({width:1440,height:1000});await q.evaluateOnNewDocument(()=>localStorage.clear());
@@ -120,7 +121,9 @@ try{
   await q.goto(base+'/chat/quad');await q.waitForSelector('select');
   const from=paths.length;
   await q.focus(`${pane(1)} select`);await q.select(`${pane(1)} select`,"room:gainers");
-  await q.waitForFunction(s=>document.querySelector(`${s} aside[aria-label="Comment replies"]`)?.textContent.includes('Unread quad reply'),{},pane(1));
+  await q.waitForFunction((s,id)=>{const row=document.querySelector(`${s} [id="chat-message-${id}"]`);return row&&getComputedStyle(row).visibility==='visible';},{},pane(1),parent.id);
+  await new Promise(r=>setTimeout(r,800));
+  assert.equal(await q.$(`${pane(1)} aside[aria-label="Comment replies"]`),null,'the pane opened on the main chat, not in the thread');
   const asked=paths.slice(from).filter(path=>path.includes('room=gainers'));
   assert.ok(asked.some(path=>path.startsWith('/api/chat/opening?')&&path.includes('page=1')&&!path.includes('thread=')),'the pane asked for its landing spot and page together');
   assert.equal(asked.filter(path=>path.startsWith('/api/chat/history?')&&path.includes('around=')).length,0,'no second request for the page around the landing message');

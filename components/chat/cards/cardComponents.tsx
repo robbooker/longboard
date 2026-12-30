@@ -81,8 +81,9 @@ function ChatCardBody({ type, source, visible, active, chat, allowedRooms, onSki
       bootstrap={{
         ...chat.bootstrap!,
         room,
-        // The server-rendered landing spot belongs to the page's room only.
-        opening: type === "room" && room === chat.bootstrap?.room ? chat.bootstrap?.opening : undefined,
+        // The landing spot found when the page loaded is out of date by the time a card is stepped
+        // to or comes back, so a card asks for its own each time it opens (D-676).
+        opening: undefined,
         messages: [],
         reactions: [],
         counts: {},

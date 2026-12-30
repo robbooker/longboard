@@ -880,7 +880,11 @@ function PublicChatContent({
     node.style.height = "auto";
     node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`;
   }, [body, identityStatus]);
-  const [loading, setLoading] = useState(cold);
+  // A room on a pane or card (Dual, Quad, Six) is handed the page's bootstrap without messages:
+  // the server rendered nothing for it, so it loads like any room not seen yet (D-676). A window
+  // of one room (the pop-outs, the Studio's chat) does come with its messages.
+  const emptyPane = !!pane && !pane.conversationId && !snapshot && !bootstrap?.messages.length;
+  const [loading, setLoading] = useState(cold || emptyPane);
   // Messages created after the room finished loading slide in (UI-STATES); the opening page doesn't.
   const loadedAt = useRef(0);
   const offline = useOffline();
@@ -1119,7 +1123,6 @@ function PublicChatContent({
     openingReadThrough = useRef(0),
     openingSettled = useRef(""),
     openingScope = useRef(""),
-    openingChildPending = useRef(false),
     openingIntentCleanup = useRef<(() => void) | null>(null),
     visibleReplyReadThrough = useRef(0);
   // SWITCH-FAST: the landing page that came with the opening answer has been drawn, and the jump to
@@ -1155,14 +1158,14 @@ function PublicChatContent({
         scrollIntent.current = null;
         landingJumpWaits.current = false;
         openingMoved.current = true;
-        if (!openingChildPending.current) settleOpening();
+        settleOpening();
         setRoomScrollVersion((v) => v + 1);
         // D-198: when the unread tail fits on screen the reader is already at the newest message.
         // Follow from here, so new messages stay in view and the whole tail counts as read
         // (staying in "reading" saved only the first unread, so each visit reopened one later).
         const newest = !historyPage.hasNewer;
         requestAnimationFrame(() => {
-          if (newest && !openingChildPending.current && node.isConnected && chatPaneAtBottom(node)) {
+          if (newest && node.isConnected && chatPaneAtBottom(node)) {
             scrollOwner.dispatch({ type: "follow" });
             // The opening page already reaches the newest message, so release its fixed window;
             // otherwise later messages fall outside the range and the room looks frozen.
@@ -1402,11 +1405,13 @@ function PublicChatContent({
   const mobilePage = useRef<HTMLElement>(null);
   useMobileKeyboardDismiss(mobilePage);
   useEffect(() => (mobilePage.current ? watchChatViewport(mobilePage.current) : undefined), []);
-  const loadedRoom = useRef<ChatRoom | null>(cold ? null : (bootstrap?.room ?? null));
+  const loadedRoom = useRef<ChatRoom | null>(cold || emptyPane ? null : (bootstrap?.room ?? null));
   // P11: the server just rendered this room's messages, so the history watch skips its first
   // read. The read on going live (or the 2-second timer when there is no live connection)
-  // still closes the gap since the server rendered.
-  const serverRendered = useRef(!cold && !snapshot && bootstrap?.room === room);
+  // still closes the gap since the server rendered. Never on a pane, which has nothing yet: its
+  // first read is what fills it. Skipping that one left a card opened while the page was live
+  // empty until its next timed read, up to five minutes later (D-676).
+  const serverRendered = useRef(!cold && !emptyPane && !snapshot && bootstrap?.room === room);
   // DEVICE-STORE: false while the list shows only what this device kept (or nothing yet). Reads,
   // notification acknowledgements and device saves wait for the server's own copy.
   const [fresh, setFresh] = useState(serverRendered.current);
@@ -1542,7 +1547,6 @@ function PublicChatContent({
     if (openingSettled.current === scope) return;
     openingScope.current = scope;
     landingJumpWaits.current = false;
-    openingChildPending.current = false;
     visibleReplyReadThrough.current = 0;
     const controller = new AbortController();
     const navigation = pinJumpRequest;
@@ -1633,11 +1637,7 @@ function PublicChatContent({
             readThrough: preset.readThrough || 0,
           });
           // #500: a room opens on its main conversation, at the conversation holding the unread
-          // reply; its thread opens there when chosen. Only a Quad pane opens straight into it.
-          if (quadPane) {
-            openingChildPending.current = true;
-            openReplies(preset.parentId);
-          }
+          // reply; its thread opens there when chosen. On a pane or card too (D-676).
         }
       }
       openingPending.current = false;
@@ -1728,11 +1728,7 @@ function PublicChatContent({
               messageId: result.unreadMessageId,
               readThrough: Number(result.readThrough) || 0,
             });
-            // #500: as above, the room's main conversation; a Quad pane opens the thread.
-            if (quadPane) {
-              openingChildPending.current = true;
-              openReplies(result.parentId);
-            }
+            // #500: as above, the room's main conversation, not the thread.
           }
         }
         openingPending.current = false;
@@ -1774,8 +1770,6 @@ function PublicChatContent({
     seedReplies,
     pane?.visible,
     pane?.active,
-    quadPane,
-    openReplies,
   ]);
   // DEVICE-STORE: a room tapped in the first moments after the page opens starts before the bell's
   // counts are in, so its kept copy waited for the server's landing spot, for as long as that took.
@@ -3968,7 +3962,6 @@ function PublicChatContent({
             onUnreadVisible={(through) => {
               visibleReplyReadThrough.current = through;
               openingMoved.current = true;
-              openingChildPending.current = false;
               settleOpening();
               setRoomScrollVersion((v) => v + 1);
             }}
