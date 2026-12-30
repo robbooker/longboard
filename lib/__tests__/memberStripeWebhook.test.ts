@@ -683,7 +683,7 @@ describe("yearly club and Inner Circle", () => {
   });
 
   it("an invoice never hides a subscription event of the same moment that arrives after it", async () => {
-    const at = nowS();
+    const at = nowS() + 10_000; // after every event made by event()
     await deliver({ ...event("checkout.session.completed", session()), created: at });
     await deliver({ ...event("invoice.paid", invoice), created: at + 5 });
     await deliver({ ...event("customer.subscription.updated", sub([club], { cancel_at_period_end: true })), created: at + 4 });
@@ -701,11 +701,125 @@ describe("yearly club and Inner Circle", () => {
   });
 
   it("a late failed payment does not undo a newer paid state", async () => {
-    const at = nowS();
+    const at = nowS() + 10_000; // after every event made by event()
     await deliver(event("checkout.session.completed", session()));
     await deliver({ ...event("customer.subscription.updated", sub()), created: at + 60 });
     await deliver({ ...event("invoice.payment_failed", invoice), created: at + 30 });
     expect(m.mem.purchases.map((p) => p.status)).toEqual(["active", "active"]);
+  });
+
+  it("a handler that loses the race to create the row looks again and finishes in the same request", async () => {
+    const insert = m.mem.store.insertPurchase;
+    const created = event("customer.subscription.created", sub());
+    let raced = false;
+    m.mem.store.insertPurchase = async (row) => {
+      if (raced) return insert(row);
+      raced = true;
+      await deliver(created);
+      throw new Error('purchase_insert: duplicate key value violates unique constraint "member_purchases_stripe_subscription_id_key"');
+    };
+    const result = await deliver(event("checkout.session.completed", session()));
+    expect(result.status).toBe(200);
+    expect(m.mem.purchases.map((p) => [p.product_key, p.amount])).toEqual([["booker-stock-club", 9900], ["bsc-inner-circle", 29900]]);
+    expect(keys()).toContain("bsc-inner-circle");
+    expect(versions).toHaveLength(1);
+  });
+
+  it("a refund Stripe can't be asked about right now is tried again, not forgotten", async () => {
+    await deliver(event("checkout.session.completed", session()));
+    const charge = { id: "ch_year", object: "charge", payment_intent: "pi_year", amount: 39800, amount_refunded: 39800, refunded: true };
+    const refund = event("charge.refunded", charge);
+    m.api = fakeApi({ subscriptionForPaymentIntent: async () => { throw new Error("unavailable"); } });
+    expect((await deliver(refund)).status).toBe(500);
+    m.api = fakeApi({ subscriptionForPaymentIntent: async () => "sub_test_club" });
+    expect((await deliver(refund)).body.outcome).toBe("revoked:refunded");
+    expect(keys()).toEqual([]);
+  });
+
+  for (const back of [10000, 14950, 29800]) {
+    it(`a refund of ${back} cents matches neither share, so nobody loses anything`, async () => {
+      await deliver(event("checkout.session.completed", session({ payment_intent: "pi_year" })));
+      const charge = { id: "ch_year", object: "charge", payment_intent: "pi_year", amount: 39800, amount_refunded: back, refunded: false };
+      expect((await deliver(event("charge.refunded", charge))).body.outcome).toBe("partial_refund");
+      expect(keys()).toEqual(["bsc-inner-circle", "club-room", "gainers", "reader"]);
+    });
+  }
+
+  it("refunding an Inner Circle that was added later and billed alone keeps the club", async () => {
+    m.api = api([club]);
+    await deliver(event("checkout.session.completed", session({ amount_total: 9900 })));
+    await deliver(event("customer.subscription.updated", sub()));
+    const lines = { data: [{ price: { id: ic.priceId }, amount: 15000, period: { start: nowS(), end } }] };
+    await deliver(event("invoice.paid", { ...invoice, amount_paid: 15000, lines, payment_intent: "pi_added" }));
+    await deliver(event("charge.refunded", { id: "ch_added", object: "charge", payment_intent: "pi_added", amount: 15000, amount_refunded: 15000, refunded: true }));
+    expect(keys()).toEqual(["club-room", "gainers", "reader"]);
+  });
+
+  it("events of one second in any order: created never undoes active, updated never revives a canceled one", async () => {
+    const at = nowS() + 10_000; // after every event made by event()
+    await deliver({ ...event("customer.subscription.updated", sub()), created: at });
+    await deliver({ ...event("customer.subscription.created", sub(undefined, { status: "incomplete" })), created: at });
+    expect(keys()).toContain("club-room");
+    await deliver({ ...event("customer.subscription.deleted", sub()), created: at + 9 });
+    await deliver({ ...event("customer.subscription.updated", sub()), created: at + 9 });
+    expect(keys()).toEqual([]);
+  });
+
+  it("a declined first payment opens nothing and sends nothing", async () => {
+    await deliver(event("customer.subscription.created", sub(undefined, { status: "incomplete" })));
+    await deliver(event("invoice.payment_failed", { ...invoice, billing_reason: "subscription_create" }));
+    expect(m.mem.purchases[0].status).toBe("incomplete");
+    expect(keys()).toEqual([]);
+    expect(versions).toEqual([]);
+  });
+
+  for (const first of ["the failed invoice", "the past due status"]) {
+    it(`a failed renewal keeps access for the grace days only, ${first} first, and a payment brings the year back`, async () => {
+      await deliver(event("checkout.session.completed", session()));
+      const next = end + 365 * DAY;
+      const moved = (over = {}) => ({ ...sub(undefined, over), items: { data: [club, ic].map((item) => ({ current_period_start: end, current_period_end: next, price: { id: item.priceId, product: item.productId, unit_amount: item.amount } })) } });
+      const lines = { data: [club, ic].map((item) => ({ price: { id: item.priceId }, amount: item.amount, period: { start: end, end: next } })) };
+      const ends = () => [...new Set(m.mem.entitlements.map((e) => Date.parse(e.ends_at!)))];
+      const at = nowS() + 10_000; // after every event made by event()
+      await deliver({ ...event("customer.subscription.updated", moved()), created: at });
+      const failed = { ...event("invoice.payment_failed", { ...invoice, billing_reason: "subscription_cycle", lines }), created: at + 60 };
+      const due = { ...event("customer.subscription.updated", moved({ status: "past_due" })), created: at + 61 };
+      for (const e of first === "the failed invoice" ? [failed, due] : [due, failed]) await deliver(e);
+      expect(ends()).toEqual([end * 1000 + GRACE_MS]);
+      await deliver({ ...event("invoice.paid", { ...invoice, billing_reason: "subscription_cycle", lines }), created: at + 90 });
+      expect(ends()).toEqual([next * 1000 + GRACE_MS]);
+      await deliver({ ...failed, id: "evt_late_failure" });
+      expect(ends()).toEqual([next * 1000 + GRACE_MS]);
+    });
+  }
+
+  it("a failed try that arrives after the same invoice was paid changes nothing", async () => {
+    await deliver(event("checkout.session.completed", session()));
+    const at = nowS() + 10_000;
+    await deliver({ ...event("invoice.paid", invoice), created: at + 90 });
+    expect((await deliver({ ...event("invoice.payment_failed", invoice), created: at + 60 })).body.outcome).toBe("stale");
+    expect(m.mem.purchases.map((p) => p.status)).toEqual(["active", "active"]);
+  });
+
+  it("an invoice that lists an item we have no row for yet doesn't put its money on the club", async () => {
+    m.api = api([club]);
+    await deliver(event("checkout.session.completed", session({ amount_total: 9900 })));
+    const lines = { data: [club, ic].map((item) => ({ price: { id: item.priceId }, amount: item.amount, period: { start: end - 365 * DAY, end } })) };
+    await deliver(event("invoice.paid", { ...invoice, lines }));
+    expect(m.mem.purchases.map((p) => p.amount)).toEqual([9900]);
+  });
+
+  it("a discount is taken off each share", async () => {
+    await deliver(event("checkout.session.completed", session({ amount_total: 19900 })));
+    const lines = { data: [club, ic].map((item) => ({ price: { id: item.priceId }, amount: item.amount, discount_amounts: [{ amount: item.amount / 2, discount: "di_half" }], period: { start: end - 365 * DAY, end } })) };
+    await deliver(event("invoice.paid", { ...invoice, amount_paid: 19900, lines }));
+    expect(m.mem.purchases.map((p) => p.amount)).toEqual([4950, 14950]);
+  });
+
+  it("a cancellation Stripe schedules by date counts as one at the period end", async () => {
+    await deliver(event("checkout.session.completed", session()));
+    await deliver(event("customer.subscription.updated", sub(undefined, { cancel_at: end })));
+    expect(m.mem.purchases.every((p) => p.cancel_at_period_end)).toBe(true);
   });
 
   it("uses subscription items when checkout lines fail and retries if both reads fail", async () => {
