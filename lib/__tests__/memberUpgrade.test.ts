@@ -10,7 +10,7 @@ import { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK, canSeeUpgradeRow, parseUpgrade
 // The Inner Circle upgrade page's decision and its Stripe reference (Liz, 12-18).
 const PERSON = "3f2b6c1e-8a4d-4c7e-9b1a-2d5e6f7a8b9c";
 const CLUB = ["club-room", "gainers", "reader"];
-// Before the yearly prices: what the page sold until the end of December 31, Eastern.
+// Before the yearly prices: what the page sold until midnight Central going into January 1.
 const ONCE = { price: "$99", yearly: false };
 const JOIN_ONCE = { state: "join_first", joinUrl: CLUB_PAYMENT_LINK, price: "$1", yearly: false };
 beforeEach(() => {
@@ -32,10 +32,10 @@ describe("the upgrade page's decision", () => {
     expect(upgradeView({ signedIn: true, keys: ["gainers"], personId: PERSON, source: "app" })).toEqual(JOIN_ONCE);
     expect(upgradeView({ signedIn: true, keys: CLUB, personId: null, source: "app" })).toEqual(JOIN_ONCE);
   });
-  it("from midnight Eastern into January 1 the one-time links are gone from the page, and without yearly links nobody is asked to pay", () => {
+  it("from midnight Central into January 1 the one-time links are gone from the page, and without yearly links nobody is asked to pay", () => {
     const at = (iso: string, keys = CLUB) => upgradeView({ signedIn: true, keys, personId: PERSON, source: "app", now: new Date(iso) });
-    expect(at("2027-01-01T04:59:59.999Z")).toMatchObject({ state: "buy", ...ONCE });
-    const now = new Date("2027-01-01T05:00:00Z");
+    expect(at("2027-01-01T05:59:59.999Z")).toMatchObject({ state: "buy", ...ONCE });
+    const now = new Date("2027-01-01T06:00:00Z");
     const { clubLink, upgradeLink } = clubPricing(now);
     expect([clubLink, upgradeLink]).not.toContain(CLUB_PAYMENT_LINK);
     expect([clubLink, upgradeLink]).not.toContain(UPGRADE_PAYMENT_LINK);

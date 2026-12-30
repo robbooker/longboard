@@ -49,9 +49,9 @@ export const SECOND_PAYCHECK_WEBINAR: WebinarConfig = {
   registrationOpen: true,
   googleTagId: "G-B2XNPMDPJT",
   metaPixelId: "1828127695082775",
-  // End of Thursday December 31, 2026, Eastern (midnight EST = 05:00 UTC on January 1), together with
+  // End of Thursday December 31, 2026, Central (midnight CST = 06:00 UTC on January 1), together with
   // the $1 and $99 prices (Liz, 12-19; YEARLY_PRICES_FROM_ISO in lib/members/clubPricing.ts).
-  closesAtIso: "2027-01-01T05:00:00Z",
+  closesAtIso: "2027-01-01T06:00:00Z",
   // Liz 12-16: no "available through" date on the page or in emails (it takes the urgency away).
   availableThroughLabel: null,
 };

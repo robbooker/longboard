@@ -53,8 +53,8 @@ import {
   type WebinarWatchStore,
 } from "@/lib/webinar/watch";
 
-const CLOSE_ISO = "2027-01-01T05:00:00Z";
-const JUST_BEFORE = new Date("2027-01-01T04:59:59.999Z");
+const CLOSE_ISO = "2027-01-01T06:00:00Z";
+const JUST_BEFORE = new Date("2027-01-01T05:59:59.999Z");
 const AT_CLOSE = new Date(CLOSE_ISO);
 const AFTER_CLOSE = new Date("2027-01-10T12:00:00Z");
 const ON_DEMAND = new Date("2026-12-28T15:00:00Z");
@@ -122,15 +122,15 @@ const VIEWER: WatchRegistrationRecord = {
 };
 
 describe("hasBriefingClosed", () => {
-  it("closes the Second Paycheck briefing at the end of Thursday December 31, Eastern, the second the yearly prices start", () => {
+  it("closes the Second Paycheck briefing at the end of Thursday December 31, Central, the second the yearly prices start", () => {
     expect(YEARLY_PRICES_FROM_ISO).toBe(CLOSE_ISO);
     expect(SECOND_PAYCHECK_WEBINAR.closesAtIso).toBe(CLOSE_ISO);
     expect(hasBriefingClosed(JUST_BEFORE)).toBe(false);
     expect(hasBriefingClosed(AT_CLOSE)).toBe(true);
     expect(hasBriefingClosed(AFTER_CLOSE)).toBe(true);
     expect(hasBriefingClosed(new Date("2026-12-18T17:00:00Z"))).toBe(false);
-    // 11:59 PM Eastern on Thursday December 31 is still open.
-    expect(hasBriefingClosed(new Date("2027-01-01T04:59:00Z"))).toBe(false);
+    // 11:59 PM Central on Thursday December 31 is still open.
+    expect(hasBriefingClosed(new Date("2027-01-01T05:59:00Z"))).toBe(false);
   });
 
   it("never closes a webinar without a valid close time", () => {

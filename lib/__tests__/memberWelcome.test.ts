@@ -361,7 +361,7 @@ describe("the emails to someone who pays every year (from January 1, 2027)", () 
     const ps = { ps: true, promoUnsubscribe: promoUnsubscribeLinks("3f2b6c1e-8a4d-4c7e-9b1a-2d5e6f7a8b9c", "secret") };
     expect(welcomeEmail("club", link, "Sam", "club", { ...ps, billing: "yearly", now: january }).text).toContain("It\u2019s $299 a year.");
     expect(welcomeEmail("club", link, "Sam", "club", { ...ps, now: january }).text).toMatch(/for a dollar[\s\S]*It\u2019s \$299 a year\./);
-    expect(welcomeEmail("club", link, "Sam", "club", { ...ps, now: new Date("2027-01-01T04:59:00Z") }).text).toContain("It\u2019s $99. One time.");
+    expect(welcomeEmail("club", link, "Sam", "club", { ...ps, now: new Date("2027-01-01T05:59:00Z") }).text).toContain("It\u2019s $99. One time.");
   });
 });
 

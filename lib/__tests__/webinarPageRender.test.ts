@@ -164,7 +164,7 @@ describe("WebinarPage render", () => {
 
   it("asks search engines to drop the page once the briefing has closed", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime("2027-01-01T05:00:00Z");
+    vi.setSystemTime("2027-01-01T06:00:00Z");
     expect(generateMetadata()).toMatchObject({ title: 'BOOKER · The "Second Paycheck" Protocol', robots: { index: false, follow: true } });
     vi.useRealTimers();
   });
