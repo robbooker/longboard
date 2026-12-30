@@ -29,10 +29,3 @@ export async function loadGifs(query: string, offset: number, signal: AbortSigna
   const nextOffset = offset + data.data.length;
   return { items, nextOffset, hasMore: items.length > 0 && nextOffset < Math.min(data.pagination?.total_count ?? nextOffset, query ? 4999 : 499) };
 }
-export async function loadGif(id: string, signal: AbortSignal) {
-  const url = new URL(`https://api.giphy.com/v1/gifs/${encodeURIComponent(id)}`);
-  url.searchParams.set("api_key", GIPHY_API_KEY);
-  const response = await fetch(url, { signal, cache: "no-store" });
-  if (!response.ok) throw new Error("GIF unavailable");
-  return parseLibraryGif((await response.json()).data);
-}

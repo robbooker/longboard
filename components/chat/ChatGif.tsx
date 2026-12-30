@@ -4,38 +4,32 @@ import Image from "next/image";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { chatGifFromUrl, type ChatGif as Gif } from "@/lib/chatGifs";
 import { CHAT_MESSAGE_MAX_LENGTH } from "@/lib/chatMessageLimit";
-import { GIPHY_API_KEY, loadGif, loadGifs, type LibraryGif } from "@/lib/giphyLibrary";
+import { GIPHY_API_KEY, loadGifs, type LibraryGif } from "@/lib/giphyLibrary";
 import styles from "./ChatGif.module.css";
 import ChatIcon from "./ChatIcon";
 
-export function ChatGif({ gif, resolved = false }: { gif: Gif; resolved?: boolean }) {
-  const [media, setMedia] = useState<Gif | null>(resolved || !GIPHY_API_KEY ? gif : null);
+/**
+ * The GIF comes straight from its media address, which the ID alone gives. No lookup first: GIPHY
+ * allows only so many an hour, and past that every GIF in the chat would read "GIF unavailable".
+ */
+export function ChatGif({ gif }: { gif: Gif }) {
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (resolved || !GIPHY_API_KEY) return;
-    const controller = new AbortController();
-    loadGif(gif.id, controller.signal)
-      .then(setMedia)
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [gif.id, resolved]);
   return (
     <div className={styles.card}>
-      <button
-        type="button"
-        className={styles.play}
-        aria-label={playing ? "Pause GIF" : "Play GIF"}
-        aria-pressed={playing}
-        disabled={failed || !media}
-        onClick={() => setPlaying(!playing)}
-      >
-        {!failed && media ? (
+      {failed ? (
+        <span className={styles.unavailable}>GIF unavailable</span>
+      ) : (
+        <button
+          type="button"
+          className={styles.play}
+          aria-label={playing ? "Pause GIF" : "Play GIF"}
+          aria-pressed={playing}
+          onClick={() => setPlaying(!playing)}
+        >
           <Image
             unoptimized
-            src={playing ? media.url : media.stillUrl}
+            src={playing ? gif.url : gif.stillUrl}
             width={320}
             height={200}
             className={styles.image}
@@ -47,11 +41,9 @@ export function ChatGif({ gif, resolved = false }: { gif: Gif; resolved?: boolea
               setFailed(true);
             }}
           />
-        ) : null}
-        <span className={styles.badge}>
-          {failed ? "GIF unavailable" : !media ? "Loading GIF…" : playing ? "Ⅱ Pause GIF" : "▶ Play GIF"}
-        </span>
-      </button>
+          <span className={styles.badge}>{playing ? "Ⅱ Pause GIF" : "▶ Play GIF"}</span>
+        </button>
+      )}
       <a href={gif.pageUrl} target="_blank" rel="noopener noreferrer" className={styles.source}>
         View on GIPHY ↗
       </a>
@@ -262,7 +254,7 @@ export function GifComposer({
               }}
             />
           </details>
-          {gif ? <ChatGif key={gif.id} gif={gif} resolved={Boolean(selected)} /> : null}
+          {gif ? <ChatGif key={gif.id} gif={gif} /> : null}
           <p id={`${id}-error`} role="status">
             {error}
           </p>

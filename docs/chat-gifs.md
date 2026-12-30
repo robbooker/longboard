@@ -2,7 +2,7 @@
 
 The existing `/chat` room supports GIPHY GIF links. Click **GIF**, paste a GIPHY share or media link, preview it, and choose **Add to message**. Add an optional caption and press Send. Pasting a supported link directly into the composer also works.
 
-The first supported GIF in a message renders as a still image with an explicit Play/Pause button. Animation never starts automatically, including for users who prefer reduced motion. A source link remains available if the media fails to load. Extra GIF links remain clickable text. GIF links and captions share the existing 600-character limit.
+The first supported GIF in a message (in a room, a reply or a private message) renders as a still image with an explicit Play/Pause button. Animation never starts automatically, including for users who prefer reduced motion. If the media fails to load, the GIF's box gives way to one line ("GIF unavailable") and the source link stays. Extra GIF links remain clickable text. GIF links and captions share the existing 600-character limit.
 
 `lib/chatGifs.ts` parses supported GIPHY share, embed and media URLs into a validated ID and constructs canonical media URLs. Arbitrary image hosts, credentials and non-HTTPS URLs are not embedded. No server URL fetching, new API credentials, database changes or additional message fields are involved. Existing chat authentication, pause controls, rate limits, message storage and reactions apply. Private messages are unchanged.
 
@@ -22,7 +22,7 @@ Set `NEXT_PUBLIC_GIPHY_API_KEY` to the browser API key from a Longboard web app 
 
 The picker shows trending GIFs, debounced search (50 characters), twelve results per page, Load more, selection preview, and the existing caption/send flow. PG rating is requested. Escape closes the picker; Enter inside search never sends a chat message. Search requests are cancelled when the query changes or picker closes. Without a key the paste-link flow remains available.
 
-API calls and media loads go directly from the browser to GIPHY. API-returned media URLs are preserved. Messages store the GIPHY share link (ID); with the integration configured, the player resolves current media metadata by ID rather than storing provider media responses. No media proxy or server cache is added. The picker uses the official static attribution mark from https://media.giphy.com/giphy-attribution-marks.zip.
+API calls and media loads go directly from the browser to GIPHY. The picker keeps the media URLs the API returns. Messages store the GIPHY share link (ID), and a message's GIF is loaded straight from the media address built from that ID, with no API call: a lookup per GIF per viewer could use up the hourly allowance below, and every GIF would then read "GIF unavailable". No media proxy or server cache is added. The picker uses the official static attribution mark from https://media.giphy.com/giphy-attribution-marks.zip.
 
 GIPHY beta keys are limited to 100 API calls/hour per the current documentation. Request a production upgrade for the intended room traffic; production access/pricing is determined by GIPHY. See https://developers.giphy.com/docs/api/quick-start-guide/.
 
