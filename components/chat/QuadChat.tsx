@@ -591,8 +591,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                       bootstrap={{
                         ...props.bootstrap!,
                         room: choice.room ?? props.room,
-                        // The server-rendered landing spot belongs to the page's room only.
-                        opening: choice.room === props.bootstrap?.room ? props.bootstrap?.opening : undefined,
+                        // As on a Six card (cardComponents.tsx): the page's own landing spot is out
+                        // of date by the time a card comes back, so a pane asks for its own (D-676).
+                        opening: undefined,
                         messages: [],
                         reactions: [],
                         counts: {},

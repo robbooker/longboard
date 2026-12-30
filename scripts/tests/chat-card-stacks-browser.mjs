@@ -74,7 +74,7 @@ const ablyMock = `export function createClient(){
   return {connection,auth:{authorize:async()=>({})},close(){},channels:{get(name){if(!channels.has(name))channels.set(name,{state:'attached',on(){},subscribe:async()=>null,unsubscribe(){},detach:async()=>{},publish:async()=>{},whenState:async()=>null});return channels.get(name)}}};
 }`;
 await build({
-  stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import QuadChat from './components/chat/QuadChat';import SixChat from './components/chat/SixChat';const Shell=location.pathname==='/chat/six'?SixChat:QuadChat;createRoot(document.getElementById('root')).render(<Shell dual={location.pathname==='/chat/dual'} accountId="test-account" bootstrap={${JSON.stringify({ accountId: 'test-account', room: 'main', member, roomState, messages: [], reactions: [], counts: {}, featureChannel: false })}} allowedRooms={${JSON.stringify(rooms)}} serverSession={false} room="main" popout fontVariableClass="" appVersion="test"/>);`, resolveDir: root, loader: 'tsx' },
+  stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import QuadChat from './components/chat/QuadChat';import SixChat from './components/chat/SixChat';const Shell=location.pathname==='/chat/six'?SixChat:QuadChat;createRoot(document.getElementById('root')).render(<Shell dual={location.pathname==='/chat/dual'} accountId="test-account" bootstrap={${JSON.stringify({ accountId: 'test-account', room: 'main', member, roomState, messages: [], reactions: [], counts: {}, featureChannel: false, opening: { messageId: null, unreadMessageId: null, parentId: null, readThrough: 0 } })}} allowedRooms={${JSON.stringify(rooms)}} serverSession={false} room="main" popout fontVariableClass="" appVersion="test"/>);`, resolveDir: root, loader: 'tsx' },
   bundle: true, platform: 'browser', jsx: 'automatic', outfile: join(dir, 'bundle.js'), define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
   plugins: [{ name: 'test-platform', setup(b) {
     b.onResolve({ filter: /^(next\/(link|image|dynamic|navigation)|@\/lib\/supabase\/client|@ably\/pubsub-device)$/ }, (a) => ({ path: a.path, namespace: 'mock' }));
@@ -86,7 +86,7 @@ function read(path) {
   requests.push({ at: Date.now(), path: u.pathname + (u.searchParams.get('room') ? `?room=${room}` : u.searchParams.get('conversation') ? `?conversation` : '') });
   if (u.pathname === '/api/chat/quad-options') return { accountId: 'test-account', rooms, conversations, gainersTable: true };
   if (u.pathname === '/api/chat/history') return { messages: messages[room] || [], reactions: [], hasMore: false };
-  if (u.pathname === '/api/chat/thread-counts') return { counts: {} };
+  if (u.pathname === '/api/chat/thread-counts') return { counts: unreadReply && room === unreadReply.parent.room_slug ? { [unreadReply.parent.id]: 1 } : {} };
   if (u.pathname === '/api/chat/opening' && unreadReply && room === unreadReply.parent.room_slug && !u.searchParams.get('thread')) {
     const { parent, reply } = unreadReply;
     return { messageId: parent.id, parentId: parent.id, unreadMessageId: reply.id, readThrough: reply.unread_seq, latestThrough: reply.unread_seq, combined: true, page: { messages: messages[room], reactions: [], range: `${messages[room][0].unread_seq},${messages[room].at(-1).unread_seq}`, hasMore: false, hasNewer: false }, replies: { counts: { [parent.id]: 1 } } };
@@ -166,7 +166,8 @@ try {
     await pause(6000); const from = Date.now(); await pause(16000);
     const seen = requests.filter((r) => r.at >= from);
     const result = { cards: await p.$$eval('[data-card-strip]', (e) => e.reduce((sum, s) => sum + Number(s.dataset.cardCount), 0)), mounted: await mounted(), presenceChannels: (await liveChannels('longboard-public-chat-presence-')).length, channels: await p.evaluate(() => window.liveChannels.size), requestsIn16s: seen.length, distinctPaths: new Set(seen.map((r) => r.path)).size };
-    console.log(`${label}: ${JSON.stringify(result)}`); return result;
+    const roomReads = [...new Set(seen.map((r) => r.path).filter((path) => path.includes('?room=')))].sort();
+    console.log(`${label}: ${JSON.stringify(result)}`); return { ...result, roomReads };
   };
   const before = await cost('Four panes, one card each');
   assert.equal(before.presenceChannels, 3, 'one presence channel per room on screen');
@@ -270,7 +271,8 @@ try {
   assert.equal(after.cards, 16); assert.equal(after.mounted, 4, 'only the card being shown in each pane is mounted');
   assert.equal(after.presenceChannels, before.presenceChannels, 'stacked cards hold no live channels');
   assert.equal(after.channels, before.channels);
-  assert.ok(after.distinctPaths <= before.distinctPaths, `stacked cards are not read (${after.distinctPaths} paths, ${before.distinctPaths} before)`);
+  // By name, and rooms only: the page's own lists (conversations, choices) are read once a minute, in one count or the other.
+  assert.deepEqual(after.roomReads.filter((path) => !before.roomReads.includes(path)), [], 'stacked cards are not read');
   assert.ok(after.requestsIn16s <= Math.ceil(before.requestsIn16s * 1.25) + 2, `stacked cards add no requests (${after.requestsIn16s} in 16s, ${before.requestsIn16s} before)`);
 
   // 7. A reload restores every stack and which card each was on.
@@ -520,6 +522,14 @@ try {
   await live.waitForSelector(`${card(1)} [data-thread-link]`); assert.match(await live.$eval(`${card(1)} [data-thread-link]`, (e) => e.textContent), /1 reply/);
   await live.click(`${card(1)} [data-thread-link]`);
   await live.waitForFunction((s) => document.querySelector(`${s} aside[aria-label="Comment replies"]`)?.textContent.includes('Unread card reply'), { timeout: 8000 }, card(1));
+  // The same in LB, the page's own room. Nothing was unread there when the page loaded; its card asks
+  // again where to open, so what arrived since is not skipped (and marked read) unseen.
+  const lbParent = messages.main[0], asked = () => requests.filter((r) => r.path === '/api/chat/opening?room=main').length, askedBefore = asked();
+  unreadReply = { parent: lbParent, reply: { ...unreadReply.reply, id: randomUUID(), room_slug: 'main', body: 'Unread LB reply', reply_to_id: lbParent.id } };
+  await step('Next card');
+  await live.waitForFunction((s, id) => { const row = document.querySelector(`${s} [id="chat-message-${id}"]`), box = row?.getBoundingClientRect(), view = row?.closest('[role=log]')?.getBoundingClientRect(); return box && box.top >= view.top - 5 && box.top < view.bottom && getComputedStyle(row).visibility === 'visible'; }, { timeout: 8000 }, card(1), lbParent.id);
+  assert.ok(asked() > askedBefore, 'the card asked where to open');
+  await pause(800); assert.equal(await live.$(`${card(1)} aside[aria-label="Comment replies"]`), null, 'LB opened on its main chat too');
   await live.close(); unreadReply = null;
 
   assert.deepEqual(errors, []);
