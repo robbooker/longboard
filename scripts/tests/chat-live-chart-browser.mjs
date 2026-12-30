@@ -11,7 +11,8 @@
 //  5. a Dual pane, a light and a dark look and a phone (no sideways scrolling) draw it;
 //  6. another symbol is typed in, one that does not exist says so, and each pane keeps its own;
 //  7. a line, a box and a price level are drawn, moved, deleted and undone, and are there again
-//     after a reload, on their own stock only;
+//     after a reload, on their own stock only; a text note fits its words and stays where it was
+//     left while the chart moves;
 //  8. Bob, a member: no row, no page from its link, no pane choice, and 404 from both routes.
 // CHAT_SHOT_DIR=<dir> also saves pictures there.
 import assert from 'node:assert/strict';
@@ -243,6 +244,54 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-live-price]`);
   assert.equal((await drawn()).DFLI.length, 3, 'kept on this device');
+
+  // A note: written, left alone by a chart that moves, dragged, edited and kept.
+  const note = () => page.$eval(`${CHART} [data-note]`, (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; });
+  const newest = () => page.$eval(`${CHART} [data-part="over"]`, (e) => e.style.getPropertyValue('--last-x'));
+  await press('Drawing tools');
+  await press('Text');
+  await page.mouse.click(...spot(0.35, 0.55));
+  await page.waitForSelector(`${CHART} textarea`);
+  await page.keyboard.type('Failed twice');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(`${CHART} [data-note]`);
+  const left = await note();
+  assert(left.w < 150 && left.h < 40, `its box fits its words: ${left.w} x ${left.h}`);
+  const from = await newest();
+  await drag([0.6, 0.6], [0.5, 0.6]);
+  await page.waitForFunction((s, x) => document.querySelector(`${s} [data-part="over"]`).style.getPropertyValue('--last-x') !== x, {}, CHART, from);
+  assert.deepEqual(await note(), left, 'the chart moved and the note did not');
+  await page.mouse.move(left.x + 15, left.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(left.x + 75, left.y + 52, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction((s, x) => Math.abs(document.querySelector(`${s} [data-note]`).getBoundingClientRect().x - x) < 3, {}, CHART, left.x + 60);
+  await page.mouse.click(left.x + 75, left.y + 52); // it is picked already, so this opens it
+  await page.waitForSelector(`${CHART} textarea`);
+  await page.keyboard.type(', now under VWAP');
+  await shot(page, 'live-chart-note');
+  await page.mouse.click(...spot(0.7, 0.6)); // leaving it keeps it
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.drawings')).DFLI[3]?.text === 'Failed twice, now under VWAP');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction((s) => document.querySelector(`${s} [data-note]`)?.textContent === 'Failed twice, now under VWAP', {}, CHART);
+  // Another size of window does not move it within the chart either.
+  const within = () => page.$eval(`${CHART} [data-note]`, (e, s) => { const r = e.getBoundingClientRect(), c = document.querySelector(s).getBoundingClientRect(); return [r.x - c.x, r.y - c.y, r.width, r.height].map(Math.round); }, CHART);
+  const held = await within(), { width, height } = page.viewport();
+  await page.setViewport({ width: width + 140, height: height + 90 });
+  await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width > w + 40, {}, CHART, place.w);
+  assert.deepEqual(await within(), held, 'only a hand moves a note');
+  await page.setViewport({ width, height });
+  await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.w);
+  // The bin, while a note is being written, throws away that note and nothing else.
+  const drawn4 = await drawn();
+  await press('Drawing tools');
+  await press('Text');
+  await page.mouse.click(...spot(0.6, 0.6));
+  await page.waitForSelector(`${CHART} textarea`);
+  await page.keyboard.type('Never mind');
+  await press('Delete this drawing');
+  await page.waitForFunction((s) => !document.querySelector(`${s} textarea`), {}, CHART);
+  assert.deepEqual(await drawn(), drawn4, 'the others are all still there');
   await context.close();
 
   // 8. A member.
