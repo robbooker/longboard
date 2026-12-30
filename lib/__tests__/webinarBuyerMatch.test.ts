@@ -75,8 +75,9 @@ describe("the offer link carries the registration id, never personal data", () =
     expect(before.offerNotice).toBeNull();
     expect(after).toMatchObject({ mainVideoUrl: before.mainVideoUrl, captions: before.captions, offerUrl: `${clubLink}?client_reference_id=${REG}`, offerLabel: `Join for ${clubPrice}` });
     expect(after.offerNotice).toEqual({
+      teaser: "Keep watching for the new pricing.",
       title: "The special pricing in this video ended on 12/31/2026",
-      text: `The Booker Stock Club is now ${clubPrice}. You can add the Inner Circle for ${upgradePrice}.`,
+      text: `The special pricing has ended. It's now ${clubPrice}. Add the Inner Circle for ${upgradePrice}.`,
       terms: YEARLY_RENEWAL_LINE,
     });
     // The note is up before Rob says "One dollar." The old button waits for 6:36.

@@ -461,6 +461,9 @@ export function buildWatchMediaPayload(
     offerLabel: offer.offerLabel,
     offerNotice: after?.offerNotice ?? null,
     offerEndsInMs: !after && media.afterOffer ? offerLeft : null,
+    // The checkout button's own place in the video, after both offers. The yearly box comes up before that,
+    // to say the price just named has ended, and waits until here with the new one (Liz, 12-30).
+    pricesAtSeconds: safeNonNegativeSeconds(media.offerAtSeconds),
     captions: sanitizeCaptionTracks(media.captions),
     resumeSeconds: Math.max(0, Math.min(MAX_WATCH_POSITION_SECONDS, record.maxPositionSeconds)),
   };

@@ -319,6 +319,7 @@ export default function WebinarWatch({
           offerLabel: initialData.offerLabel,
           offerNotice: initialData.offerNotice,
           offerEndsInMs: initialData.offerEndsInMs,
+          pricesAtSeconds: initialData.pricesAtSeconds,
           captions: initialData.captions,
           resumeSeconds: initialData.resumeSeconds,
         }
@@ -355,6 +356,7 @@ export default function WebinarWatch({
         initialData.resumeSeconds >= initialData.offerAtSeconds,
     ),
   );
+  const [bothOffersMade, setBothOffersMade] = useState(false);
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerHeightPx, setOfferHeightPx] = useState(0);
   const [frameHeightPx, setFrameHeightPx] = useState(0);
@@ -1197,6 +1199,7 @@ export default function WebinarWatch({
             offerLabel: body.offerLabel,
             offerNotice: body.offerNotice ?? null,
             offerEndsInMs: body.offerEndsInMs ?? null,
+            pricesAtSeconds: body.pricesAtSeconds ?? null,
             captions: Array.isArray(body.captions) ? body.captions : [],
             resumeSeconds: body.resumeSeconds,
           });
@@ -1258,7 +1261,10 @@ export default function WebinarWatch({
       media?.offerUrl &&
       (offerVisible || (currentOfferAt !== null && phase === "ended")),
   );
-  const offerHeading = media?.offerNotice?.title ?? "Ready to join the Booker Stock Club?";
+  const pricesAt = media?.pricesAtSeconds ?? null;
+  // Only the box with a notice waits for the prices; without one, the box and its button come together.
+  const pricesShown = !media?.offerNotice || pricesAt === null || bothOffersMade || resumePosition >= pricesAt || phase === "ended";
+  const offerHeading = (!pricesShown && media?.offerNotice?.title) || "Ready to join the Booker Stock Club?";
   const useAutoFrame = phase === "ready" || phase === "ended" || videoError;
   // The intro uses the portrait frame only when its phone cut is the one loaded (introPhoneCut).
   const usePhoneFrame =
@@ -1451,6 +1457,8 @@ export default function WebinarWatch({
         currentMainTimeRef.current = 0;
         expectedPositionRef.current = 0;
         saveLocalPosition(0, true);
+        // They have seen the whole video, so the prices and the button stay up while they watch again.
+        setBothOffersMade(true);
         setResumePosition(0);
         setProgressPercent(0);
         setTimeLeftText(null);
@@ -1807,6 +1815,8 @@ export default function WebinarWatch({
     if (!offerVisible && media.offerUrl && threshold !== null && furthestRef.current >= threshold) {
       setOfferVisible(true);
     }
+    // Where the video really is: furthestRef can trail it when the server missed the last saved position.
+    if (media.pricesAtSeconds !== null && Math.max(safeCurrent, furthestRef.current) >= media.pricesAtSeconds) setBothOffersMade(true);
   }, [media, offerVisible, clearBuffering, setVideoErrorKindSync, syncPlaybackOverlay, saveLocalPosition]);
 
   const handleSeeking = useCallback(() => {
@@ -2591,7 +2601,7 @@ export default function WebinarWatch({
       </main>
 
       <p className={styles.srOnly} aria-live="polite">
-        {showOffer ? offerHeading : ""}
+        {showOffer ? (media?.offerNotice && pricesShown ? `${offerHeading} ${media.offerNotice.text}` : offerHeading) : ""}
       </p>
 
       {showOffer && media.offerUrl && (
@@ -2603,16 +2613,28 @@ export default function WebinarWatch({
         >
           <div className={styles.offerDrawerInner}>
             <h2 className={styles.offerDrawerHeading}>{offerHeading}</h2>
-            {media.offerNotice && <p className={styles.offerDrawerText}>{media.offerNotice.text}</p>}
-            <button
-              type="button"
-              className={`${styles.primaryButton} ${styles.offerDrawerButton}`}
-              disabled={offerBusy}
-              onClick={() => void handleOfferClick()}
-            >
-              {media.offerLabel}
-            </button>
-            {media.offerNotice && <p className={styles.offerDrawerTerms}>{media.offerNotice.terms}</p>}
+            {media.offerNotice && <p className={styles.offerDrawerText}>{pricesShown ? media.offerNotice.text : media.offerNotice.teaser}</p>}
+            {pricesShown && (
+              <button
+                type="button"
+                className={`${styles.primaryButton} ${styles.offerDrawerButton}`}
+                disabled={offerBusy}
+                onClick={() => void handleOfferClick()}
+              >
+                {media.offerLabel}
+              </button>
+            )}
+            {media.offerNotice && pricesShown && <p className={styles.offerDrawerTerms}>{media.offerNotice.terms}</p>}
+            {/* That page asks people to sign in and shows the Inner Circle alone only to club members (Liz, 12-30).
+                A new tab, so the video stays where it is. */}
+            {pricesShown && (
+              <p className={styles.offerDrawerMember}>
+                Already a member?{" "}
+                <a href="/chat/upgrade" target="_blank" rel="noopener noreferrer">
+                  Add just the Inner Circle
+                </a>
+              </p>
+            )}
           </div>
         </section>
       )}
