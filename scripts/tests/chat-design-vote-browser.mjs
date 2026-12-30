@@ -63,6 +63,9 @@ async function visitor(viewport = computer) {
   });
   page.setDefaultTimeout(90000);
   await page.setViewport(viewport);
+  // The dev server's round badge sits at the bottom left, where a phone with a wide font (GitHub's) has the
+  // draw form's box to tick, and would take the tap. The real site has no badge.
+  await page.evaluateOnNewDocument(() => addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: 'nextjs-portal { display: none !important; }' }))));
   const api = (path, method = 'GET', body) => page.evaluate(async ({ path, method, body }) => {
     const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
     const text = await r.text();
