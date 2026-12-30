@@ -3,6 +3,8 @@
 // extended hours count, the SMA averages the last 200 two-minute closes, and the VWAP weighs
 // (high + low + close) / 3 by volume and starts again at 4 AM New York each day.
 // Pure functions only: the server and the browser both use them.
+import type { MissedPivot } from "@/lib/monthlyPivots";
+import { willyOf, WILLY_WARMUP, type Willy } from "./willy";
 
 /** t is the bar's start in UTC milliseconds. */
 export type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
@@ -10,15 +12,22 @@ export type Bar = { t: number; o: number; h: number; l: number; c: number; v: nu
 export type BarRow = [number, number, number, number, number, number];
 /** A minute still being built from prices has no volume yet and is replaced by the finished one. */
 export type Minutes = Map<number, Bar & { done: boolean }>;
-export type Candle = Bar & { sma: number | null; vwap: number | null };
+export type Candle = Bar & Willy & { sma: number | null; vwap: number | null; ema: number | null };
 
+/** The stock a chart opens on until another is chosen. */
 export const SYMBOL = "DFLI";
+/** What was typed or asked for as a stock symbol ("brk-b" is BRK.B), or null when it cannot be one. */
+export function symbolOf(text: string): string | null {
+  const symbol = text.trim().toUpperCase().replace(/^\$/, "").replace(/[/ -]/g, ".");
+  return /^[A-Z]{1,6}(\.[A-Z]{1,3})?$/.test(symbol) ? symbol : null;
+}
 export const MINUTE = 60_000;
 export const CANDLE = 2 * MINUTE;
 export const SMA_LENGTH = 200;
+export const EMA_LENGTH = 9;
 
 export type Today = { day: string; now: number; minutes: BarRow[] };
-export type History = Today & { symbol: string; pivot: number | null; candles: BarRow[] };
+export type History = Today & { symbol: string; pivot: number | null; missed: MissedPivot[]; candles: BarRow[] };
 export type FeedMessage = { type: "price"; t: number; price: number } | { type: "minute"; bar: BarRow } | { type: "feed"; up: boolean };
 
 /** The start of the candle (or minute) that `t` falls in. */
@@ -95,21 +104,31 @@ export function candlesOf(minutes: Minutes): Bar[] {
   return out;
 }
 
-/** Each candle with the 200 SMA and the VWAP as they stood at it. */
-export function withStudies(bars: Bar[]): Candle[] {
-  let sum = 0, day = -1, value = 0, volume = 0;
-  return bars.map((bar, i) => {
+/** The trading day begins at 4 AM. */
+const tradingDay = (t: number) => easternDay(t - 4 * HOUR);
+
+/** Each candle with its studies as they stood at it. The last candle may still be moving: `finished` says that it is not. */
+export function withStudies(bars: Bar[], finished = true): Candle[] {
+  let sum = 0, day = -1, value = 0, volume = 0, ema = 0;
+  const lines = bars.map((bar, i) => {
     sum += bar.c - (i >= SMA_LENGTH ? bars[i - SMA_LENGTH].c : 0);
-    const today = easternDay(bar.t - 4 * HOUR); // the trading day begins at 4 AM
+    // As TradingView has it: the 9 EMA starts from the plain average of its first nine closes.
+    ema = i < EMA_LENGTH ? ema + bar.c / EMA_LENGTH : ema + (bar.c - ema) * (2 / (EMA_LENGTH + 1));
+    const today = tradingDay(bar.t);
     if (today !== day) [day, value, volume] = [today, 0, 0];
     value += ((bar.h + bar.l + bar.c) / 3) * bar.v;
     volume += bar.v;
-    return { ...bar, sma: i >= SMA_LENGTH - 1 ? sum / SMA_LENGTH : null, vwap: volume > 0 ? value / volume : null };
+    return { sma: i >= SMA_LENGTH - 1 ? sum / SMA_LENGTH : null, vwap: volume > 0 ? value / volume : null, ema: i >= EMA_LENGTH - 1 ? ema : null };
   });
+  const willy = willyOf(bars, lines.map((line) => line.sma), tradingDay, finished);
+  return bars.map((bar, i) => ({ ...bar, ...lines[i], ...willy[i] }));
 }
 
-/** Today's candles with their studies: the SMA still reaches back into the days before. */
+/** Today's candles with their studies, which still reach back into the days before. */
 export function todayWithStudies(past: Bar[], minutes: Minutes): Candle[] {
-  const before = past.slice(-(SMA_LENGTH - 1));
-  return withStudies([...before, ...candlesOf(minutes)]).slice(before.length);
+  const before = past.slice(-(SMA_LENGTH - 1 + WILLY_WARMUP));
+  const today = candlesOf(minutes);
+  const last = today[today.length - 1];
+  const finished = !!last && !!minutes.get(last.t + MINUTE)?.done;
+  return withStudies([...before, ...today], finished).slice(before.length);
 }

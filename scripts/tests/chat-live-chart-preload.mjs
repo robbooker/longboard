@@ -19,9 +19,9 @@ const bar = (t, middle) => { const i = t / MINUTE, o = middle + wave(i - 1), c =
 function bars(count, span, from, to) {
   const now = Date.now(), out = [];
   if (span === 'hour') {
-    // Last month: high 3.4, low 2.6, last 3 → a monthly pivot of 3.000.
-    const t = Date.parse(`${from}T15:00:00Z`) + 4 * 24 * 60 * MINUTE;
-    return [{ t, o: 3, h: 3.4, l: 2.6, c: 3, v: 1 }, { t: now - 60 * MINUTE, o: 9, h: 9, l: 9, c: 9, v: 1 }];
+    // Last month: high 3.4, low 2.6, last 3 → a monthly pivot of 3.000. Half a year before, 3.600, never touched since.
+    const t = Date.parse(`${etDay(now).slice(0, 7)}-01T15:00:00Z`) - 10 * 24 * 60 * MINUTE;
+    return [{ t: t - 180 * 24 * 60 * MINUTE, o: 3.6, h: 3.7, l: 3.5, c: 3.6, v: 1 }, { t, o: 3, h: 3.4, l: 2.6, c: 3, v: 1 }, { t: now - 60 * MINUTE, o: 9, h: 9, l: 9, c: 9, v: 1 }];
   }
   const step = count * MINUTE;
   const start = Math.max(Date.parse(`${from}T00:00:00Z`), now - 6 * 24 * 60 * MINUTE);
@@ -34,20 +34,22 @@ function bars(count, span, from, to) {
   return out;
 }
 
+/** The stocks there are, each a multiple of the same prices. Any other symbol has no bars. */
+const STOCKS = { DFLI: 1, ABCD: 100 };
 const real = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const address = new URL(String(url?.url ?? url));
   if (address.hostname !== 'api.polygon.io') return real(url, init);
   const [, , , , symbol, , count, span, from, to] = address.pathname.split('/');
-  if (symbol !== 'DFLI') return new Response('{}', { status: 404 });
   if (lines().filter((line) => 'fail' in line).at(-1)?.fail) return new Response('{}', { status: 500 });
-  return new Response(JSON.stringify({ status: 'OK', results: bars(Number(count), span, from, to) }), { headers: { 'content-type': 'application/json' } });
+  return new Response(JSON.stringify({ status: 'OK', results: symbol in STOCKS ? bars(Number(count), span, from, to).map((b) => ({ ...b, o: b.o * STOCKS[symbol], h: b.h * STOCKS[symbol], l: b.l * STOCKS[symbol], c: b.c * STOCKS[symbol] })) : [] }), { headers: { 'content-type': 'application/json' } });
 };
 
 globalThis.WebSocket = class {
   constructor(address) {
     this.address = address;
     this.read = lines().length;
+    this.subscribed = new Set();
     this.timer = setInterval(() => this.poll(), 50);
     setTimeout(() => this.say({ ev: 'status', status: 'connected' }), 20);
   }
@@ -55,14 +57,17 @@ globalThis.WebSocket = class {
   send(text) {
     const { action, params } = JSON.parse(text);
     if (action === 'auth') this.say({ ev: 'status', status: params === process.env.POLYGON_API_KEY ? 'auth_success' : 'auth_failed' });
-    else this.subscribed = params, this.say({ ev: 'status', status: 'success' });
+    else {
+      for (const name of params.split(',')) this.subscribed[action === 'subscribe' ? 'add' : 'delete'](name);
+      this.say({ ev: 'status', status: 'success' });
+    }
   }
   poll() {
     const all = lines();
     for (const line of all.slice(this.read)) {
       this.read += 1;
       if (line.drop) return this.close();
-      if (line.ev && this.subscribed?.includes(`${line.ev}.${line.sym}`)) this.say(line);
+      if (line.ev && this.subscribed.has(`${line.ev}.${line.sym}`)) this.say(line);
     }
   }
   close() {

@@ -27,8 +27,9 @@ type Handlers = {
   failed: () => void;
 };
 
-/** Load the chart and keep it live until the returned function is called. */
-export function watchChart(on: Handlers): () => void {
+/** Load a stock's chart and keep it live until the returned function is called. */
+export function watchChart(symbol: string, on: Handlers): () => void {
+  const of = `symbol=${encodeURIComponent(symbol)}`;
   let chart: Chart | null = null;
   // Prices that arrive while the bars are still loading are kept.
   let minutes: Minutes = new Map();
@@ -76,11 +77,11 @@ export function watchChart(on: Handlers): () => void {
       return body;
     };
     try {
-      let today: Today | null = chart && (await get<Today>(`${PATH}?part=today`));
+      let today: Today | null = chart && (await get<Today>(`${PATH}?${of}&part=today`));
       // A new day: the chart waits for its own bars and pivot rather than mix two days.
       if (chart && today!.day !== chart.history.day) chart = null;
       if (!chart) {
-        const history = await get<History>(PATH);
+        const history = await get<History>(`${PATH}?${of}`);
         // On a new day yesterday's minutes are among the past candles; what came since stays.
         minutes = new Map([...minutes].filter(([t]) => easternDay(t) === easternDay(history.now)));
         chart = { history, past: withStudies(history.candles.map(fromRow)), minutes };
@@ -134,7 +135,7 @@ export function watchChart(on: Handlers): () => void {
   /** Open a stream. One already open is kept until the new one has prices coming. */
   function open() {
     next?.close();
-    const stream = (next = new EventSource(`${PATH}/stream`));
+    const stream = (next = new EventSource(`${PATH}/stream?${of}`));
     opened = tick();
     if (!source) heard = opened;
     // Only the stream in use can say that it is alive.

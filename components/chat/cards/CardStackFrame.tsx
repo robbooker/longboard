@@ -16,6 +16,7 @@
 // scrolled back. Typed drafts are kept by the composers themselves.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { stackPageLabel } from "@/lib/chatCardStacks";
+import { CardPlace } from "./cardPlace";
 import styles from "./CardStackFrame.module.css";
 
 /** What a chat card needs to come back to where it was (PublicChat's `pane`). */
@@ -250,7 +251,7 @@ export default function CardStackFrame({
         )}
         <div ref={slide} className={styles.slide}>
           <div ref={card} key={cardKey || "new"} className={styles.card} data-enter={enter ?? undefined} data-stack-card={cardKey || "new"}>
-            {children(resume.current.value)}
+            <CardPlace.Provider value={memoryKey}>{children(resume.current.value)}</CardPlace.Provider>
           </div>
         </div>
       </div>
