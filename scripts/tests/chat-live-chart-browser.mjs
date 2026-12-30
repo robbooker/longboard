@@ -185,12 +185,14 @@ try {
   await title('DFLI');
   await change('zzzz');
   await page.waitForFunction((s) => /No prices for ZZZZ/.test(document.querySelector(s).textContent), {}, CHART);
+  assert.equal(await page.$eval(`${CHART} [data-part="price"]`, (e) => e.checkVisibility()), false, 'no price mark left from the stock before');
   await change('abcd');
   await title('ABCD');
   await page.waitForFunction((s) => Number(document.querySelector(`${s} [data-live-price]`)?.textContent) > 200, {}, CHART);
-  price(5, Date.now() + MINUTE);
-  price(312.5, Date.now() + MINUTE, 'ABCD');
-  await shown(page, '312.50');
+  // Both stocks go on trading. The first ABCD price heard once its stream is open is the one shown.
+  let on = MINUTE;
+  const both = setInterval(() => { price(5, Date.now() + (on += 200)); price(312.5, Date.now() + on, 'ABCD'); }, 200);
+  await shown(page, '312.50').finally(() => clearInterval(both));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-live-price]`);
   await title('ABCD');
@@ -224,6 +226,10 @@ try {
   const [, , level] = list;
   await drag([0.2, 0.5], [0.2, 0.44]);
   assert((await drawn()).DFLI[2].a.price > level.a.price, 'the level moved up');
+  await page.mouse.click(place.x + 200, place.y - 12); // the page's title
+  await page.keyboard.press('Delete');
+  assert.equal((await drawn()).DFLI.length, 3, 'a press elsewhere lets go of it');
+  await page.mouse.click(...spot(0.2, 0.44));
   await page.keyboard.press('Delete');
   assert.equal((await drawn()).DFLI.length, 2, 'the picked one is deleted');
   await press('Undo');

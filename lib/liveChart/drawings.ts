@@ -78,7 +78,7 @@ const here = new Map<string, Drawing[]>();
 /** The lists before the last changes, newest last: what Undo goes back through. */
 const before = new Map<string, Drawing[][]>();
 const STEPS = 50;
-const heard = new Set<(symbol: string) => void>();
+const heard = new Set<(symbol: string | null) => void>();
 
 export function drawingsOf(symbol: string): Drawing[] {
   let list = here.get(symbol);
@@ -111,15 +111,14 @@ export function undoDrawings(symbol: string) {
   if (last) keep(symbol, last);
 }
 
-/** Hear of every change, from any chart on this device, until the returned function is called. */
-export function hearDrawings(tell: (symbol: string) => void): () => void {
+/** Hear which stock's drawings changed, on any chart on this device, until the returned function is called. Null: any of them may have. */
+export function hearDrawings(tell: (symbol: string | null) => void): () => void {
   const other = (event: StorageEvent) => {
     if (event.key !== KEPT && event.key !== null) return;
-    const symbols = [...here.keys()];
     here.clear();
     // Changed in another tab: stepping back here would undo its work.
     before.clear();
-    symbols.forEach(tell);
+    tell(null);
   };
   heard.add(tell);
   addEventListener("storage", other);

@@ -144,6 +144,8 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     set(over, "--band-w", `${Math.max(scale.options().barSpacing, 14)}px`);
   }
   function placed({ x, price, pivot, space, height }: Placed) {
+    // Shown from the first candle on: until there is one, nothing says where these belong.
+    over.toggleAttribute("data-ready", true);
     over.toggleAttribute("data-ease", ease);
     ease = false;
     set(section, "--axis", `${chart.priceScale("right").width()}px`);
@@ -280,7 +282,6 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     if (shown.length) setAll(shown);
   }
   paint();
-  over.toggleAttribute("data-ready", true);
 
   // A new look or palette, or the device going dark or light.
   const looks = new MutationObserver(paint);
@@ -456,7 +457,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   useEffect(() => {
     const element = box.current;
     if (!element || !visible) return;
-    let gone = false;
+    let gone = false, kept = false;
     let again: ReturnType<typeof setTimeout> | undefined;
     let stop = () => {};
     void import("lightweight-charts").then((library) => {
@@ -471,7 +472,8 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
           const last = chart.draw(data, change);
           setTrouble(last ? null : "empty");
           if (!last) return;
-          keepSymbol(place, symbol);
+          if (!kept) keepSymbol(place, symbol);
+          kept = true;
           const counted = chart.counted() ?? last;
           const next: Now = { price: last.c, sma: last.sma, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
           setNow((before) => (before && (Object.keys(next) as (keyof Now)[]).every((key) => before[key] === next[key]) ? before : next));

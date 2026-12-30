@@ -166,7 +166,19 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     else return;
     event.preventDefault();
   }
-  const still = (event: TouchEvent) => { if (action && event.cancelable) event.preventDefault(); };
+  // A thumb on a drawing is not the chart's: held still, it would turn the chart to reading candles and leave it there.
+  const mineAlone = (event: TouchEvent) => {
+    if (!action) return;
+    event.stopPropagation();
+    if (event.cancelable) event.preventDefault();
+  };
+  // A press anywhere else lets go of the drawing, so Delete never reaches it from another chart or the page.
+  const section = box.closest("[data-live-chart]");
+  const elsewhere = (event: PointerEvent) => {
+    if (!picked || action || (event.target instanceof Node && section?.contains(event.target))) return;
+    picked = null;
+    tell();
+  };
 
   /** Take a tool in hand, or put it down. */
   function take(next: Kind | null) {
@@ -241,9 +253,10 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   };
   series.attachPrimitive(lines);
   box.addEventListener("pointerdown", pressed, true);
-  box.addEventListener("touchmove", still, { passive: false, capture: true });
+  for (const name of ["touchstart", "touchmove"] as const) box.addEventListener(name, mineAlone, { passive: false, capture: true });
+  document.addEventListener("pointerdown", elsewhere, true);
   document.addEventListener("keydown", key);
-  const deaf = hearDrawings((changed) => { if (changed === symbol) tell(); });
+  const deaf = hearDrawings((changed) => { if (changed === symbol || changed === null) tell(); });
   tell();
 
   return {
@@ -261,7 +274,8 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
       follow(false);
       deaf();
       box.removeEventListener("pointerdown", pressed, true);
-      box.removeEventListener("touchmove", still, true);
+      for (const name of ["touchstart", "touchmove"] as const) box.removeEventListener(name, mineAlone, true);
+      document.removeEventListener("pointerdown", elsewhere, true);
       document.removeEventListener("keydown", key);
       box.style.touchAction = box.style.cursor = "";
     },

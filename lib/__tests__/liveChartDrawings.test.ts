@@ -51,7 +51,7 @@ describe("live chart drawings kept on the device", () => {
 
   it("keeps each stock's own, steps back through changes, and reads them again later", async () => {
     let store = await load();
-    const heard: string[] = [];
+    const heard: (string | null)[] = [];
     const deaf = store.hearDrawings((symbol) => heard.push(symbol));
     store.changeDrawings("DFLI", [level("one")]);
     store.changeDrawings("DFLI", [level("one"), level("two")]);
@@ -71,14 +71,14 @@ describe("live chart drawings kept on the device", () => {
 
   it("takes another tab's changes, and does not step back over them", async () => {
     const store = await load();
-    const heard: string[] = [];
+    const heard: (string | null)[] = [];
     store.hearDrawings((symbol) => heard.push(symbol));
     store.changeDrawings("DFLI", [level("mine")]);
     kept.set("liveChart.drawings", JSON.stringify({ DFLI: [level("theirs")] }));
     other({ key: "something else" });
     expect(store.drawingsOf("DFLI")[0].id).toBe("mine");
     other({ key: "liveChart.drawings" });
-    expect([store.drawingsOf("DFLI")[0].id, store.canUndo("DFLI"), heard.length]).toEqual(["theirs", false, 2]);
+    expect([store.drawingsOf("DFLI")[0].id, store.canUndo("DFLI"), heard]).toEqual(["theirs", false, ["DFLI", null]]);
   });
 
   it("leaves out what is not a drawing, and goes on without storage", async () => {
