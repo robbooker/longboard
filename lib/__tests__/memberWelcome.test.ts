@@ -262,7 +262,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     const promoUnsubscribe = promoUnsubscribeLinks(PERSON, "s3cret")!;
     const token = promoUnsubscribeToken(PERSON, "s3cret")!;
     expect(promoUnsubscribe).toEqual({ url: `https://chat.robbooker.com/members/unsubscribe?t=${token}`, oneClickUrl: `https://chat.robbooker.com/api/members/unsubscribe?t=${token}` });
-    const mail = welcomeEmail("club", LINK, "Bea Buyer", "club", { ps: true, promoUnsubscribe });
+    const mail = welcomeEmail("club", LINK, "Bea Buyer", "club", { ps: true, promoUnsubscribe, now: new Date("2026-12-30T12:00:00Z") });
     const ps = [
       "P.S. With the Inner Circle, you can join my monthly masterclasses and Q&A sessions, and attend our two-day trading conference.",
       "It\u2019s $99. One time.",
