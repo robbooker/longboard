@@ -11,7 +11,11 @@ const numbers = {
   club: "Club members", inner: "Inner Circle members", yearly: "Paying yearly",
   soon: "Renewing in the next 30 days", attention: "Needs attention",
 };
-const filters = { all: "All", yearly: "Yearly", once: "Paid once", attention: "Needs attention", ended: "Ended", other: "Has other products", onlyClub: "Only Booker Stock Club" };
+const filters = {
+  all: "All", yearly: "Yearly", once: "Paid once", attention: "Needs attention", ended: "Ended",
+  other: "Has other products", onlyClub: "Only Booker Stock Club",
+  mastermind: "Has Mastermind", longboard: "Has Longboard", mastermindAndLongboard: "Has Mastermind and Longboard",
+};
 type Filter = keyof typeof numbers | keyof typeof filters;
 
 function price(amount: number | null, currency: string | null) {

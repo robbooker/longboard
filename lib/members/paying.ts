@@ -93,6 +93,9 @@ export function payingMembers(purchases: MemberPurchase[], people: Buyer[], prod
       ended: !active.length,
       other: other.length > 0,
       onlyClub: active.length > 0 && other.length === 0,
+      mastermind: other.includes("Mastermind"),
+      longboard: other.includes("Longboard"),
+      mastermindAndLongboard: other.includes("Mastermind") && other.includes("Longboard"),
     };
     for (const key of Object.keys(counts) as (keyof typeof counts)[]) if (flags[key]) counts[key]++;
     return [{

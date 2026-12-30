@@ -674,6 +674,10 @@ try {
   await (await buttonNamed('Has other products')).click();
   await page.waitForFunction(sel => document.querySelectorAll(sel).length === 1, {}, peopleLink);
   assert.deepEqual(await shown(), [['Nora Moss', 'Mastermind', 'IC Short Sellers']]);
+  for (const [name, count] of [['Has Longboard', 0], ['Has Mastermind', 1], ['Has Mastermind and Longboard', 0]]) {
+    await (await buttonNamed(name)).click();
+    await page.waitForFunction((sel, n) => document.querySelectorAll(sel).length === n, {}, peopleLink, count);
+  }
   await (await buttonNamed('Only Booker Stock Club')).click();
   await page.waitForFunction(sel => document.querySelector(sel)?.innerText.includes('Claire Buyer'), {}, peopleLink);
   assert.deepEqual(await shown(), [['Claire Buyer']]);
