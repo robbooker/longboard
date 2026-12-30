@@ -57,6 +57,16 @@
 .person:hover, .filters button:hover, .numbers button:hover { border-color: var(--mm-focus); }
 .person > span:first-child strong { text-decoration: underline; }
 .detail { display: block; font-size: 14px; color: var(--mm-muted); }
+.tag {
+  display: inline-block;
+  margin: 0 0 4px 8px;
+  padding: 1px 9px;
+  border: 1px solid var(--mm-focus);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .warning { color: var(--mm-danger); font-weight: 600; }
 .item { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
 .item + .item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mm-line); }
