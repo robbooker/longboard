@@ -9,7 +9,10 @@
 //  3. no prices for a while says so with the last one's time (a halt), then goes back to Live;
 //  4. a lost stream says Reconnecting and comes back by itself; a failed first load is retried;
 //  5. a Dual pane, a light and a dark look and a phone (no sideways scrolling) draw it;
-//  6. Bob, a member: no row, no page from its link, no pane choice, and 404 from both routes.
+//  6. another symbol is typed in, one that does not exist says so, and each pane keeps its own;
+//  7. a line, a box and a price level are drawn, moved, deleted and undone, and are there again
+//     after a reload, on their own stock only;
+//  8. Bob, a member: no row, no page from its link, no pane choice, and 404 from both routes.
 // CHAT_SHOT_DIR=<dir> also saves pictures there.
 import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -28,7 +31,7 @@ const script = join(tmpdir(), `chat-live-chart-${new URL(base).port}.jsonl`);
 writeFileSync(script, '');
 const say = (event) => appendFileSync(script, `${JSON.stringify(event)}\n`);
 const MINUTE = 60_000;
-const price = (fmv, t = Date.now()) => say({ ev: 'FMV', sym: 'DFLI', fmv, t: t * 1e6 });
+const price = (fmv, t = Date.now(), sym = 'DFLI') => say({ ev: 'FMV', sym, fmv, t: t * 1e6 });
 
 const sql = async (text, args = []) => {
   const r = await fetch(fixture + '/test/sql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sql: text, args }) });
@@ -167,9 +170,76 @@ try {
   price(4.4, Date.now() + MINUTE);
   await shown(page, '4.400');
   await shot(page, 'live-chart-dual');
+
+  // 6. The pane changes to another stock; the page keeps its own.
+  const change = async (to) => {
+    await page.click(`${CHART} h2 button`);
+    await page.waitForSelector(`${CHART} input[aria-label="Symbol"]`);
+    await page.keyboard.type(to);
+    await page.keyboard.press('Enter');
+  };
+  const title = (text) => page.waitForFunction((s, t) => document.querySelector(`${s} h2`)?.textContent === t, {}, CHART, text);
+  await change('12');
+  assert.equal(await page.$eval(`${CHART} input`, (e) => e.getAttribute('aria-invalid')), 'true', 'not a symbol');
+  await page.keyboard.press('Escape');
+  await title('DFLI');
+  await change('zzzz');
+  await page.waitForFunction((s) => /No prices for ZZZZ/.test(document.querySelector(s).textContent), {}, CHART);
+  await change('abcd');
+  await title('ABCD');
+  await page.waitForFunction((s) => Number(document.querySelector(`${s} [data-live-price]`)?.textContent) > 200, {}, CHART);
+  price(5, Date.now() + MINUTE);
+  price(312.5, Date.now() + MINUTE, 'ABCD');
+  await shown(page, '312.50');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  await title('ABCD');
+  await page.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  await title('DFLI');
+
+  // 7. Drawings.
+  const drawn = () => page.evaluate(() => JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}'));
+  const press = (name) => page.click(`${CHART} [aria-label="${name}"]`);
+  const place = await page.$eval(`${CHART} canvas`, (e) => { const r = e.closest('[data-live-chart]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  const spot = (x, y) => [place.x + x * place.w, place.y + y * place.h];
+  const drag = async (from, to) => {
+    await page.mouse.move(...spot(...from));
+    await page.mouse.down();
+    await page.mouse.move(...spot(...to), { steps: 6 });
+    await page.mouse.up();
+  };
+  await press('Drawing tools');
+  await press('Trend line');
+  await drag([0.4, 0.3], [0.6, 0.42]);
+  await press('Box'); // two clicks
+  await page.mouse.click(...spot(0.65, 0.35));
+  await page.mouse.move(...spot(0.7, 0.4), { steps: 3 });
+  await page.mouse.click(...spot(0.75, 0.45));
+  await press('Price level');
+  await page.mouse.click(...spot(0.3, 0.5));
+  let { DFLI: list } = await drawn();
+  assert.deepEqual(list.map(({ kind }) => kind), ['line', 'box', 'level']);
+  assert(list[0].b.t > list[0].a.t && list[0].b.price < list[0].a.price, 'a line down to the right');
+  const [, , level] = list;
+  await drag([0.2, 0.5], [0.2, 0.44]);
+  assert((await drawn()).DFLI[2].a.price > level.a.price, 'the level moved up');
+  await page.keyboard.press('Delete');
+  assert.equal((await drawn()).DFLI.length, 2, 'the picked one is deleted');
+  await press('Undo');
+  assert.equal((await drawn()).DFLI.length, 3);
+  await shot(page, 'live-chart-drawings');
+  await change('abcd');
+  await page.waitForFunction((s) => Number(document.querySelector(`${s} [data-live-price]`)?.textContent) > 200, {}, CHART);
+  await page.waitForFunction((s) => document.querySelector(`${s} [aria-label="Delete all drawings"]`)?.disabled, {}, CHART);
+  await change('dfli');
+  await page.waitForFunction((s) => document.querySelector(`${s} [aria-label="Delete all drawings"]`)?.disabled === false, {}, CHART);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  assert.equal((await drawn()).DFLI.length, 3, 'kept on this device');
   await context.close();
 
-  // 6. A member.
+  // 8. A member.
   const members = await browser.createBrowserContext();
   const bob = await members.newPage();
   watch(bob, 'member');

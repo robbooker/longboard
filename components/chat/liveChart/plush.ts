@@ -16,7 +16,7 @@ export type Study = (typeof STUDIES)[number];
 /** Where things ended up, in pixels from the pane's top left, for what floats over the drawing. */
 export type Placed = { x: number | null; price: number | null; pivot: number | null; space: number; width: number; height: number };
 export type Scene = {
-  colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "vwap" | "ema" | "breach" | "deep" | "day", Rgb>;
+  colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "vwap" | "ema" | "breach" | "deep" | "day" | "draw", Rgb>;
   dark: boolean;
   font: string;
   fontSize: number;

@@ -14,7 +14,13 @@ export type BarRow = [number, number, number, number, number, number];
 export type Minutes = Map<number, Bar & { done: boolean }>;
 export type Candle = Bar & Willy & { sma: number | null; vwap: number | null; ema: number | null };
 
+/** The stock a chart opens on until another is chosen. */
 export const SYMBOL = "DFLI";
+/** What was typed or asked for as a stock symbol ("brk-b" is BRK.B), or null when it cannot be one. */
+export function symbolOf(text: string): string | null {
+  const symbol = text.trim().toUpperCase().replace(/^\$/, "").replace(/[/ -]/g, ".");
+  return /^[A-Z]{1,6}(\.[A-Z]{1,3})?$/.test(symbol) ? symbol : null;
+}
 export const MINUTE = 60_000;
 export const CANDLE = 2 * MINUTE;
 export const SMA_LENGTH = 200;

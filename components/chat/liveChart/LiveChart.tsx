@@ -1,24 +1,27 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { AutoscaleInfo, CustomSeriesOptions, Logical, LogicalRange, MouseEventParams, Time, UTCTimestamp } from "lightweight-charts";
-import { easternClock, easternDay, todayWithStudies, type Candle } from "@/lib/liveChart/bars";
+import { easternClock, easternDay, SYMBOL, symbolOf, todayWithStudies, type Candle } from "@/lib/liveChart/bars";
 import { watchChart, type Chart, type Status } from "@/lib/liveChart/watch";
-import { HOURS, hours, MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
+import type { Kind } from "@/lib/liveChart/drawings";
+import { CardPlace } from "../cards/cardPlace";
+import { handDrawings, type Drawn } from "./draw";
+import { MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
 import s from "./LiveChart.module.css";
 
 /** `counted` is the newest candle with volume: the candle still being made has none until its first minute is finished. */
-type Now = { symbol: string; price: number; sma: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; rvol: number | null; counted: number; at: number; willy: number | null };
+type Now = { price: number; sma: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; rvol: number | null; counted: number; at: number; willy: number | null; dayWilly: number | null };
 type Shown = Record<Study, boolean>;
-/** The candle being read, and the side its card sits on (away from the candle). */
-type Reading = { candle: Candle; side: "left" | "right"; held: boolean };
-type Hooks = { read: (reading: Reading | null) => void; away: (away: boolean) => void };
+/** The candle being read: under the pointer, or held by a tap or the buttons. */
+type Reading = { candle: Candle; held: boolean };
+type Hooks = { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void };
 const RETRY_MS = 5_000;
 /** The Willy strip is never lower than this, and never takes the candles under this share of the height. */
 const STRIP_MIN = 64, CANDLE_SHARE = 0.47;
 /** Candles open at least this wide, so a body and its rim can be told apart. */
 const COMFORT_PX = 6;
 
-const decimals = (price: number) => (price < 10 ? 3 : 2);
+const decimals = (price: number) => (price < 1 ? 4 : price < 10 ? 3 : 2);
 const clock = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 const date = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -46,6 +49,27 @@ function keep(on: Shown) {
     localStorage.setItem(KEPT, JSON.stringify(STUDIES.filter((id) => !on[id])));
   } catch { /* the choice lasts until the page is closed */ }
 }
+/** The stock each place was left on ("page", or a card's spot), and the last one chosen anywhere. Kept on this device. */
+const CHOSEN = "liveChart.symbols";
+function chosenSymbols(): Record<string, string> {
+  try {
+    const all: unknown = JSON.parse(localStorage.getItem(CHOSEN) ?? "{}");
+    return all && typeof all === "object" ? (all as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+function firstSymbol(place: string): string {
+  const all = chosenSymbols();
+  return symbolOf(String(all[place] ?? all.last ?? SYMBOL)) ?? SYMBOL;
+}
+function keepSymbol(place: string, symbol: string) {
+  const all = chosenSymbols();
+  if (all[place] === symbol && all.last === symbol) return;
+  try {
+    localStorage.setItem(CHOSEN, JSON.stringify({ ...all, [place]: symbol, last: symbol }));
+  } catch { /* the choice lasts until the page is closed */ }
+}
 const clamp = (n: number, low: number, high: number) => Math.min(Math.max(n, low), high);
 
 function said({ state, at }: Status): string {
@@ -56,7 +80,7 @@ function said({ state, at }: Status): string {
 }
 
 /** The chart itself: made once, then told about new candles. It reads its colors from the look around it. */
-function makeChart(box: HTMLElement, { createChart, ColorType, CrosshairMode, LineStyle, customSeriesDefaultOptions }: typeof import("lightweight-charts"), hooks: Hooks, on: Shown) {
+function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, CrosshairMode, LineStyle, customSeriesDefaultOptions }: typeof import("lightweight-charts"), hooks: Hooks, on: Shown) {
   // The drawing needs plain colors, so each one goes through a pixel first.
   const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!pixel) throw new Error("no canvas");
@@ -67,7 +91,7 @@ function makeChart(box: HTMLElement, { createChart, ColorType, CrosshairMode, Li
 
   const black: Rgb = [0, 0, 0];
   const scene: Scene = {
-    colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, vwap: black, ema: black, breach: black, deep: black, day: black },
+    colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black },
     dark: false, font: "sans-serif", fontSize: 11, digits: 2, on, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
   };
   const chart = createChart(box, {
@@ -99,7 +123,6 @@ function makeChart(box: HTMLElement, { createChart, ColorType, CrosshairMode, Li
   let hover: number | null = null, held: number | null = null;
   let away = false, homeBars = 120;
   let ease = false;
-  let side: Reading["side"] = "left";
   let fitted = "";
 
   // What floats over the drawing only moves when its place changes.
@@ -142,11 +165,7 @@ function makeChart(box: HTMLElement, { createChart, ColorType, CrosshairMode, Li
     const at = hover ?? held;
     const candle = at === null ? undefined : shown[at];
     if (!candle) return hooks.read(null);
-    // The card changes sides only well past the middle, so a pointer resting there does not send it back and forth.
-    const x = (scale.logicalToCoordinate(at as Logical) ?? 0) / scale.width();
-    if (x > 0.6) side = "left";
-    else if (x < 0.4) side = "right";
-    hooks.read({ candle, side, held: hover === null });
+    hooks.read({ candle, held: hover === null });
   }
   const index = ({ point, logical }: MouseEventParams<Time>) => (point && logical !== undefined && shown[Math.round(logical)] ? Math.round(logical) : null);
 
@@ -157,10 +176,17 @@ function makeChart(box: HTMLElement, { createChart, ColorType, CrosshairMode, Li
     heldBefore = held;
   };
   box.addEventListener("pointerdown", pressed, true);
+  const hand = handDrawings(chart, series, box, {
+    symbol,
+    candles: () => shown,
+    floor: () => box.clientHeight - scale.height() - scene.volume - scene.strip,
+    colors: () => ({ line: scene.colors.draw, back: scene.colors.back }),
+    digits: () => scene.digits,
+  }, hooks.drawn);
   const moved = (event: MouseEventParams<Time>) => {
     const at = index(event);
     if (touch) {
-      if (at === null || at === held) return;
+      if (hand.took() || at === null || at === held) return;
       held = at;
     } else {
       if (at === hover) return;
@@ -170,7 +196,7 @@ function makeChart(box: HTMLElement, { createChart, ColorType, CrosshairMode, Li
     tell();
   };
   const tapped = (event: MouseEventParams<Time>) => {
-    if (!touch) return;
+    if (!touch || hand.took()) return;
     const at = index(event);
     held = at === heldBefore ? null : at;
     hover = null;
@@ -325,6 +351,7 @@ function makeChart(box: HTMLElement, { createChart, ColorType, CrosshairMode, Li
       placeBand();
       tell();
     },
+    hand,
     now() {
       this.release();
       home();
@@ -335,20 +362,79 @@ function makeChart(box: HTMLElement, { createChart, ColorType, CrosshairMode, Li
       dark.removeEventListener("change", paint);
       box.removeEventListener("pointerdown", pressed, true);
       over.removeAttribute("data-ready");
+      hand.end();
       chart.remove();
     },
   };
+}
+
+const ICONS = {
+  pencil: "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1zM14.5 6.5l3 3",
+  line: "M6.5 17.5l11-11M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  level: "M3 12h6M15 12h6M12 14.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z",
+  box: "M5 6.5h14v11H5z",
+  undo: "M9 14L4.5 9.5 9 5M5 9.5h9a5.5 5.5 0 0 1 0 11h-3",
+  bin: "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 11v5M13.7 11v5",
+} as const;
+const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
+const TOOLS: [Kind, string][] = [["line", "Trend line"], ["level", "Price level"], ["box", "Box"]];
+
+/** The stock's symbol, which opens a box to type another one in. Enter shows it; Escape, or leaving the box, changes nothing. */
+function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = (focus: boolean) => {
+    setTyped(null);
+    setWrong(false);
+    if (focus) requestAnimationFrame(() => button.current?.focus());
+  };
+  if (typed === null)
+    return (
+      <h2>
+        <button ref={button} type="button" className={s.symbol} title="Change the symbol" aria-label={`${symbol}, change the symbol`} onClick={() => setTyped(symbol)}>{symbol}</button>
+      </h2>
+    );
+  return (
+    <form
+      className={s.pick}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const next = symbolOf(typed);
+        if (!next) return setWrong(true);
+        close(true);
+        if (next !== symbol) pick(next);
+      }}
+    >
+      <input
+        autoFocus value={typed} onFocus={(event) => event.target.select()} aria-label="Symbol" aria-invalid={wrong} placeholder="Symbol" maxLength={12}
+        autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} enterKeyHint="go"
+        onChange={(event) => { setTyped(event.target.value.toUpperCase()); setWrong(false); }}
+        onBlur={() => close(false)}
+        onKeyDown={(event) => {
+          // The keys belong to this box, not to the page's shortcuts.
+          event.stopPropagation();
+          if (event.key === "Escape") close(true);
+        }}
+      />
+    </form>
+  );
 }
 
 /** A live 2-minute chart with its studies, each with its own switch (lib/liveChart/bars.ts and willy.ts say how each is worked out). */
 export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const made = useRef<ReturnType<typeof makeChart> | null>(null);
+  const place = useContext(CardPlace);
+  const [symbol, setSymbol] = useState(() => firstSymbol(place));
   const [now, setNow] = useState<Now | null>(null);
-  const [failed, setFailed] = useState(false);
+  /** Nothing to show: the chart could not be read, or this symbol has no prices. */
+  const [trouble, setTrouble] = useState<"failed" | "empty" | null>(null);
   const [status, setStatus] = useState<Status>({ state: "connecting", at: null });
   const [reading, setReading] = useState<Reading | null>(null);
   const [away, setAway] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [drawn, setDrawn] = useState<Drawn>({ tool: null, picked: false, count: 0, back: false });
   const [attempt, setAttempt] = useState(0);
   const [on, setOn] = useState<Shown>(allOn);
   const chosen = useRef(on);
@@ -375,21 +461,23 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
     let stop = () => {};
     void import("lightweight-charts").then((library) => {
       if (gone) return;
-      const chart = (made.current = makeChart(element, library, {
-        read: (next) => setReading((before) => (before && next && same(before.candle, next.candle) && before.side === next.side && before.held === next.held ? before : next)),
+      const chart = (made.current = makeChart(symbol, element, library, {
+        read: (next) => setReading((before) => (before && next && same(before.candle, next.candle) && before.held === next.held ? before : next)),
         away: setAway,
+        drawn: setDrawn,
       }, chosen.current));
-      const end = watchChart({
+      const end = watchChart(symbol, {
         draw(data, change) {
           const last = chart.draw(data, change);
-          setFailed(false);
+          setTrouble(last ? null : "empty");
           if (!last) return;
+          keepSymbol(place, symbol);
           const counted = chart.counted() ?? last;
-          const next: Now = { symbol: data.history.symbol, price: last.c, sma: last.sma, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy };
+          const next: Now = { price: last.c, sma: last.sma, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
           setNow((before) => (before && (Object.keys(next) as (keyof Now)[]).every((key) => before[key] === next[key]) ? before : next));
         },
         status: (next) => setStatus((before) => (before.state === next.state && before.at === next.at ? before : next)),
-        failed: () => setFailed(true),
+        failed: () => setTrouble("failed"),
       });
       stop = () => {
         end();
@@ -398,7 +486,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
       };
     }).catch(() => {
       if (gone) return;
-      setFailed(true);
+      setTrouble("failed");
       again = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
     });
     return () => {
@@ -406,15 +494,18 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
       clearTimeout(again);
       stop();
       setNow(null);
-      setFailed(false);
+      setTrouble(null);
       setReading(null);
       setAway(false);
       setStatus({ state: "connecting", at: null });
     };
-  }, [visible, attempt]);
+  }, [visible, attempt, symbol, place]);
 
   const money = (value: number | null) => (value === null ? "–" : value.toFixed(decimals(now!.price)));
   const read = now && reading ? reading.candle : null;
+  // The numbers beside the names are the newest ones, or those of the candle being read.
+  const at = now && (read ? { ...read, volume: read.v } : now);
+  const counted = !now ? null : read ? read.t : now.counted !== now.at ? now.counted : null;
   const chip = (id: Study, name: string, value?: string | null, more?: string | null) => (
     <button type="button" className={s.chip} data-study={id} aria-pressed={on[id]} onClick={() => flip(id)}>
       <i aria-hidden="true" />{name}{value && <b>{value}</b>}{more && <span className={s.extra}>{more}</span>}
@@ -433,58 +524,62 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
           <span className={s.tag} data-part="price">{now && money(now.price)}</span>
         </div>
         <div data-colors hidden>
-          {["up", "down", "shade", "text", "back", "muted", "line", "sma", "vwap", "ema", "breach", "deep", "day"].map((name) => <i key={name} data-color={name} />)}
+          {["up", "down", "shade", "text", "back", "muted", "line", "sma", "vwap", "ema", "breach", "deep", "day", "draw"].map((name) => <i key={name} data-color={name} />)}
         </div>
-        {!now && <p className={s.note} role="status">{failed ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
+        {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol}. Check the symbol.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
       </div>
       <div className={s.head} data-part="head">
         <header className={s.top}>
-          <h2>{now?.symbol ?? "Live chart"}</h2>
+          <SymbolPicker symbol={symbol} pick={setSymbol} />
           {now && <strong className={s.price} data-live-price>{money(now.price)}</strong>}
           {now && <span className={s.state} data-live-state={status.state}>{said(status)}</span>}
-          <span className={s.about}>2-minute, Eastern time</span>
+          <span className={s.about}>2-minute</span>
         </header>
         {now && (
+          <div className={s.draw} role="group" aria-label="Drawing">
+            <button type="button" aria-label="Drawing tools" title="Drawing tools" aria-expanded={drawing} onClick={() => { if (drawing) made.current?.hand.take(null); setDrawing(!drawing); }}><Icon name="pencil" /></button>
+            {drawing && TOOLS.map(([kind, name]) => (
+              <button key={kind} type="button" aria-label={name} title={name} aria-pressed={drawn.tool === kind} onClick={() => made.current?.hand.take(drawn.tool === kind ? null : kind)}><Icon name={kind} /></button>
+            ))}
+            {drawing && <button type="button" aria-label="Undo" title="Undo" disabled={!drawn.back} onClick={() => made.current?.hand.undo()}><Icon name="undo" /></button>}
+            {(drawing || drawn.picked) && (
+              <button type="button" aria-label={drawn.picked ? "Delete this drawing" : "Delete all drawings"} title={drawn.picked ? "Delete this drawing" : "Delete all drawings"} disabled={!drawn.count} onClick={() => made.current?.hand.remove()}><Icon name="bin" /></button>
+            )}
+          </div>
+        )}
+        {now && (
           <ul className={s.values}>
-            <li data-line="vwap">{chip("vwap", "VWAP", money(now.vwap))}</li>
-            <li data-line="sma">{chip("sma", "200 SMA", money(now.sma))}</li>
-            <li data-line="ema">{chip("ema", "9 EMA", money(now.ema))}</li>
+            <li data-line="vwap">{chip("vwap", "VWAP", money(at!.vwap))}</li>
+            <li data-line="sma">{chip("sma", "200 SMA", money(at!.sma))}</li>
+            <li data-line="ema">{chip("ema", "9 EMA", money(at!.ema))}</li>
             <li data-line="pivot">{chip("pivot", "Monthly pivot", money(now.pivot))}</li>
             <li data-line="missed">{chip("missed", "Missed pivots")}</li>
           </ul>
         )}
       </div>
       {read && (
-        <div className={s.card} data-side={reading!.side} data-read={read.c >= read.o ? "up" : "down"}>
+        <div className={s.card} data-read={read.c >= read.o ? "up" : "down"}>
           <p role="status">
             <i aria-hidden="true">{read.c >= read.o ? "▲" : "▼"}</i>
-            <b>{clock.format(read.t)}</b>
-            <span>{[easternDay(read.t) === now!.day ? "" : date.format(read.t), HOURS[hours(read.t)]].filter(Boolean).join(", ")}</span>
+            <b>{easternDay(read.t) === now!.day ? "" : `${date.format(read.t)}, `}{clock.format(read.t)}</b>
             <span className={s.spoken}>{read.c >= read.o ? "closed up" : "closed down"}</span>
           </p>
           <dl>
-            <div><dt>Open</dt><dd>{money(read.o)}</dd></div>
-            <div><dt>High</dt><dd>{money(read.h)}</dd></div>
-            <div><dt>Low</dt><dd>{money(read.l)}</dd></div>
-            <div><dt>Close</dt><dd>{money(read.c)}</dd></div>
-            <div><dt>Volume</dt><dd>{compact.format(read.v)}</dd></div>
+            {([["O", "Open", read.o], ["H", "High", read.h], ["L", "Low", read.l], ["C", "Close", read.c]] as const).map(([letter, name, value]) => (
+              <div key={letter}><dt><abbr title={name}>{letter}</abbr></dt><dd>{money(value)}</dd></div>
+            ))}
+            <div><dt><abbr title="Volume">Vol</abbr></dt><dd>{compact.format(read.v)}</dd></div>
+            <div className={s.lines}><dt>VWAP</dt><dd>{money(read.vwap)}</dd></div>
+            <div className={s.lines}><dt>200</dt><dd>{money(read.sma)}</dd></div>
           </dl>
-          <dl>
-            <div><dt>Against average</dt><dd>{times(read.rvol) ?? "–"}</dd></div>
-            <div><dt>Willy</dt><dd>{depth(read.willy)}</dd></div>
-            <div><dt>Day Willy</dt><dd>{depth(read.dayWilly)}</dd></div>
-            <div className={s.extra}><dt>VWAP</dt><dd>{money(read.vwap)}</dd></div>
-            <div className={s.extra}><dt>200 SMA</dt><dd>{money(read.sma)}</dd></div>
-            <div className={s.extra}><dt>9 EMA</dt><dd>{money(read.ema)}</dd></div>
-          </dl>
-          {read.mark && <p className={s.mark} data-mark={read.mark}>{MARKS[read.mark].words}</p>}
+          {read.mark && <span className={s.mark} data-mark={read.mark}>{MARKS[read.mark].words}</span>}
           {reading!.held && <button type="button" aria-label="Stop reading this candle" onClick={() => made.current?.release()}>×</button>}
         </div>
       )}
       {now && (
         <div className={s.low}>
-          <div>{chip("volume", "Volume", compact.format(now.volume), [times(now.rvol) && `${times(now.rvol)} average`, now.counted !== now.at && clock.format(now.counted)].filter(Boolean).join(", "))}</div>
-          <div>{chip("willy", "Free Willy", depth(now.willy))}</div>
+          <div>{chip("volume", "Volume", compact.format(at!.volume), [times(at!.rvol) && `${times(at!.rvol)} average`, counted !== null && clock.format(counted)].filter(Boolean).join(", "))}</div>
+          <div>{chip("willy", "Free Willy", depth(at!.willy), `day ${depth(at!.dayWilly)}`)}</div>
         </div>
       )}
       {now && (
