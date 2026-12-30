@@ -7,6 +7,7 @@ import type { MemberPerson, MemberPurchase } from "@/lib/members/types";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
 import { CLUB_PATH, longboardSignInLink, validWelcomeToken, welcomeLink } from "@/lib/signInLinks";
 import { clubPricing } from "@/lib/members/clubPricing";
+import { purchaseAccess } from "@/lib/members/stripeEvents";
 import { UPGRADE_PATH } from "@/lib/members/upgrade";
 import { promoUnsubscribeOneClickUrl, promoUnsubscribeToken, promoUnsubscribeUrl } from "@/lib/members/promoUnsubscribe";
 export { DEFAULT_REPLY_TO } from "@/lib/mail/replyTo";
@@ -128,12 +129,12 @@ export async function hasInnerCircle(store: Pick<WelcomeStore, "accessKeys">, em
   return (await store.accessKeys(email)).includes(INNER_CIRCLE_KEY);
 }
 
-type PaidRow = Pick<MemberPurchase, "id" | "parent_purchase_id" | "kind" | "product_key" | "cancel_at_period_end" | "dispute_hold">;
+type PaidRow = Pick<MemberPurchase, "id" | "parent_purchase_id" | "kind" | "product_key" | "status" | "created_at" | "current_period_end" | "cancel_at_period_end" | "refunded" | "dispute_hold">;
 
-/** How the club and the Inner Circle are paid, from a person's purchases that were not refunded or charged back. What was bought in `purchaseId` (or as an add-on to it) goes by that checkout. */
+/** How the club and the Inner Circle are paid, from the purchases that give a person access now (not one refunded, charged back or ended). What was bought in `purchaseId` (or as an add-on to it) goes by that checkout. */
 export function billingOf(rows: PaidRow[], purchaseId?: string): Billing {
   const pays = (key: string): Pays => {
-    const all = rows.filter((row) => row.product_key === key && !row.dispute_hold);
+    const all = rows.filter((row) => row.product_key === key && purchaseAccess(row, { access_days: null }, new Date()).active);
     const here = all.filter((row) => purchaseId && (row.id === purchaseId || row.parent_purchase_id === purchaseId));
     const mine = here.length > 0 ? here : all;
     // Someone who also paid once keeps it for good, so it does not have to renew.
@@ -385,8 +386,8 @@ function innerCirclePs(unsubscribe: PromoUnsubscribeLinks, now: Date): Block[] {
  */
 function membershipDetails(billing: Billing, holds: { club: boolean; innerCircle: boolean }): Block[] {
   const rows = [
-    ...(holds.club ? [{ name: "Booker Stock Club", pays: billing.club, price: "$99/year" }] : []),
-    ...(holds.innerCircle ? [{ name: "Inner Circle upgrade", pays: billing.innerCircle, price: "$299/year" }] : []),
+    ...(holds.club ? [{ name: "Booker Stock Club", access: "Booker Stock Club", pays: billing.club, price: "$99/year" }] : []),
+    ...(holds.innerCircle ? [{ name: "Inner Circle upgrade", access: "Inner Circle", pays: billing.innerCircle, price: "$299/year" }] : []),
   ].filter((row) => row.pays !== "none");
   const yearly = rows.filter((row) => row.pays === "yearly");
   if (rows.every((row) => row.pays === "one_time")) return [];
@@ -398,7 +399,7 @@ function membershipDetails(billing: Billing, holds: { club: boolean; innerCircle
       terms:
         yearly.length > 0
           ? `Your ${renews} renews automatically each year unless canceled. To cancel your renewal, email ${SUPPORT_EMAIL}.`
-          : `You keep your ${rows.some((row) => row.pays === "one_time") ? "Inner Circle " : ""}access until the end of the year you paid for. Questions? Email ${SUPPORT_EMAIL}.`,
+          : `You keep your ${rows.some((row) => row.pays === "one_time") ? `${rows.find((row) => row.pays === "ending")!.access} ` : ""}access until the end of the year you paid for. Questions? Email ${SUPPORT_EMAIL}.`,
     },
   ];
 }
@@ -420,7 +421,10 @@ export function welcomeEmail(
   opts: { ps?: boolean; promoUnsubscribe?: PromoUnsubscribeLinks | null; billing?: Billing; now?: Date } = {},
 ): Omit<Mail, "to"> {
   const ic = version === "inner-circle";
-  const details = membershipDetails(opts.billing ?? PAID_ONCE, { club: true, innerCircle: ic });
+  const billing = opts.billing ?? PAID_ONCE;
+  const details = membershipDetails(billing, { club: true, innerCircle: ic });
+  // Rob's lines about paying once are only for someone who did, for everything this letter lists.
+  const paidOnce = billing.club === "one_time" && (!ic || billing.innerCircle === "one_time");
   const ps = !ic && opts.ps === true && opts.promoUnsubscribe ? opts.promoUnsubscribe : null;
   const { text, html } = renderLetter({
     preheader: ic ? WELCOME_PREHEADER : CLUB_WELCOME_PREHEADER,
@@ -443,7 +447,7 @@ export function welcomeEmail(
             { lead: "And here\u2019s everything included in your Booker Stock Club membership:", list: CLUB_ITEMS },
           ]
         : [{ lead: "Here\u2019s what\u2019s included in your membership:", list: CLUB_ITEMS }]),
-      ...(details.length > 0
+      ...(!paidOnce
         ? [ic ? "We\u2019re going to have a lot of fun together." : "I\u2019m looking forward to spending some time with you!"]
         : ic
         ? ["Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.", "No monthly fees. No annual renewal.", "We\u2019re going to have a lot of fun together."]
@@ -484,7 +488,7 @@ export function upgradeEmail(kind: WelcomeKind, link: string, name: string | nul
       { lead: "Your Inner Circle membership", list: INNER_CIRCLE_ITEMS },
       { p: ["If you haven\u2019t connected your TradeZero account yet, you can do that through the Trading Desk inside the Booker App."] },
       { p: ["And, of course, you still have everything that comes with your Booker Stock Club membership."] },
-      ...(details.length > 0 ? [] : ["Your Inner Circle upgrade is a one-time payment.", "No monthly fees. No annual renewal."]).map((line): Block => ({ p: [line] })),
+      ...(billing.innerCircle === "one_time" ? ["Your Inner Circle upgrade is a one-time payment.", "No monthly fees. No annual renewal."] : []).map((line): Block => ({ p: [line] })),
       { p: ["We\u2019re going to have a lot of fun together."] },
       { signOff: true },
       ...details,
@@ -1080,10 +1084,9 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
     async billing(personId, purchaseId) {
       const { data, error } = await db
         .from("member_purchases")
-        .select("id,parent_purchase_id,kind,product_key,cancel_at_period_end,dispute_hold")
+        .select("id,parent_purchase_id,kind,product_key,status,created_at,current_period_end,cancel_at_period_end,refunded,dispute_hold")
         .eq("person_id", personId)
-        .in("product_key", ["booker-stock-club", INNER_CIRCLE_KEY])
-        .eq("refunded", false);
+        .in("product_key", ["booker-stock-club", INNER_CIRCLE_KEY]);
       fail("purchase_billing_read", error);
       return billingOf((data ?? []) as PaidRow[], purchaseId);
     },

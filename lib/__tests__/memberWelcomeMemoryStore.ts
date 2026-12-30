@@ -133,7 +133,7 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
       return mem.purchases.filter((p) => p.parent_purchase_id === purchaseId && p.product_key && !p.refunded).map((p) => p.product_key as string);
     },
     async billing(personId, purchaseId) {
-      return billingOf(mem.purchases.filter((p) => p.person_id === personId && !p.refunded), purchaseId);
+      return billingOf(mem.purchases.filter((p) => p.person_id === personId), purchaseId);
     },
     async latestPurchaseWelcome(personId) {
       const row = mem.purchases

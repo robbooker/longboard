@@ -384,7 +384,7 @@ describe("the emails to someone who pays every year (from January 1, 2027)", () 
     }
   });
   it("reads how each is paid from the purchases: paid once anywhere counts as for good, and a purchase's own email goes by that purchase", () => {
-    const row = (id: string, product_key: string, kind: string, parent_purchase_id: string | null = null) => ({ id, product_key, kind, parent_purchase_id, cancel_at_period_end: false }) as Parameters<typeof billingOf>[0][number];
+    const row = (id: string, product_key: string, kind: string, parent_purchase_id: string | null = null) => ({ id, product_key, kind, parent_purchase_id, status: kind === "one_time" ? "paid" : "active", created_at: "2027-01-05T00:00:00Z", current_period_end: null, refunded: false, cancel_at_period_end: false }) as Parameters<typeof billingOf>[0][number];
     const club = "booker-stock-club", ic = "bsc-inner-circle";
     const upgraded = [row("a", club, "one_time"), row("b", ic, "subscription")];
     const both = [row("c", club, "subscription"), row("d", ic, "subscription", "c")];
@@ -399,7 +399,7 @@ describe("the emails to someone who pays every year (from January 1, 2027)", () 
     expect(billingOf([row("a", ic, "one_time"), row("c", club, "subscription")], "c")).toEqual({ club: "yearly", innerCircle: "one_time" });
   });
   it("a canceled renewal, a charged-back purchase and an Inner Circle given by hand are told as they are", () => {
-    const row = (id: string, product_key: string, more = {}) => ({ id, product_key, kind: "subscription", parent_purchase_id: null, cancel_at_period_end: false, ...more }) as Parameters<typeof billingOf>[0][number];
+    const row = (id: string, product_key: string, more = {}) => ({ id, product_key, kind: "subscription", status: "active", created_at: "2027-01-05T00:00:00Z", current_period_end: null, refunded: false, parent_purchase_id: null, cancel_at_period_end: false, ...more }) as Parameters<typeof billingOf>[0][number];
     const club = "booker-stock-club", ic = "bsc-inner-circle";
     const canceled = billingOf([row("a", club, { cancel_at_period_end: true })]);
     expect(canceled).toEqual({ club: "ending", innerCircle: "none" });
@@ -408,15 +408,27 @@ describe("the emails to someone who pays every year (from January 1, 2027)", () 
     expect(stopped.text).not.toMatch(/for a dollar|renews automatically/);
     const kept = upgradeEmail("club", link, "Sam", billingOf([row("b", ic, { cancel_at_period_end: true })]));
     expect(details(kept.text)).toEqual(["Inner Circle upgrade: renewal canceled", "You keep your access until the end of the year you paid for. Questions? Email support@robbooker.com."]);
-    const forGood = welcomeEmail("club", link, "Sam", "inner-circle", { billing: billingOf([row("a", club, { kind: "one_time" }), row("b", ic, { cancel_at_period_end: true })]) });
+    const forGood = welcomeEmail("club", link, "Sam", "inner-circle", { billing: billingOf([row("a", club, { kind: "one_time", status: "paid" }), row("b", ic, { cancel_at_period_end: true })]) });
     expect(details(forGood.text)).toEqual(["Booker Stock Club: one-time payment", "Inner Circle upgrade: renewal canceled", "You keep your Inner Circle access until the end of the year you paid for. Questions? Email support@robbooker.com."]);
     // They come back and buy again: the new purchase renews.
     expect(billingOf([row("a", club, { cancel_at_period_end: true }), row("b", club)]).club).toBe("yearly");
-    expect(billingOf([row("a", club, { kind: "one_time", dispute_hold: "lost" }), row("b", club)]).club).toBe("yearly");
+    expect(billingOf([row("a", club, { kind: "one_time", status: "paid", dispute_hold: "lost" }), row("b", club)]).club).toBe("yearly");
     // Only what they pay for is listed.
     const given = welcomeEmail("club", link, "Sam", "inner-circle", { billing: billingOf([row("a", club)]) });
     expect(details(given.text)).toEqual(["Booker Stock Club: $99/year", "Your membership renews automatically each year unless canceled. To cancel your renewal, email support@robbooker.com."]);
     expect(given.text).not.toMatch(/Inner Circle upgrade:|one-time payment/);
+    // The other way round: the Inner Circle paid once, the club canceled.
+    const clubEnds = welcomeEmail("club", link, "Sam", "inner-circle", { billing: billingOf([row("a", club, { cancel_at_period_end: true }), row("b", ic, { kind: "one_time", status: "paid" })]) });
+    expect(details(clubEnds.text)?.at(-1)).toBe("You keep your Booker Stock Club access until the end of the year you paid for. Questions? Email support@robbooker.com.");
+    // A subscription that is over, or a purchase refunded or charged back, is not something they pay for.
+    expect(billingOf([row("a", club, { status: "canceled" }), row("b", ic)])).toEqual({ club: "none", innerCircle: "yearly" });
+    expect(billingOf([row("a", club, { refunded: true }), row("b", ic, { dispute_hold: "open" })])).toEqual({ club: "none", innerCircle: "none" });
+    // Nothing they pay for on file, or the Inner Circle given by hand on top of a $1 club: no line claims how they paid for it.
+    const price = /dollar|one-time|One time\.|No annual renewal|\/year|Membership details/;
+    expect(welcomeEmail("club", link, "Sam", "club", { billing: billingOf([row("a", club, { dispute_hold: "lost" })]) }).text).not.toMatch(price);
+    const byHand = billingOf([row("a", club, { kind: "one_time", status: "paid" })]);
+    expect(welcomeEmail("club", link, "Sam", "inner-circle", { billing: byHand }).text).not.toMatch(price);
+    expect(upgradeEmail("club", link, "Sam", byHand).text).not.toMatch(price);
     // Half canceled: the terms name the one that still renews.
     const half = welcomeEmail("club", link, "Sam", "inner-circle", { billing: billingOf([row("a", club), row("b", ic, { cancel_at_period_end: true })]) });
     expect(details(half.text)).toEqual(["Booker Stock Club: $99/year", "Inner Circle upgrade: renewal canceled", "Your membership renews automatically each year unless canceled. To cancel your renewal, email support@robbooker.com."]);

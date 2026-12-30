@@ -940,7 +940,8 @@ async function chargeDispute(event: StripeLike, d: Obj, deps: Deps): Promise<str
 }
 
 /** Whether a purchase gives access now, and until when. */
-export function purchaseAccess(purchase: MemberPurchase, product: Pick<MemberProduct, "access_days">, now: Date): { active: boolean; endsAt: string | null; reason: string } {
+type AccessFields = Pick<MemberPurchase, "kind" | "status" | "created_at" | "current_period_end" | "cancel_at_period_end" | "refunded" | "dispute_hold">;
+export function purchaseAccess(purchase: AccessFields, product: Pick<MemberProduct, "access_days">, now: Date): { active: boolean; endsAt: string | null; reason: string } {
   if (purchase.refunded) return { active: false, endsAt: null, reason: "refunded" };
   // A chargeback: nothing while it is open or once lost, whatever Stripe says about payments.
   if (purchase.dispute_hold) return { active: false, endsAt: null, reason: purchase.dispute_hold === "lost" ? "dispute_lost" : "disputed" };
