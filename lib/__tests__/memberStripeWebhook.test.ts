@@ -550,3 +550,173 @@ describe("access rules", () => {
     expect(parseProductMap(undefined).size).toBe(0);
   });
 });
+
+describe("yearly club and Inner Circle", () => {
+  const club = { priceId: "price_yearClub", productId: "prod_club", amount: 9900 };
+  const ic = { priceId: "price_yearCircle", productId: "prod_test_ic", amount: 29900 };
+  const end = nowS() + 365 * DAY;
+  const sub = (items = [club, ic], over = {}) => subscription({
+    items: { data: items.map((item) => ({
+      current_period_start: end - 365 * DAY, current_period_end: end,
+      price: { id: item.priceId, product: item.productId, unit_amount: item.amount },
+    })) }, ...over,
+  });
+  const session = (over = {}) => checkout({ mode: "subscription", subscription: "sub_test_club", amount_total: 39800, invoice: "in_year", payment_intent: null, ...over });
+  const api = (items = [club, ic]) => fakeApi({ lineItems: async () => items, subscription: async () => sub(items) });
+  const invoice = { id: "in_next", subscription: "sub_test_club", amount_paid: 39800 };
+  const keys = () => m.mem.activeKeys("buyer@example.test");
+  const versions: string[] = [];
+  const upgrades: string[] = [];
+  beforeEach(async () => {
+    m.mem.stripeIds.set(club.productId, "booker-stock-club");
+    m.mem.stripeIds.set(ic.productId, "bsc-inner-circle");
+    m.api = api();
+    versions.length = upgrades.length = 0;
+    const welcome = await import("@/lib/members/welcome");
+    vi.spyOn(welcome, "welcomeAfterWebhook").mockImplementation(async (_, requests, _deps, ids) => {
+      for (const [id] of requests) {
+        const children = await m.mem.store.addonPurchases(id);
+        versions.push(children.some((row) => row.product_key === "bsc-inner-circle") ? "inner-circle" : "club");
+      }
+      upgrades.push(...(ids ?? []));
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  for (const first of ["checkout", "subscription"]) {
+    for (const reversed of [true, false]) {
+      it(`saves both items before one welcome, ${first} first, reversed ${reversed}`, async () => {
+        const items = reversed ? [ic, club] : [club, ic];
+        m.api = api(items);
+        const created = event("customer.subscription.created", sub(items));
+        const paid = event("checkout.session.completed", session());
+        for (const e of first === "checkout" ? [paid, created] : [created, paid]) {
+          expect((await deliver(e)).status).toBe(200);
+          expect((await deliver(e)).body.status).toBe("duplicate");
+        }
+        const [main, child] = m.mem.purchases;
+        expect(m.mem.purchases).toHaveLength(2);
+        expect(main).toMatchObject({ product_key: "booker-stock-club", stripe_price_id: club.priceId, amount: 9900, stripe_subscription_id: "sub_test_club" });
+        expect(child).toMatchObject({ kind: "subscription", status: "active", source: "checkout", parent_purchase_id: main.id,
+          stripe_subscription_id: null, stripe_checkout_session_id: null, stripe_product_id: ic.productId, stripe_price_id: ic.priceId, amount: 29900 });
+        expect(keys()).toEqual(["bsc-inner-circle", "club-room", "gainers", "reader"]);
+        expect(versions).toEqual(["inner-circle"]);
+        expect(upgrades).toEqual([]);
+      });
+    }
+    for (const different of [true, false]) {
+      it(`attaches link B to the member, ${first} first, different email ${different}`, async () => {
+        m.api = api([ic]);
+        const email = different ? "member@example.test" : "buyer@example.test";
+        const member = await m.mem.store.upsertPerson(email, { name: "Member", stripe_customer_id: null });
+        const created = event("customer.subscription.created", sub([ic]));
+        const paid = event("checkout.session.completed", session({ amount_total: 29900, client_reference_id: `icup_${member.id}_app` }));
+        for (const e of first === "checkout" ? [paid, created] : [created, paid]) await deliver(e);
+        await deliver(paid);
+        await deliver(event("invoice.paid", { ...invoice, amount_paid: 29900 }));
+        expect(m.mem.purchases).toHaveLength(1);
+        expect(m.mem.purchases[0]).toMatchObject({ person_id: member.id, amount: 29900, source: "app", checkout_email: different ? "buyer@example.test" : null });
+        expect(m.mem.entitlements).toHaveLength(1);
+        expect(m.mem.activeKeys(email)).toEqual(["bsc-inner-circle"]);
+        if (different) expect(keys()).toEqual([]);
+        expect(versions).toEqual([]);
+        expect(upgrades).toEqual([m.mem.purchases[0].id]);
+      });
+    }
+  }
+
+  it("moves the club and its child without restoring an admin revoke", async () => {
+    await deliver(event("customer.subscription.created", sub()));
+    const row = m.mem.entitlements.find((e) => e.entitlement_key === "reader")!;
+    await m.mem.store.updateEntitlement(row.id, { revoked_by: "admin", revoked_at: new Date().toISOString() });
+    await deliver(event("checkout.session.completed", session({ customer_details: { email: "other@example.test" } })));
+    expect(keys()).toEqual([]);
+    expect(m.mem.activeKeys("other@example.test")).toEqual(["bsc-inner-circle", "club-room", "gainers"]);
+    expect(row.revoked_by).toBe("admin");
+  });
+
+  it("welcomes the club alone, adds, removes and restores the same child", async () => {
+    m.api = api([club]);
+    await deliver(event("checkout.session.completed", session({ amount_total: 9900 })));
+    expect(m.mem.purchases).toHaveLength(1);
+    const added = event("customer.subscription.updated", sub());
+    await deliver(added);
+    const child = m.mem.purchases[1];
+    expect(keys()).toContain("bsc-inner-circle");
+    await deliver(event("customer.subscription.updated", sub([], { items: null })));
+    expect(keys()).toContain("bsc-inner-circle");
+    await deliver(event("customer.subscription.updated", sub([club])));
+    await deliver({ ...added, id: "evt_late_year" });
+    await deliver(event("invoice.paid", { ...invoice, amount_paid: 9900 }));
+    expect(keys()).not.toContain("bsc-inner-circle");
+    await deliver(event("customer.subscription.updated", sub()));
+    expect(m.mem.purchases).toHaveLength(2);
+    expect(child.status).toBe("active");
+    expect(keys()).toContain("bsc-inner-circle");
+    expect(versions).toEqual(["club"]);
+  });
+
+  it("keeps both grants through grace and recovery, splits renewals and cancels both", async () => {
+    await deliver(event("checkout.session.completed", session()));
+    await deliver(event("invoice.payment_failed", invoice));
+    expect(m.mem.purchases.map((p) => p.status)).toEqual(["past_due", "past_due"]);
+    const ends = (ms: number) => expect(m.mem.entitlements.every((e) => Date.parse(e.ends_at!) === ms)).toBe(true);
+    ends(end * 1000 + GRACE_MS);
+    const next = end + DAY * 365;
+    const lines = { data: [
+      { pricing: { price_details: { price: ic.priceId } }, amount: 28900, period: { start: end, end: next } },
+      { price: { id: club.priceId }, amount: 10900, period: { start: end, end: next } },
+    ] };
+    for (const bill of [{ ...invoice, lines }, invoice, invoice]) {
+      await deliver(event("invoice.paid", bill));
+      expect(m.mem.purchases.map((p) => p.amount)).toEqual([10900, 28900]);
+      expect(m.mem.purchases.every((p) => p.status === "active" && p.current_period_start === new Date(end * 1000).toISOString())).toBe(true);
+      ends(next * 1000 + GRACE_MS);
+    }
+    await deliver(event("customer.subscription.updated", sub([ic, club], { current_period_end: next, cancel_at_period_end: true })));
+    ends(next * 1000);
+    expect(m.mem.purchases.map((p) => p.amount)).toEqual([10900, 28900]);
+    await deliver(event("customer.subscription.deleted", sub()));
+    expect(m.mem.purchases.every((p) => p.canceled)).toBe(true);
+    expect(keys()).toEqual([]);
+    expect(versions).toEqual(["inner-circle"]);
+  });
+
+  it("an invoice never hides a subscription event of the same moment that arrives after it", async () => {
+    const at = nowS();
+    await deliver({ ...event("checkout.session.completed", session()), created: at });
+    await deliver({ ...event("invoice.paid", invoice), created: at + 5 });
+    await deliver({ ...event("customer.subscription.updated", sub([club], { cancel_at_period_end: true })), created: at + 4 });
+    expect(m.mem.purchases[0].cancel_at_period_end).toBe(true);
+    expect(keys()).not.toContain("bsc-inner-circle");
+  });
+
+  it("an item added mid-year and billed alone leaves the club's own amount as it was", async () => {
+    m.api = api([club]);
+    await deliver(event("checkout.session.completed", session({ amount_total: 9900 })));
+    await deliver(event("customer.subscription.updated", sub()));
+    const lines = { data: [{ price: { id: ic.priceId }, amount: 15000, period: { start: nowS(), end } }] };
+    await deliver(event("invoice.paid", { ...invoice, amount_paid: 15000, lines }));
+    expect(m.mem.purchases.map((p) => p.amount)).toEqual([9900, 15000]);
+  });
+
+  it("a late failed payment does not undo a newer paid state", async () => {
+    const at = nowS();
+    await deliver(event("checkout.session.completed", session()));
+    await deliver({ ...event("customer.subscription.updated", sub()), created: at + 60 });
+    await deliver({ ...event("invoice.payment_failed", invoice), created: at + 30 });
+    expect(m.mem.purchases.map((p) => p.status)).toEqual(["active", "active"]);
+  });
+
+  it("uses subscription items when checkout lines fail and retries if both reads fail", async () => {
+    const paid = event("checkout.session.completed", session());
+    const lineItems = async () => { throw new Error("unavailable"); };
+    m.api = fakeApi({ lineItems, subscription: async () => null });
+    expect((await deliver(paid)).status).toBe(500);
+    expect(m.mem.purchases).toHaveLength(0);
+    m.api = fakeApi({ lineItems, subscription: async () => sub([ic, club]) });
+    expect((await deliver(paid)).status).toBe(200);
+    expect(m.mem.purchases.map((p) => p.amount)).toEqual([9900, 29900]);
+    expect(versions).toEqual(["inner-circle"]);
+  });
+});

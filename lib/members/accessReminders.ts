@@ -365,7 +365,7 @@ export function supabaseAccessReminderStore(db: SupabaseClient): AccessReminderS
       .select("id,person_id,created_at")
       .eq("product_key", CLUB_PRODUCT_KEY)
       .eq("livemode", true)
-      .eq("status", "paid")
+      .in("status", ["paid", "active"])
       .eq("refunded", false)
       .eq("canceled", false)
       .is("parent_purchase_id", null);
