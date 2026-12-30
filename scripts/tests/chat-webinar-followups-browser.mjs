@@ -25,10 +25,9 @@
 //     motion the 3D funnel is not loaded and the bars stay. Then, with a few hundred made-up
 //     sign-ups and purchases, the page still fits 390px and full-page pictures are taken.
 //  5. The admin preview renders a follow-up for a made-up person, with the unsubscribe line.
-//  The follow-up send times and the close (Jan 3, 2027) are real dates in the app, and the server
-//  reads the real clock, so this page moves on as the days pass: each email goes from Upcoming to
-//  Sending now to Closed, and after the close the personal link shows "This briefing has ended" and
-//  records nothing. The checks hold whenever the test runs: what is true for good is checked as it
+//  The follow-up send times and the end of the $1 price (Jan 1, 2027) are real dates in the app, and
+//  the server reads the real clock, so this page moves on as the days pass: each email goes from
+//  Upcoming to Sending now to Closed. The checks hold whenever the test runs: what is true for good is checked as it
 //  is, and what depends on the date is worked out from the clock (see "On the date" below). The
 //  rules themselves are tested at fixed times in lib/__tests__/webinarFollowups.test.ts.
 //  When CHAT_SHOT_DIR is set: screenshots of the Emails section, one follow-up email and the
@@ -65,9 +64,9 @@ await sql(`update profiles set role = 'admin' where email = 'alice@example.test'
 await sql(`update profiles set role = 'user' where email = 'bob@example.test'`);
 
 // On the date. An email is open from its send time for 12 hours (FOLLOWUP_SEND_WINDOW_HOURS); the
-// briefing closes at SECOND_PAYCHECK_WEBINAR.closesAtIso.
+// last of them stop when the $1 price ends (SECOND_PAYCHECK_WEBINAR.offerEndsAtIso). The briefing stays up.
 const SEND_WINDOW_MS = 12 * 3600e3;
-const briefingClosed = Date.now() >= Date.parse('2027-01-01T06:00:00Z');
+const offerEnded = Date.now() >= Date.parse('2027-01-01T06:00:00Z');
 
 const SLUG = 'second-paycheck';
 const reg = async (name, email, extra = {}) => (await sql(
@@ -227,23 +226,13 @@ try {
   assert.equal(new URL(link.url()).pathname, '/webinar/watch', 'the link lands on the briefing page');
   assert.ok(!link.url().includes(adaToken) && !link.url().includes('no_show_1'), 'neither the token nor the email key is in the page address');
   const waitFor = async (fn, what) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 250)); } assert.fail(what); };
-  if (briefingClosed) {
-    // After the close the link shows the ended page to everyone and records nothing.
-    await link.waitForSelector('[data-testid="webinar-ended"]');
-    assert.match(await link.$eval('[data-testid="webinar-ended"]', (el) => el.innerText), /This briefing has ended/);
-    await link.reload({ waitUntil: 'networkidle2' });
-    await new Promise((r) => setTimeout(r, 1500));
-    assert.deepEqual(await stats(ada), { page_open_count: 0, visit_count: 0, opened: false }, 'after the close: no opening recorded');
-    assert.deepEqual(await clicks(ada), [], 'after the close: no click recorded');
-  } else {
-    await waitFor(async () => (await stats(ada)).page_open_count === 1, 'the page opening is recorded');
-    assert.deepEqual(await stats(ada), { page_open_count: 1, visit_count: 1, opened: true });
-    assert.deepEqual(await clicks(ada), ['no_show_1'], 'one click on no_show_1');
-    await link.reload({ waitUntil: 'networkidle2' });
-    await waitFor(async () => (await stats(ada)).page_open_count === 2, 'the reload is another opening');
-    assert.deepEqual(await stats(ada), { page_open_count: 2, visit_count: 1, opened: true }, 'same visit');
-    assert.deepEqual(await clicks(ada), ['no_show_1'], 'a reload is not another click');
-  }
+  await waitFor(async () => (await stats(ada)).page_open_count === 1, 'the page opening is recorded');
+  assert.deepEqual(await stats(ada), { page_open_count: 1, visit_count: 1, opened: true });
+  assert.deepEqual(await clicks(ada), ['no_show_1'], 'one click on no_show_1');
+  await link.reload({ waitUntil: 'networkidle2' });
+  await waitFor(async () => (await stats(ada)).page_open_count === 2, 'the reload is another opening');
+  assert.deepEqual(await stats(ada), { page_open_count: 2, visit_count: 1, opened: true }, 'same visit');
+  assert.deepEqual(await clicks(ada), ['no_show_1'], 'a reload is not another click');
   await linkCtx.close();
 
   // 4. Admin numbers.
@@ -269,7 +258,7 @@ try {
   await admin.goto(`${base}/admin/webinar-registrations`, { waitUntil: 'networkidle2' });
   await admin.waitForSelector('[data-testid="webinar-emails"]');
   const loadedBefore = Date.now();
-  assert.equal(await admin.$$eval('[data-testid="briefing-ended-badge"]', (els) => els.length), briefingClosed ? 1 : 0, 'the Ended badge shows from the close on, not before');
+  assert.equal(await admin.$$eval('[data-testid="briefing-ended-badge"]', (els) => els.length), 0, 'no Ended badge: the briefing stays up');
   // Sales box: 4 club payments ($4) from 3 people, 2 of them new members; 2 Inner Circle ($198: one at
   // checkout with no source on the row, one from the welcome email); $202 in all.
   const salesBox = await admin.$('[data-testid="webinar-sales"]');
@@ -339,7 +328,7 @@ try {
   assert.equal((await chartText('retention-end')).trim(), 'End: 50%');
   assert.match(await chartText('chart-by-day'), /The busiest day was Dec 12, with 7/);
   assert.match(await chartText('chart-by-source'), /100% came from \(direct\)/);
-  assert.match(await chartText('chart-emails'), briefingClosed ? /4 emails sent, 0 clicks/ : /4 emails sent, 1 click(?!s)/, 'Ada\'s click counts while the briefing is open');
+  assert.match(await chartText('chart-emails'), /4 emails sent, 1 click(?!s)/, 'Ada\'s click counts');
   assert.equal(await admin.$$eval('[data-testid="email-bar-row"]', (els) => els.length), 3, 'one row of bars per email that went out');
   assert.equal(await admin.$$eval('[data-testid="chart-empty"]', (els) => els.length), 0, 'no empty charts with data');
   const allCharts = await admin.$eval('main', (el) => [...el.querySelectorAll('[data-testid^="chart-"]')].map((c) => c.innerText).join('\n'));
@@ -407,10 +396,10 @@ try {
     assert.ok(states.includes(shown), `${label}: status ${JSON.stringify(shown)}, expected ${states.join(' or ')} at ${new Date(loadedBefore).toISOString()}`);
     if (states.length > 1) continue; // the status changed while the page loaded: the count could be either
     if (shown === 'Upcoming') assert.equal(cells[6], String(ifUpcoming), `${label}: people who would get it at its send time`);
-    else if (shown === 'Closed' || briefingClosed) assert.equal(cells[6], '-', `${label}: no count once it cannot be sent`);
+    else if (shown === 'Closed' || offerEnded) assert.equal(cells[6], '-', `${label}: no count once it cannot be sent`);
     else assert.match(cells[6], /^\d+$/, `${label}: a count while it can still be sent`);
   }
-  assert.deepEqual(row('No-show 01: Friday evening').slice(7), [briefingClosed ? '0' : '1', '0'], 'Ada clicked its link (while the briefing is open), has not watched since');
+  assert.deepEqual(row('No-show 01: Friday evening').slice(7), ['1', '0'], 'Ada clicked its link, has not watched since');
   assert.deepEqual(row('Reminder: day before').slice(4), ['2', '1', '-', '0', '0'], 'day-before reminder: 2 sent, 1 failed, no clicks yet (reminder clicks are tracked)');
   assert.doesNotMatch(row('Left early 03: first (Friday evening, or 1 hour after they stop)')[3], /Skipped/, 'Ben is not skipped: the first email waits for him');
   assert.match(row('Clicked offer 09: Saturday')[3], /Skipped: watching 1/, 'Cleo was watching within the hour before 10 AM Saturday: skipped for good');
@@ -424,9 +413,9 @@ try {
   assert.match(limit, /only the deadline email left\): 0(?: · |$)/, 'at-limit count (a quiet-hours note may follow after 9 PM Eastern)');
   const pageStats = await admin.$eval('[data-testid="watch-stats"]', (el) =>
     Object.fromEntries([...el.querySelectorAll('li')].map((li) => [li.children[0].innerText.trim(), li.children[1].innerText.trim()])));
-  // Ben's seeded numbers, plus Ada's two openings from her link in 4b (none after the close).
+  // Ben's seeded numbers, plus Ada's two openings from her link in 4b.
   assert.deepEqual(pageStats, {
-    'Opened the page': briefingClosed ? '1' : '2', 'Opened, never played': briefingClosed ? '0' : '1', 'Page opens': briefingClosed ? '3' : '5', 'Came back': '1', 'Return visits': '1',
+    'Opened the page': '2', 'Opened, never played': '1', 'Page opens': '5', 'Came back': '1', 'Return visits': '1',
     'Watch time, everyone': '25m', 'Average per watcher': '25m',
   });
   assert.deepEqual(section.segments, {
@@ -441,7 +430,7 @@ try {
   const personVisits = await admin.$$eval('table[aria-label="Registrants"] tbody tr', (trs) =>
     Object.fromEntries(trs.map((tr) => [tr.children[0].innerText.trim(), [tr.children[7].innerText.trim(), tr.children[8].innerText.trim()]])));
   assert.deepEqual(personVisits.Ben, ['3 opens, 2 visits', '25m'], 'Ben: page visits and watch time');
-  assert.deepEqual(personVisits.Ada, briefingClosed ? ['-', '-'] : ['2 opens, 1 visit', '-'], 'Ada: opened twice, never played (nothing after the close)');
+  assert.deepEqual(personVisits.Ada, ['2 opens, 1 visit', '-'], 'Ada: opened twice, never played');
   assert.deepEqual(personVisits.Finn, ['-', '-']);
   assert.equal(personEmails.Ada.split('\n')[0], '2');
   assert.equal(personEmails.Ben.split('\n')[0], '0, 1 failed');

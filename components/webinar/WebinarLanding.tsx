@@ -29,7 +29,7 @@ export default function WebinarLanding({
   now?: Date;
 }) {
   if (hasBriefingClosed(now ?? new Date(), config)) {
-    return <WebinarEnded config={config} fontClass={fontClass} now={now} />;
+    return <WebinarEnded config={config} fontClass={fontClass} />;
   }
   // After the premiere starts, the page says "Watch now" instead of the premiere date (Liz, 12-16).
   const onDemand = isBriefingOnDemand(config, now ?? new Date());

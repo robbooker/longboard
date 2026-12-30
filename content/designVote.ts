@@ -28,7 +28,7 @@ export const DESIGN_VOTE_REVEAL = true;
 
 // The card at the top of the finished page ("Want to use the Booker App?"). Never shown before or
 // during voting, not shown to a signed-in member who already has the club, and gone once the
-// briefing it links to has closed (lib/designVote/flags.ts), because the vote runs longer than the briefing.
+// $1 price it names has ended (lib/designVote/flags.ts), because the vote runs longer than that price.
 // The utm_ tags credit a sign-up that starts here to the vote: "design_vote" on the registrations page.
 export const DESIGN_VOTE_OFFER_ON = true;
 export const DESIGN_VOTE_OFFER_URL = "/webinar?utm_source=robbooker&utm_medium=design_vote&utm_campaign=second_paycheck_20261218&utm_content=design_vote";

@@ -42,7 +42,7 @@ Four side windows, each open to named files only. `lib/members/unmatchedPurchase
 watchdog: paid checkouts that matched no product (the Stripe event id and its times, never who
 paid), read only. `lib/members/upgradeOffer.ts`, for the chat screen and the line under a club
 alert: would the upgrade page offer this member the Inner Circle, read only.
-`lib/members/clubPricing.ts`, for the page shown once the briefing has closed: what the club costs now
+`lib/members/clubPricing.ts`, for what the briefing sells once its $1 price has ended: what the club costs now
 and where to join, fixed facts and a time check.
 `lib/members/oneTapLinks.ts`, for the club's Monday reminders: a member's one-tap sign-in link and
 unsubscribe link for an email.
@@ -250,7 +250,7 @@ Not in it, and why:
 | --- | --- | --- |
 | `lib/memberAccess.ts` | What has this member bought? The entitlement key names (the Inner Circle's among them), the check on a signed-in request, the read of a member's active keys, and the email and key tidy-up helpers. Read only | Anyone (today: the room rules, the chat sign-in, the club apps' gate, the desk's gate, TV and webinar sign-up) |
 | `lib/members/unmatchedPurchases.ts` | Paid Stripe checkouts that matched no product: the event id and its times, never who paid. Read only | Only `lib/opsWatchdogServer.ts` |
-| `lib/members/clubPricing.ts` | What the club and the Inner Circle cost now, where each is bought, and the line about renewing. Fixed facts and a time check | Only `components/webinar/WebinarEnded.tsx` |
+| `lib/members/clubPricing.ts` | What the club and the Inner Circle cost now, where each is bought, and the line about renewing. Fixed facts and a time check | Only `lib/webinar/secondPaycheckMedia.ts` |
 | `lib/members/upgradeOffer.ts` | Would the upgrade page offer this member the Inner Circle (`canSeeUpgradeRow`), and where that page is (`UPGRADE_PATH`). Read only | Only `app/chat/page.tsx` and `app/api/trading-desk/tradezero/alert/route.ts` |
 | `lib/members/oneTapLinks.ts` | A member's one-tap sign-in link and one-click unsubscribe link for an email (`issueWelcomeToken`, `supabaseWelcomeStore`, `promoUnsubscribeLinks`). Making a link adds a row to `member_welcome_tokens`: the one public file that writes a member table | Only `lib/club/mondayReminderStore.ts` |
 

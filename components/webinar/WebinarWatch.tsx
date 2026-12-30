@@ -314,6 +314,7 @@ export default function WebinarWatch({
           offerAtSecondsVertical: initialData.offerAtSecondsVertical,
           offerUrl: initialData.offerUrl,
           offerLabel: initialData.offerLabel,
+          offerNotice: initialData.offerNotice,
           captions: initialData.captions,
           resumeSeconds: initialData.resumeSeconds,
         }
@@ -1190,6 +1191,7 @@ export default function WebinarWatch({
             offerAtSecondsVertical: body.offerAtSecondsVertical,
             offerUrl: body.offerUrl,
             offerLabel: body.offerLabel,
+            offerNotice: body.offerNotice ?? null,
             captions: Array.isArray(body.captions) ? body.captions : [],
             resumeSeconds: body.resumeSeconds,
           });
@@ -1251,6 +1253,7 @@ export default function WebinarWatch({
       media?.offerUrl &&
       (offerVisible || (currentOfferAt !== null && phase === "ended")),
   );
+  const offerHeading = media?.offerNotice?.title ?? "Ready to join the Booker Stock Club?";
   const useAutoFrame = phase === "ready" || phase === "ended" || videoError;
   // The intro uses the portrait frame only when its phone cut is the one loaded (introPhoneCut).
   const usePhoneFrame =
@@ -2572,7 +2575,7 @@ export default function WebinarWatch({
       </main>
 
       <p className={styles.srOnly} aria-live="polite">
-        {showOffer ? "Ready to join the Booker Stock Club?" : ""}
+        {showOffer ? offerHeading : ""}
       </p>
 
       {showOffer && media.offerUrl && (
@@ -2583,7 +2586,8 @@ export default function WebinarWatch({
           aria-label="Booker Stock Club offer"
         >
           <div className={styles.offerDrawerInner}>
-            <h2 className={styles.offerDrawerHeading}>Ready to join the Booker Stock Club?</h2>
+            <h2 className={styles.offerDrawerHeading}>{offerHeading}</h2>
+            {media.offerNotice && <p className={styles.offerDrawerText}>{media.offerNotice.text}</p>}
             <button
               type="button"
               className={`${styles.primaryButton} ${styles.offerDrawerButton}`}
@@ -2592,6 +2596,7 @@ export default function WebinarWatch({
             >
               {media.offerLabel}
             </button>
+            {media.offerNotice && <p className={styles.offerDrawerTerms}>{media.offerNotice.terms}</p>}
           </div>
         </section>
       )}

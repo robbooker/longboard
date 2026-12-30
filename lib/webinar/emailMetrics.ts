@@ -167,7 +167,7 @@ export interface SummarizeWebinarEmailsInput {
   watchStats?: readonly WebinarWatchStatsRow[] | null;
   /** Email link clicks (null or left out: not available). */
   clicks?: readonly WebinarEmailClickRecord[] | null;
-  config?: Pick<WebinarConfig, "closesAtIso">;
+  config?: Pick<WebinarConfig, "closesAtIso" | "offerEndsAtIso">;
 }
 
 function toPerson(row: AdminRegistrantRow, unsubscribedAt: ReadonlyMap<string, string>): FollowupPerson {
@@ -478,7 +478,7 @@ async function loadEmailClicks(db: SupabaseClient, ids: readonly string[]): Prom
  */
 export async function loadWebinarEmailMetrics(
   db: SupabaseClient,
-  webinar: Pick<WebinarConfig, "slug" | "startsAtIso" | "closesAtIso">,
+  webinar: Pick<WebinarConfig, "slug" | "startsAtIso" | "closesAtIso" | "offerEndsAtIso">,
   rows: readonly AdminRegistrantRow[],
   options: { offerAtSeconds: number | null | undefined; offerUrl: string | null | undefined; now?: Date },
 ): Promise<WebinarEmailMetrics> {

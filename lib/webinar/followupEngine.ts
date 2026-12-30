@@ -103,7 +103,7 @@ export interface WebinarFollowupStore {
 }
 
 export interface RunWebinarFollowupsDeps {
-  config?: Pick<WebinarConfig, "slug" | "title" | "startsAtIso" | "closesAtIso">;
+  config?: Pick<WebinarConfig, "slug" | "title" | "startsAtIso" | "closesAtIso" | "offerEndsAtIso">;
   definitions?: readonly WebinarFollowupDefinition[];
   offerAtSeconds: number | null | undefined;
   offerUrl: string | null | undefined;
@@ -229,10 +229,9 @@ export function getFollowupState(definition: Pick<WebinarFollowupDefinition, "se
   return nowMs < window.opensAtMs ? "upcoming" : "open";
 }
 
-/** True when the briefing has closed (config.closesAtIso): no follow-up is sent from then on. */
-function briefingClosedAt(config: Pick<WebinarConfig, "closesAtIso"> | undefined, nowMs: number): boolean {
-  const closeMs = config?.closesAtIso ? Date.parse(config.closesAtIso) : Number.NaN;
-  return Number.isFinite(closeMs) && nowMs >= closeMs;
+/** True when the briefing has closed (config.closesAtIso) or its special price has ended (config.offerEndsAtIso): no follow-up is sent from then on. */
+function briefingClosedAt(config: Pick<WebinarConfig, "closesAtIso" | "offerEndsAtIso"> | undefined, nowMs: number): boolean {
+  return [config?.closesAtIso, config?.offerEndsAtIso].some((iso) => Boolean(iso) && nowMs >= Date.parse(iso!));
 }
 
 /**
@@ -242,7 +241,7 @@ function briefingClosedAt(config: Pick<WebinarConfig, "closesAtIso"> | undefined
 export function followupCanBeDue(
   definition: Pick<WebinarFollowupDefinition, "sendAtIso" | "trigger">,
   now: Date,
-  config?: Pick<WebinarConfig, "closesAtIso">,
+  config?: Pick<WebinarConfig, "closesAtIso" | "offerEndsAtIso">,
 ): boolean {
   if (briefingClosedAt(config, now.getTime())) return false;
   const state = getFollowupState(definition, now);
@@ -394,7 +393,7 @@ export function decideFollowup(
   received: FollowupReceived,
   definitions: readonly WebinarFollowupDefinition[],
   nowMs: number,
-  options: { ignoreWatching?: boolean; config?: Pick<WebinarConfig, "closesAtIso"> } = {},
+  options: { ignoreWatching?: boolean; config?: Pick<WebinarConfig, "closesAtIso" | "offerEndsAtIso"> } = {},
 ): FollowupDecision {
   const hold = (reason: FollowupHoldReason): FollowupDecision => ({ due: false, reason });
   if (segment === null || !definition.segments.includes(segment)) return hold("not_for_group");
@@ -450,7 +449,7 @@ export function chooseFollowupForPerson(
   candidates: readonly WebinarFollowupDefinition[],
   definitions: readonly WebinarFollowupDefinition[],
   nowMs: number,
-  config?: Pick<WebinarConfig, "closesAtIso">,
+  config?: Pick<WebinarConfig, "closesAtIso" | "offerEndsAtIso">,
 ): { definition: WebinarFollowupDefinition; triggered: boolean } | null {
   const segment = segmentForRegistration(person, context);
   const rank = (d: WebinarFollowupDefinition) => (d.deadline ? 2 : d.trigger ? 1 : 0);
@@ -477,7 +476,7 @@ export function planWebinarFollowups(
   candidates: readonly WebinarFollowupDefinition[],
   definitions: readonly WebinarFollowupDefinition[],
   nowMs: number,
-  config?: Pick<WebinarConfig, "closesAtIso">,
+  config?: Pick<WebinarConfig, "closesAtIso" | "offerEndsAtIso">,
 ): Map<string, Array<{ person: FollowupPerson; triggered: boolean }>> {
   const plan = new Map<string, Array<{ person: FollowupPerson; triggered: boolean }>>(candidates.map((d) => [d.key, []]));
   for (const person of people) {
@@ -507,7 +506,7 @@ export function countFollowupHolds(
   received: FollowupReceived,
   definitions: readonly WebinarFollowupDefinition[],
   nowMs: number,
-  config?: Pick<WebinarConfig, "closesAtIso">,
+  config?: Pick<WebinarConfig, "closesAtIso" | "offerEndsAtIso">,
 ): FollowupHoldCounts {
   const out: FollowupHoldCounts = { skippedWatching: 0, heldQuietHours: 0, heldLimit: 0, heldToday: 0 };
   const sendMs = Date.parse(definition.sendAtIso);

@@ -30,7 +30,6 @@ import { GET as watchStateGet } from "@/app/api/webinar/watch/state/route";
 import WebinarPage from "@/app/webinar/page";
 import WebinarWatchPage from "@/app/webinar/watch/page";
 import WebinarLanding from "@/components/webinar/WebinarLanding";
-import { CLUB_PAYMENT_LINK, YEARLY_PRICES_FROM_ISO, YEARLY_RENEWAL_LINE, clubPricing } from "@/lib/members/clubPricing";
 import { WEBINAR_FOLLOWUPS } from "@/lib/webinar/followups";
 import { createWebinarRateLimiter } from "@/lib/signupRateLimit";
 import {
@@ -43,6 +42,7 @@ import {
   BRIEFING_ENDED_MESSAGE,
   SECOND_PAYCHECK_WEBINAR,
   hasBriefingClosed,
+  hasOfferEnded,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
@@ -53,8 +53,8 @@ import {
   type WebinarWatchStore,
 } from "@/lib/webinar/watch";
 
-const CLOSE_ISO = "2027-01-01T06:00:00Z";
-const JUST_BEFORE = new Date("2027-01-01T05:59:59.999Z");
+const CLOSE_ISO = "2027-01-03T05:00:00Z";
+const JUST_BEFORE = new Date("2027-01-03T04:59:59.999Z");
 const AT_CLOSE = new Date(CLOSE_ISO);
 const AFTER_CLOSE = new Date("2027-01-10T12:00:00Z");
 const ON_DEMAND = new Date("2026-12-28T15:00:00Z");
@@ -70,8 +70,16 @@ const SECRET_MEDIA = {
 };
 
 const originalMedia = { ...SECOND_PAYCHECK_MEDIA };
+const originalWebinar = { ...SECOND_PAYCHECK_WEBINAR };
+
+// The Second Paycheck briefing itself stays up (Liz, 12-30). Closing one is still supported, so these
+// tests give it a close time.
+beforeEach(() => {
+  Object.assign(SECOND_PAYCHECK_WEBINAR, { closesAtIso: CLOSE_ISO });
+});
 
 afterEach(() => {
+  Object.assign(SECOND_PAYCHECK_WEBINAR, originalWebinar);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Object.assign(SECOND_PAYCHECK_MEDIA, originalMedia);
@@ -122,15 +130,20 @@ const VIEWER: WatchRegistrationRecord = {
 };
 
 describe("hasBriefingClosed", () => {
-  it("closes the Second Paycheck briefing at the end of Thursday December 31, Central, the second the yearly prices start", () => {
-    expect(YEARLY_PRICES_FROM_ISO).toBe(CLOSE_ISO);
-    expect(SECOND_PAYCHECK_WEBINAR.closesAtIso).toBe(CLOSE_ISO);
+  it("the Second Paycheck briefing stays up; only its $1 price ends, the second the yearly prices start", () => {
+    expect(originalWebinar.closesAtIso).toBeNull();
+    expect(hasBriefingClosed(new Date("2030-01-01T00:00:00Z"), originalWebinar)).toBe(false);
+    expect(originalWebinar.offerEndsAtIso).toBe("2027-01-01T06:00:00Z");
+    // 11:59 PM Central on Thursday December 31, then midnight.
+    expect([hasOfferEnded(new Date("2027-01-01T05:59:59.999Z")), hasOfferEnded(new Date("2027-01-01T06:00:00Z")), hasOfferEnded(AFTER_CLOSE)]).toEqual([false, true, true]);
+    expect([hasOfferEnded(AFTER_CLOSE, {}), hasOfferEnded(AFTER_CLOSE, { offerEndsAtIso: "not a date" })]).toEqual([false, false]);
+  });
+
+  it("closes a briefing at its close time, not a moment before", () => {
     expect(hasBriefingClosed(JUST_BEFORE)).toBe(false);
     expect(hasBriefingClosed(AT_CLOSE)).toBe(true);
     expect(hasBriefingClosed(AFTER_CLOSE)).toBe(true);
     expect(hasBriefingClosed(new Date("2026-12-18T17:00:00Z"))).toBe(false);
-    // 11:59 PM Central on Thursday December 31 is still open.
-    expect(hasBriefingClosed(new Date("2027-01-01T05:59:00Z"))).toBe(false);
   });
 
   it("never closes a webinar without a valid close time", () => {
@@ -140,8 +153,8 @@ describe("hasBriefingClosed", () => {
     expect(hasBriefingClosed(AFTER_CLOSE, { closesAtIso: "2027-01-10T12:00:00Z" })).toBe(true);
   });
 
-  it("leaves every reminder and follow-up send time before the close", () => {
-    const closeMs = Date.parse(CLOSE_ISO);
+  it("leaves every reminder and follow-up send time before the $1 price ends", () => {
+    const closeMs = Date.parse(SECOND_PAYCHECK_WEBINAR.offerEndsAtIso!);
     const reminderWindows = getWebinarReminderWindows(SECOND_PAYCHECK_WEBINAR);
     expect(reminderWindows.length).toBeGreaterThan(0);
     for (const window of reminderWindows) expect(window.closesAtMs).toBeLessThan(closeMs);
@@ -372,22 +385,6 @@ describe("landing page around the close", () => {
       expect(html).not.toContain("LIMITED-TIME");
       expect(raw).not.toContain("secret-");
       expect(raw).not.toContain("—");
-    }
-  });
-
-  it("never sells at the old price after the close: the yearly link with its terms, or no button at all", () => {
-    for (const now of [AT_CLOSE, AFTER_CLOSE]) {
-      const html = decode(renderToStaticMarkup(createElement(WebinarLanding, { now })));
-      expect(html).not.toContain(CLUB_PAYMENT_LINK);
-      const { clubLink } = clubPricing(now);
-      if (clubLink) {
-        expect(html).toContain(`href="${clubLink}"`);
-        expect(html).toContain("Join for $99 a year");
-        expect(html).toContain(YEARLY_RENEWAL_LINE);
-      } else {
-        expect(html).not.toContain("buy.stripe.com");
-        expect(html).not.toContain("$");
-      }
     }
   });
 
