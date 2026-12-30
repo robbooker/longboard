@@ -1001,7 +1001,7 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
       fail("purchase_welcome_finish", error);
     },
     async purchaseAddonKeys(purchaseId) {
-      const { data, error } = await db.from("member_purchases").select("product_key,refunded").eq("parent_purchase_id", purchaseId);
+      const { data, error } = await db.from("member_purchases").select("product_key,refunded").eq("parent_purchase_id", purchaseId).neq("status", "removed");
       fail("purchase_addons_read", error);
       return ((data ?? []) as { product_key: string | null; refunded: boolean }[]).filter((row) => row.product_key && !row.refunded).map((row) => row.product_key as string);
     },
