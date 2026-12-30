@@ -13,7 +13,7 @@
 // Needs RESEND_API_KEY and MEMBERS_FROM_EMAIL (from .env.local when present). The subject starts
 // with "[TEST] ".
 import { YEARLY_PRICES_FROM_ISO } from "@/lib/members/clubPricing";
-import { longboardSignInLink, promoUnsubscribeLinks, resendMailer, upgradeEmail, welcomeEmail, type Billing, type WelcomeKind } from "@/lib/members/welcome";
+import { longboardSignInLink, promoUnsubscribeLinks, resendMailer, upgradeEmail, welcomeEmail, PAID_ONCE, PAID_YEARLY, type WelcomeKind } from "@/lib/members/welcome";
 
 async function main() {
   const [to, version = "club", kindArg = "club", nameArg, billingArg] = process.argv.slice(2);
@@ -22,8 +22,9 @@ async function main() {
   if (kindArg !== "club" && kindArg !== "longboard") throw new Error("kind must be club or longboard");
   const kind: WelcomeKind = kindArg;
   const name = nameArg ?? "Liz";
-  const billing: Billing = billingArg === "yearly" ? "yearly" : "one_time";
-  const now = billing === "yearly" ? new Date(YEARLY_PRICES_FROM_ISO) : new Date();
+  const yearly = billingArg === "yearly";
+  const billing = yearly ? PAID_YEARLY : PAID_ONCE;
+  const now = yearly ? new Date(YEARLY_PRICES_FROM_ISO) : new Date();
   const link = kind === "club" ? "https://chat.robbooker.com/join/club/welcome?t=TEST-LINK-not-a-real-sign-in-link" : longboardSignInLink();
   const mail =
     version === "upgrade"
@@ -31,7 +32,7 @@ async function main() {
       : welcomeEmail(kind, link, name || null, version === "inner-circle" ? "inner-circle" : "club", { ps: version === "club-ps", promoUnsubscribe: promoUnsubscribeLinks("00000000-0000-4000-8000-000000000000", "test"), billing, now });
   const sent = await resendMailer({ ...mail, to, subject: `[TEST] ${mail.subject}`, tag: `${mail.tag}-test` });
   if (!sent.ok) throw new Error(`not sent: ${sent.error ?? "failed"}`);
-  console.log(`sent: ${version} / ${kind} / ${billing} -> ${to}`);
+  console.log(`sent: ${version} / ${kind} / ${yearly ? "yearly" : "one time"} -> ${to}`);
 }
 
 main().catch((error) => {

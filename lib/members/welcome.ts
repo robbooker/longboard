@@ -102,7 +102,7 @@ export interface WelcomeStore {
   finishPurchaseWelcome(purchaseId: string, status: "sent" | "failed" | "not_needed"): Promise<void>;
   /** Product keys of the add-ons bought in the same checkout as this purchase (not refunded). */
   purchaseAddonKeys(purchaseId: string): Promise<string[]>;
-  /** How a purchase is paid, or without one, how the person pays for the club: 'yearly' only when it renews. */
+  /** How the person pays for the club and for the Inner Circle: 'yearly' only when it renews. With a purchase, what was bought in it is told by that purchase. */
   billing(personId: string, purchaseId?: string): Promise<Billing>;
   /** The person's purchase welcome that last changed (claimed ones only: pending, sent, failed or not needed), or null. */
   latestPurchaseWelcome(personId: string): Promise<{ status: "pending" | "sent" | "failed" | "not_needed"; attempts: number; at: string | null } | null>;
@@ -126,6 +126,18 @@ export const INNER_CIRCLE_KEY = "bsc-inner-circle";
  */
 export async function hasInnerCircle(store: Pick<WelcomeStore, "accessKeys">, email: string): Promise<boolean> {
   return (await store.accessKeys(email)).includes(INNER_CIRCLE_KEY);
+}
+
+/** How the club and the Inner Circle are paid, from a person's purchases that were not refunded. What was bought in `purchaseId` (or as an add-on to it) goes by that checkout. */
+export function billingOf(rows: { id: string; parent_purchase_id?: string | null; kind: string; product_key: string | null }[], purchaseId?: string): Billing {
+  const pays = (key: string): Pays => {
+    const all = rows.filter((row) => row.product_key === key);
+    const here = all.filter((row) => purchaseId && (row.id === purchaseId || row.parent_purchase_id === purchaseId));
+    const mine = here.length > 0 ? here : all;
+    // Someone who also paid once keeps it for good, so it does not have to renew.
+    return mine.length > 0 && mine.every((row) => row.kind === "subscription") ? "yearly" : "one_time";
+  };
+  return { club: pays("booker-stock-club"), innerCircle: pays(INNER_CIRCLE_KEY) };
 }
 
 export const newWelcomeToken = () => randomBytes(32).toString("base64url");
@@ -173,9 +185,11 @@ export const SUPPORT_EMAIL = "support@robbooker.com";
 
 /** 'club': the $1 club only (Liz's Email 01). 'inner-circle': club + the Inner Circle add-on (Email 02). */
 export type WelcomeVersion = "club" | "inner-circle";
-/** How they pay: once (bought before January 1, 2027), or every year. Only the lines about the price differ. */
-export type Billing = "one_time" | "yearly";
-const renewalLine = (renews: string) => `${renews} automatically each year. You can cancel anytime by emailing ${SUPPORT_EMAIL}.`;
+type Pays = "one_time" | "yearly";
+/** How they pay for each: once (bought before January 1, 2027), or every year. Someone can hold the club for good and pay for the Inner Circle every year. Only the lines about the price differ. */
+export type Billing = { club: Pays; innerCircle: Pays };
+export const PAID_ONCE: Billing = { club: "one_time", innerCircle: "one_time" };
+export const PAID_YEARLY: Billing = { club: "yearly", innerCircle: "yearly" };
 
 /** A line of copy: plain parts, bold (<strong>) parts and text links. */
 export type Rich = (string | { b: string } | { a: string; href: string })[];
@@ -208,6 +222,7 @@ export type Block =
   | { list: Rich[]; lead: string }
   | { link: string; href: string }
   | { optOut: string; optOutLink: string; href: string }
+  | { details: { name: string; price: string }[]; total?: string; terms: string }
   | { signOff: true };
 
 export type Letter = {
@@ -245,7 +260,11 @@ const H = '<p style="margin:24px 0 10px;font-size:18px;line-height:1.35;color:#1
 const BURGUNDY = "#9b2c26";
 const GOLD = "#8a6a24";
 
+const DETAILS_HEADING = "Membership details";
+
 function blockText(block: Block): string {
+  if ("details" in block)
+    return ["---", "", DETAILS_HEADING, ...block.details.map((row) => `${row.name}: ${row.price}`), ...(block.total ? [`Total annual membership: ${block.total}`] : []), "", block.terms].join("\n");
   if ("optOut" in block) return `${block.optOut} ${block.optOutLink}: ${block.href}`;
   if ("p" in block) return plainRich(block.p);
   if ("strong" in block) return block.strong;
@@ -255,6 +274,17 @@ function blockText(block: Block): string {
 }
 
 function blockHtml(block: Block): string {
+  if ("details" in block) {
+    const rule = '<hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">';
+    const line = (name: string, price: string, bold = false) =>
+      `<tr><td style="padding:0 12px 12px 0">${bold ? `<strong>${ent(name)}</strong>` : ent(name)}</td><td align="right" style="padding:0 0 12px;white-space:nowrap">${bold ? `<strong>${ent(price)}</strong>` : ent(price)}</td></tr>`;
+    const table = (rows: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-family:Georgia,serif;font-size:16px;line-height:1.55;color:#17211f">${rows}</table>`;
+    const prices = block.details.length === 1 ? `${P}${ent(`${block.details[0].name}: ${block.details[0].price}`)}</p>` : table(block.details.map((row) => line(row.name, row.price)).join(""));
+    return `<div style="margin:24px 0 0">${rule}</div>
+${P}<strong>${DETAILS_HEADING}</strong></p>
+${prices}${block.total ? `\n${rule.replace("margin:0 0 18px", "margin:4px 0 16px")}\n${table(line("Total annual membership", block.total, true))}` : ""}
+<p style="margin:0 0 14px;font-size:14px;line-height:1.5">${ent(block.terms)}</p>`;
+  }
   if ("optOut" in block)
     return `<p style="margin:0 0 14px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">${ent(block.optOut)} <a href="${escapeHtml(block.href)}" style="color:#53605a">${ent(block.optOutLink)}</a>.</p>`;
   if ("p" in block) return `${P}${richHtml(block.p)}</p>`;
@@ -338,9 +368,31 @@ function innerCirclePs(unsubscribe: PromoUnsubscribeLinks, now: Date): Block[] {
   const { yearly, upgradePrice } = clubPricing(now);
   return [
     { p: ["P.S. With the Inner Circle, you can join my monthly masterclasses and Q&A sessions, and attend our two-day trading conference."] },
-    { p: [yearly ? `It\u2019s ${upgradePrice}.` : `It\u2019s ${upgradePrice}. One time.`] },
+    { p: [yearly ? `It\u2019s an additional ${upgradePrice}.` : `It\u2019s ${upgradePrice}. One time.`] },
     { link: "Upgrade to the Inner Circle \u2192", href: upgradeLinkFromEmail() },
     { optOut: PROMO_OPT_OUT_LINE, optOutLink: PROMO_OPT_OUT_LINK, href: unsubscribe.url },
+  ];
+}
+
+/**
+ * Liz, 12-30: what a yearly buyer pays and how to stop it, in its own section under Rob's letter
+ * instead of in his words. Someone who pays for one of the two once sees that beside the yearly
+ * price. Nothing for someone who paid once for everything here: their letter says so itself.
+ */
+function membershipDetails(billing: Billing, holds: { club: boolean; innerCircle: boolean }): Block[] {
+  const rows = [
+    ...(holds.club ? [{ name: "Booker Stock Club", pays: billing.club, price: "$99/year" }] : []),
+    ...(holds.innerCircle ? [{ name: "Inner Circle upgrade", pays: billing.innerCircle, price: "$299/year" }] : []),
+  ];
+  const yearly = rows.filter((row) => row.pays === "yearly");
+  if (yearly.length === 0) return [];
+  const renews = yearly.some((row) => row.name === "Booker Stock Club") ? "membership" : "Inner Circle membership";
+  return [
+    {
+      details: rows.map((row) => ({ name: row.name, price: row.pays === "yearly" ? row.price : "one-time payment" })),
+      ...(yearly.length === 2 ? { total: "$398/year" } : {}),
+      terms: `Your ${renews} renews automatically each year unless canceled. To cancel your renewal, email ${SUPPORT_EMAIL}.`,
+    },
   ];
 }
 
@@ -360,8 +412,8 @@ export function welcomeEmail(
   version: WelcomeVersion = "club",
   opts: { ps?: boolean; promoUnsubscribe?: PromoUnsubscribeLinks | null; billing?: Billing; now?: Date } = {},
 ): Omit<Mail, "to"> {
-  const yearly = opts.billing === "yearly";
   const ic = version === "inner-circle";
+  const details = membershipDetails(opts.billing ?? PAID_ONCE, { club: true, innerCircle: ic });
   const ps = !ic && opts.ps === true && opts.promoUnsubscribe ? opts.promoUnsubscribe : null;
   const { text, html } = renderLetter({
     preheader: ic ? WELCOME_PREHEADER : CLUB_WELCOME_PREHEADER,
@@ -384,18 +436,15 @@ export function welcomeEmail(
             { lead: "And here\u2019s everything included in your Booker Stock Club membership:", list: CLUB_ITEMS },
           ]
         : [{ lead: "Here\u2019s what\u2019s included in your membership:", list: CLUB_ITEMS }]),
-      ...(yearly
-        ? [
-            ic ? "Your Booker Stock Club membership is $99 a year, and your Inner Circle upgrade is $299 a year." : "Your membership is $99 a year.",
-            renewalLine(ic ? "Both renew" : "It renews"),
-            ic ? "We\u2019re going to have a lot of fun together." : "I\u2019m looking forward to spending some time with you!",
-          ]
+      ...(details.length > 0
+        ? [ic ? "We\u2019re going to have a lot of fun together." : "I\u2019m looking forward to spending some time with you!"]
         : ic
         ? ["Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.", "No monthly fees. No annual renewal.", "We\u2019re going to have a lot of fun together."]
         : ["And all of that for a dollar.", "One time. Period.", "No monthly fees. No annual renewal.", "I\u2019m looking forward to spending some time with you!"]
       ).map((line): Block => ({ p: [line] })),
       { signOff: true },
       ...(ps ? innerCirclePs(ps, opts.now ?? new Date()) : []),
+      ...details,
     ],
     linkNote: kind === "club",
     notYou: "If you did not make this purchase, you can disregard this email.",
@@ -412,7 +461,8 @@ export const UPGRADE_PREHEADER = "Here are a few dates to put on your calendar."
  * Email 03 (Liz, 12-18): an existing club member bought the Inner Circle upgrade. kind 'club': a
  * fresh one-tap sign-in link for their account; 'longboard': sign in with the Rob Booker account.
  */
-export function upgradeEmail(kind: WelcomeKind, link: string, name: string | null, billing: Billing = "one_time"): Omit<Mail, "to"> {
+export function upgradeEmail(kind: WelcomeKind, link: string, name: string | null, billing: Billing = PAID_ONCE): Omit<Mail, "to"> {
+  const details = membershipDetails(billing, { club: false, innerCircle: true });
   const { text, html } = renderLetter({
     preheader: UPGRADE_PREHEADER,
     innerCircle: true,
@@ -427,9 +477,10 @@ export function upgradeEmail(kind: WelcomeKind, link: string, name: string | nul
       { lead: "Your Inner Circle membership", list: INNER_CIRCLE_ITEMS },
       { p: ["If you haven\u2019t connected your TradeZero account yet, you can do that through the Trading Desk inside the Booker App."] },
       { p: ["And, of course, you still have everything that comes with your Booker Stock Club membership."] },
-      ...(billing === "yearly" ? ["Your Inner Circle upgrade is $299 a year.", renewalLine("It renews")] : ["Your Inner Circle upgrade is a one-time payment.", "No monthly fees. No annual renewal."]).map((line): Block => ({ p: [line] })),
+      ...(details.length > 0 ? [] : ["Your Inner Circle upgrade is a one-time payment.", "No monthly fees. No annual renewal."]).map((line): Block => ({ p: [line] })),
       { p: ["We\u2019re going to have a lot of fun together."] },
       { signOff: true },
+      ...details,
     ],
     linkNote: kind === "club",
     notYou: "If you did not make this purchase, you can disregard this email.",
@@ -1020,14 +1071,14 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
       return ((data ?? []) as { product_key: string | null; refunded: boolean }[]).filter((row) => row.product_key && !row.refunded).map((row) => row.product_key as string);
     },
     async billing(personId, purchaseId) {
-      const purchases = db.from("member_purchases").select("kind");
-      const { data, error } = await (purchaseId
-        ? purchases.eq("id", purchaseId)
-        : purchases.eq("person_id", personId).eq("product_key", "booker-stock-club").eq("refunded", false));
+      const { data, error } = await db
+        .from("member_purchases")
+        .select("id,parent_purchase_id,kind,product_key")
+        .eq("person_id", personId)
+        .in("product_key", ["booker-stock-club", INNER_CIRCLE_KEY])
+        .eq("refunded", false);
       fail("purchase_billing_read", error);
-      const rows = (data ?? []) as { kind: string }[];
-      // Someone who also paid once keeps the club for good, so nothing of theirs has to renew.
-      return rows.length > 0 && rows.every((row) => row.kind === "subscription") ? "yearly" : "one_time";
+      return billingOf((data ?? []) as Parameters<typeof billingOf>[0], purchaseId);
     },
     async latestPurchaseWelcome(personId) {
       const { data, error } = await db

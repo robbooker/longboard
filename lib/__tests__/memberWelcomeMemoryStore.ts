@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { MemberPerson } from "@/lib/members/types";
-import type { RedeemResult, WelcomeStore, WelcomeToken } from "@/lib/members/welcome";
+import { billingOf, type RedeemResult, type WelcomeStore, type WelcomeToken } from "@/lib/members/welcome";
 import type { memoryMemberStore } from "./memberMemoryStore";
 
 /**
@@ -133,8 +133,7 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
       return mem.purchases.filter((p) => p.parent_purchase_id === purchaseId && p.product_key && !p.refunded).map((p) => p.product_key as string);
     },
     async billing(personId, purchaseId) {
-      const rows = mem.purchases.filter((p) => (purchaseId ? p.id === purchaseId : p.person_id === personId && p.product_key === "booker-stock-club" && !p.refunded));
-      return rows.length > 0 && rows.every((p) => p.kind === "subscription") ? "yearly" : "one_time";
+      return billingOf(mem.purchases.filter((p) => p.person_id === personId && !p.refunded), purchaseId);
     },
     async latestPurchaseWelcome(personId) {
       const row = mem.purchases
