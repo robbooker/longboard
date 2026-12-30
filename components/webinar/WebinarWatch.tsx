@@ -1262,7 +1262,8 @@ export default function WebinarWatch({
       (offerVisible || (currentOfferAt !== null && phase === "ended")),
   );
   const pricesAt = media?.pricesAtSeconds ?? null;
-  const pricesShown = pricesAt === null || bothOffersMade || resumePosition >= pricesAt || phase === "ended";
+  // Only the box with a notice waits for the prices; without one, the box and its button come together.
+  const pricesShown = !media?.offerNotice || pricesAt === null || bothOffersMade || resumePosition >= pricesAt || phase === "ended";
   const offerHeading = (!pricesShown && media?.offerNotice?.title) || "Ready to join the Booker Stock Club?";
   const useAutoFrame = phase === "ready" || phase === "ended" || videoError;
   // The intro uses the portrait frame only when its phone cut is the one loaded (introPhoneCut).
@@ -1456,6 +1457,8 @@ export default function WebinarWatch({
         currentMainTimeRef.current = 0;
         expectedPositionRef.current = 0;
         saveLocalPosition(0, true);
+        // They have seen the whole video, so the prices and the button stay up while they watch again.
+        setBothOffersMade(true);
         setResumePosition(0);
         setProgressPercent(0);
         setTimeLeftText(null);
@@ -1812,7 +1815,8 @@ export default function WebinarWatch({
     if (!offerVisible && media.offerUrl && threshold !== null && furthestRef.current >= threshold) {
       setOfferVisible(true);
     }
-    if (media.pricesAtSeconds !== null && furthestRef.current >= media.pricesAtSeconds) setBothOffersMade(true);
+    // Where the video really is: furthestRef can trail it when the server missed the last saved position.
+    if (media.pricesAtSeconds !== null && Math.max(safeCurrent, furthestRef.current) >= media.pricesAtSeconds) setBothOffersMade(true);
   }, [media, offerVisible, clearBuffering, setVideoErrorKindSync, syncPlaybackOverlay, saveLocalPosition]);
 
   const handleSeeking = useCallback(() => {
