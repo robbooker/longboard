@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-/** Ends before the platform's limit; the browser opens it again, which also checks the sign-in again. */
+/** Ends before the platform's limit. The browser opens the next one a little earlier, which also checks the sign-in again. */
 const OPEN_MS = 280_000;
 /** Something to hear even when the stock is quiet, so the browser can tell a dead connection. */
 const BEAT_MS = 10_000;
@@ -44,7 +44,6 @@ export async function GET(req: NextRequest) {
       };
       const beat = setInterval(() => write("event: beat\ndata: 1\n\n"), BEAT_MS);
       const end = setTimeout(stop, OPEN_MS);
-      write("retry: 1000\n\n");
       leave = subscribe((message) => write(`data: ${JSON.stringify(message)}\n\n`));
       if (req.signal.aborted) stop();
       else req.signal.addEventListener("abort", stop);

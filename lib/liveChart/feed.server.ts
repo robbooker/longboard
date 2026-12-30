@@ -6,7 +6,6 @@ const ADDRESS = "wss://business.massive.com/stocks";
 /** A stock that has a price every second, listened to only to tell a quiet DFLI from a dead connection. */
 const PULSE = "SPY";
 const SILENCE_MS = 60_000;
-const LINGER_MS = 5_000;
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 
 type Listener = (message: FeedMessage) => void;
@@ -18,7 +17,6 @@ let up = false;
 let tries = 0;
 let heard = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
-let idle: ReturnType<typeof setTimeout> | undefined;
 let watch: ReturnType<typeof setInterval> | undefined;
 
 const send = (message: FeedMessage) => listeners.forEach((listener) => listener(message));
@@ -86,7 +84,6 @@ function check() {
 /** Hear every message until the returned function is called. */
 export function subscribe(listener: Listener): () => void {
   listeners.add(listener);
-  clearTimeout(idle);
   listener({ type: "feed", up });
   if (!watch) {
     watch = setInterval(check, 10_000);
@@ -94,16 +91,14 @@ export function subscribe(listener: Listener): () => void {
   }
   return () => {
     if (!listeners.delete(listener) || listeners.size) return;
-    // The page reopens its stream every few minutes: do not reconnect for that.
-    idle = setTimeout(() => {
-      clearTimeout(retry);
-      clearInterval(watch);
-      watch = undefined;
-      const ws = socket;
-      socket = null;
-      up = false;
-      tries = 0;
-      ws?.close();
-    }, LINGER_MS);
+    // At once: a server with nothing left to do may be paused before any timer runs.
+    clearTimeout(retry);
+    clearInterval(watch);
+    watch = undefined;
+    const ws = socket;
+    socket = null;
+    up = false;
+    tries = 0;
+    ws?.close();
   };
 }

@@ -103,6 +103,12 @@
     }
   ],
   "functions": {
+    "app/api/chat/live-chart/stream/route.ts": {
+      "supportsCancellation": true,
+      "regions": [
+        "pdx1"
+      ]
+    },
     "app/api/chat/**/route.ts": {
       "regions": [
         "pdx1"

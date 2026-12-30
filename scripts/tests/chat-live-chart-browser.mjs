@@ -114,7 +114,7 @@ try {
   await shot(page, 'live-chart-computer');
 
   // 3. A halt: the page's clock runs on with no price.
-  await page.evaluate(() => { const real = Date.now.bind(Date); window.__late = 0; Date.now = () => real() + window.__late; window.__late = 90_000; });
+  await page.evaluate(() => { const real = performance.now.bind(performance); window.__late = 90_000; performance.now = () => real() + window.__late; });
   await state(page, 'quiet');
   assert.match(await page.$eval(`${CHART} [data-live-state]`, (e) => e.textContent), /^No new price since 10:\d\d:\d\d AM ET$/);
   await shot(page, 'live-chart-halt');
@@ -125,7 +125,7 @@ try {
 
   // 4. The provider's connection drops and comes back.
   say({ drop: true });
-  await state(page, 'off');
+  await state(page, 'reconnecting');
   await state(page, 'live');
   price(4.31, minute + MINUTE + 6_000);
   await shown(page, '4.310');
@@ -133,15 +133,18 @@ try {
   // 5. A Dual pane, a dark and a light look, and a phone.
   await page.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-live-price]`);
-  const looks = [];
-  for (const scheme of ['dark', 'light']) {
-    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-    await page.waitForFunction(() => new Promise((r) => setTimeout(() => r(true), 300)));
-    await allDrawn(page, scheme);
-    looks.push(await page.$eval(CHART, (e) => getComputedStyle(e).backgroundColor));
-    await shot(page, `live-chart-${scheme}`);
+  await shot(page, 'live-chart-light');
+  for (const [theme, dark] of [['dark', true], ['juniper', false]]) {
+    await page.evaluate(async (t) => {
+      localStorage.setItem('longboard-public-chat-theme-v1', t);
+      await fetch('/api/chat/theme', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ theme: t, palette: null }) });
+    }, theme);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(`main[data-theme="${theme}"] ${CHART} [data-live-price]`);
+    await page.waitForFunction((s, d) => document.querySelector(s).hasAttribute('data-dark') === d, {}, CHART, dark);
+    await allDrawn(page, theme);
+    await shot(page, `live-chart-${theme}`);
   }
-  console.log('backgrounds', looks.join(' / '));
   const phone = await context.newPage();
   watch(phone, 'phone');
   await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
@@ -153,8 +156,14 @@ try {
   await phone.close();
 
   await page.goto(`${base}/chat/dual`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('select option[value$="live-chart"]').catch(() => {});
-  console.log('dual choices', JSON.stringify(await page.$$eval('select', (all) => all.map((el) => [...el.options].filter((o) => /Live Chart/.test(o.textContent)).map((o) => o.value)))));
+  const PICK = 'select:has(option[value="app:live-chart"])';
+  await page.waitForFunction((s) => { const el = document.querySelector(s); return !!el && Object.keys(el).some((k) => k.startsWith('__reactProps$')); }, {}, PICK);
+  await page.select(PICK, 'app:live-chart');
+  await page.waitForSelector(`[data-card-live-chart] ${CHART} [data-live-price]`, { visible: true });
+  await allDrawn(page, 'a Dual pane');
+  assert.equal(await page.$eval(CHART, (e) => { const card = e.closest('[data-card-live-chart]'); return e.getBoundingClientRect().height > card.getBoundingClientRect().height - 4 && card.scrollHeight <= card.clientHeight + 1; }), true, 'it fills the pane');
+  price(4.4, Date.now() + MINUTE);
+  await shown(page, '4.400');
   await shot(page, 'live-chart-dual');
   await context.close();
 

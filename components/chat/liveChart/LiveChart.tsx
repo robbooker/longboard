@@ -1,36 +1,37 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { AutoscaleInfo, IPriceLine, UTCTimestamp } from "lightweight-charts";
-import { easternClock, extended, todayWithStudies, tradingHours, type Candle } from "@/lib/liveChart/bars";
-import { watchChart, type Chart, type Feed } from "@/lib/liveChart/watch";
+import { easternClock, extended, todayWithStudies, type Candle } from "@/lib/liveChart/bars";
+import { watchChart, type Chart, type Status } from "@/lib/liveChart/watch";
 import s from "./LiveChart.module.css";
 
 type Now = { symbol: string; price: number; sma: number | null; vwap: number | null; pivot: number | null };
-/** No price for this long and the chart says so, with the time of the last one (a halt looks like this). */
-const QUIET_MS = 30_000;
+const RETRY_MS = 5_000;
 
 const decimals = (price: number) => (price < 10 ? 3 : 2);
-const money = (value: number | null) => (value === null ? "–" : value.toFixed(decimals(value)));
 const clock = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", second: "2-digit" });
 const time = (t: number) => (easternClock(t) / 1000) as UTCTimestamp;
 
-function status(feed: Feed, now: number): { state: string; text: string } {
-  if (!tradingHours(now)) return { state: "closed", text: "Market closed" };
-  if (!feed.up) return { state: "off", text: "Reconnecting" };
-  if (feed.at !== null && now - feed.at > QUIET_MS) return { state: "quiet", text: `No new price since ${clock.format(feed.at)} ET` };
-  return { state: "live", text: "Live" };
+function said({ state, at }: Status): string {
+  if (state === "closed") return "Market closed";
+  if (state === "live") return "Live";
+  if (state === "quiet") return at === null ? "No price yet" : `No new price since ${clock.format(at)} ET`;
+  return state === "connecting" ? "Connecting" : "Reconnecting";
 }
 
 /** The chart itself: made once, then told about new candles. It reads its colors from the look around it. */
-async function makeChart(box: HTMLElement) {
-  const { createChart, ColorType, LineStyle } = await import("lightweight-charts");
+function makeChart(box: HTMLElement, { createChart, ColorType, LineStyle, LineType }: typeof import("lightweight-charts")) {
   const chart = createChart(box, {
     autoSize: true,
     timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 4, minBarSpacing: 0.2 },
     rightPriceScale: { scaleMargins: { top: 0.06, bottom: 0.22 } },
   });
   const quiet = { priceLineVisible: false, lastValueVisible: false } as const;
-  const shade = chart.addHistogramSeries({ ...quiet, priceScaleId: "hours" });
+  // The hours outside 9:30 to 4: a filled band that is either full height or nothing.
+  const shade = chart.addAreaSeries({
+    ...quiet, priceScaleId: "hours", lineVisible: false, lineType: LineType.WithSteps, crosshairMarkerVisible: false,
+    autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } }),
+  });
   chart.priceScale("hours").applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
   const volume = chart.addHistogramSeries({ ...quiet, priceScaleId: "volume", priceFormat: { type: "volume" } });
   chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false });
@@ -50,13 +51,13 @@ async function makeChart(box: HTMLElement) {
       return high - low <= 2 * (maxValue - minValue) ? { ...info, priceRange: { minValue: low, maxValue: high } } : info;
     },
   });
-  const colors = { up: "", down: "", shade: "", text: "" };
+  const colors = { up: "", down: "", text: "" };
   let shown: Candle[] = [];
 
   const parts = (c: Candle) => ({
     candle: { time: time(c.t), open: c.o, high: c.h, low: c.l, close: c.c },
     volume: { time: time(c.t), value: c.v, color: `${c.c >= c.o ? colors.up : colors.down}66` },
-    shade: { time: time(c.t), value: 1, color: extended(c.t) ? colors.shade : "transparent" },
+    shade: { time: time(c.t), value: extended(c.t) ? 1 : 0 },
     sma: c.sma === null ? { time: time(c.t) } : { time: time(c.t), value: c.sma },
     vwap: c.vwap === null ? { time: time(c.t) } : { time: time(c.t), value: c.vwap },
   });
@@ -69,7 +70,7 @@ async function makeChart(box: HTMLElement) {
     sma.setData(all.map((p) => p.sma));
     vwap.setData(all.map((p) => p.vwap));
     const digits = decimals(next[next.length - 1]?.c ?? 0);
-    candles.applyOptions({ priceFormat: { type: "price", precision: digits, minMove: 10 ** -digits } });
+    for (const series of [sma, vwap, candles]) series.applyOptions({ priceFormat: { type: "price", precision: digits, minMove: 10 ** -digits } });
   }
   function setLast(c: Candle) {
     const p = parts(c);
@@ -102,7 +103,6 @@ async function makeChart(box: HTMLElement) {
     section.toggleAttribute("data-dark", 0.299 * r + 0.587 * g + 0.114 * b < 128);
     colors.up = color("up");
     colors.down = color("down");
-    colors.shade = color("shade");
     colors.text = color("text");
     chart.applyOptions({
       layout: { background: { type: ColorType.Solid, color: color("back") }, textColor: color("muted"), fontFamily: getComputedStyle(box).fontFamily },
@@ -111,6 +111,7 @@ async function makeChart(box: HTMLElement) {
       timeScale: { borderColor: color("line") },
     });
     candles.applyOptions({ upColor: colors.up, downColor: colors.down, wickUpColor: colors.up, wickDownColor: colors.down });
+    shade.applyOptions({ topColor: color("shade"), bottomColor: color("shade") });
     sma.applyOptions({ color: color("sma") });
     vwap.applyOptions({ color: color("vwap") });
     pivotLine?.applyOptions({ color: colors.text });
@@ -155,48 +156,53 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState<Now | null>(null);
   const [failed, setFailed] = useState(false);
-  const [feed, setFeed] = useState<Feed>({ up: false, at: null });
-  const [clockNow, setClock] = useState(0);
+  const [status, setStatus] = useState<Status>({ state: "connecting", at: null });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const element = box.current;
     if (!element || !visible) return;
     let gone = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
     let stop = () => {};
-    void makeChart(element).then((chart) => {
-      if (gone) return chart.remove();
+    void import("lightweight-charts").then((library) => {
+      if (gone) return;
+      const chart = makeChart(element, library);
       const end = watchChart({
         draw(data, change) {
           const last = chart.draw(data, change);
           setFailed(false);
           if (last) setNow({ symbol: data.history.symbol, price: last.c, sma: last.sma, vwap: last.vwap, pivot: data.history.pivot });
         },
-        feed(next) {
-          setFeed(next);
-          setClock(Date.now());
-        },
+        status: (next) => setStatus((before) => (before.state === next.state && before.at === next.at ? before : next)),
         failed: () => setFailed(true),
       });
       stop = () => {
         end();
         chart.remove();
       };
-    }, () => setFailed(true));
-    const tick = setInterval(() => setClock(Date.now()), 1000);
+    }).catch(() => {
+      if (gone) return;
+      setFailed(true);
+      again = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
+    });
     return () => {
       gone = true;
-      clearInterval(tick);
+      clearTimeout(again);
       stop();
+      setNow(null);
+      setFailed(false);
+      setStatus({ state: "connecting", at: null });
     };
-  }, [visible]);
+  }, [visible, attempt]);
 
-  const state = now ? status(feed, clockNow) : null;
+  const money = (value: number | null) => (value === null ? "–" : value.toFixed(decimals(now!.price)));
   return (
-    <section className={s.chart} aria-label="Live chart" data-live-chart data-state={state?.state ?? "loading"}>
+    <section className={s.chart} aria-label="Live chart" data-live-chart data-state={now ? status.state : "loading"}>
       <header className={s.top}>
         <h2>{now?.symbol ?? "Live chart"}</h2>
         {now && <strong className={s.price} data-live-price>{money(now.price)}</strong>}
-        {state && <span className={s.state} data-live-state={state.state}>{state.text}</span>}
+        {now && <span className={s.state} data-live-state={status.state}>{said(status)}</span>}
         <span className={s.about}>2-minute, Eastern time</span>
       </header>
       {now && (

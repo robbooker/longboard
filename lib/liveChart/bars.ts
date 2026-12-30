@@ -1,7 +1,7 @@
 // The live chart's arithmetic: one-minute bars and the price sent each second become 2-minute
 // candles, their 200 SMA and their VWAP. The definitions are the gainers page's (GainersChart):
 // extended hours count, the SMA averages the last 200 two-minute closes, and the VWAP weighs
-// (high + low + close) / 3 by volume and starts again each New York day.
+// (high + low + close) / 3 by volume and starts again at 4 AM New York each day.
 // Pure functions only: the server and the browser both use them.
 
 /** t is the bar's start in UTC milliseconds. */
@@ -21,6 +21,8 @@ export type Today = { day: string; now: number; minutes: BarRow[] };
 export type History = Today & { symbol: string; pivot: number | null; candles: BarRow[] };
 export type FeedMessage = { type: "price"; t: number; price: number } | { type: "minute"; bar: BarRow } | { type: "feed"; up: boolean };
 
+/** The start of the candle (or minute) that `t` falls in. */
+export const candleStart = (t: number, length = CANDLE) => Math.floor(t / length) * length;
 export const toRow = (b: Bar): BarRow => [b.t, b.o, b.h, b.l, b.c, b.v];
 export const fromRow = ([t, o, h, l, c, v]: BarRow): Bar => ({ t, o, h, l, c, v });
 
@@ -40,6 +42,8 @@ export function easternClock(ms: number): number {
   return ms + offset;
 }
 
+/** A number for each New York day. */
+export const easternDay = (ms: number) => Math.floor(easternClock(ms) / (24 * HOUR));
 /** Minutes since midnight in New York. */
 export const easternMinute = (ms: number) => Math.floor(easternClock(ms) / MINUTE) % 1440;
 /** Outside 9:30 AM to 4 PM. */
@@ -51,17 +55,20 @@ export function tradingHours(ms: number): boolean {
   return weekday >= 1 && weekday <= 5 && minute >= 240 && minute < 1200;
 }
 
-/** Minutes as the server has them. One that has not ended by `now` never replaces the prices heard since. */
+/** Finished minutes. One that has not ended by `now` is left to the prices as they come. */
 export function addRows(minutes: Minutes, rows: BarRow[], now: number) {
-  for (const row of rows) {
-    const done = row[0] + MINUTE <= now;
-    if (done || !minutes.has(row[0])) minutes.set(row[0], { ...fromRow(row), done });
-  }
+  for (const row of rows) if (row[0] + MINUTE <= now) minutes.set(row[0], { ...fromRow(row), done: true });
+}
+
+/** Everything the server has for today. A minute it still does not have after a while was never traded, only priced: it goes. */
+export function reconcile(minutes: Minutes, { minutes: rows, now }: Today) {
+  addRows(minutes, rows, now);
+  for (const bar of [...minutes.values()]) if (!bar.done && bar.t + 3 * MINUTE < now) minutes.delete(bar.t);
 }
 
 /** One price. A price for a minute whose finished bar is already in changes nothing. */
 export function addPrice(minutes: Minutes, t: number, price: number) {
-  const start = Math.floor(t / MINUTE) * MINUTE;
+  const start = candleStart(t, MINUTE);
   const bar = minutes.get(start);
   if (!bar) minutes.set(start, { t: start, o: price, h: price, l: price, c: price, v: 0, done: false });
   else if (!bar.done) {
@@ -75,7 +82,7 @@ export function addPrice(minutes: Minutes, t: number, price: number) {
 export function candlesOf(minutes: Minutes): Bar[] {
   const out: Bar[] = [];
   for (const m of [...minutes.values()].sort((a, b) => a.t - b.t)) {
-    const t = Math.floor(m.t / CANDLE) * CANDLE;
+    const t = candleStart(m.t);
     const last = out[out.length - 1];
     if (last?.t !== t) out.push({ t, o: m.o, h: m.h, l: m.l, c: m.c, v: m.v });
     else {
@@ -93,7 +100,7 @@ export function withStudies(bars: Bar[]): Candle[] {
   let sum = 0, day = -1, value = 0, volume = 0;
   return bars.map((bar, i) => {
     sum += bar.c - (i >= SMA_LENGTH ? bars[i - SMA_LENGTH].c : 0);
-    const today = Math.floor(easternClock(bar.t) / (24 * HOUR));
+    const today = easternDay(bar.t - 4 * HOUR); // the trading day begins at 4 AM
     if (today !== day) [day, value, volume] = [today, 0, 0];
     value += ((bar.h + bar.l + bar.c) / 3) * bar.v;
     volume += bar.v;

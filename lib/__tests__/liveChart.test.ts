@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPrice, addRows, candlesOf, easternClock, extended, todayWithStudies, tradingHours, withStudies, type Bar, type FeedMessage, type Minutes } from "@/lib/liveChart/bars";
+import { addPrice, addRows, candlesOf, easternClock, extended, reconcile, todayWithStudies, tradingHours, withStudies, type Bar, type FeedMessage, type Minutes } from "@/lib/liveChart/bars";
 
 const mock = vi.hoisted(() => ({ auth: null as unknown, aggs: vi.fn() }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: vi.fn(async () => mock.auth) }));
@@ -32,11 +32,15 @@ describe("live chart arithmetic", () => {
     expect(candlesOf(minutes).map((c) => c.t)).toEqual([OPEN, OPEN + 120_000]);
   });
 
-  it("keeps the prices heard since when the server's copy of the open minute is behind", () => {
+  it("leaves an open minute to its prices, and drops one that was priced but never traded", () => {
     const minutes: Minutes = new Map();
     addPrice(minutes, OPEN + 40_000, 3.4);
-    addRows(minutes, [[OPEN, 3, 3, 3, 3, 10]], OPEN + 45_000);
+    reconcile(minutes, { day: "2026-12-30", now: OPEN + 45_000, minutes: [[OPEN, 3, 3, 3, 3, 10]] });
     expect(minutes.get(OPEN)).toMatchObject({ c: 3.4, done: false });
+    reconcile(minutes, { day: "2026-12-30", now: OPEN + 170_000, minutes: [] });
+    expect(minutes.size).toBe(1); // it may only be late
+    reconcile(minutes, { day: "2026-12-30", now: OPEN + 190_000, minutes: [] });
+    expect(minutes.size).toBe(0);
   });
 
   it("leaves a halt as a gap and carries on after it", () => {
@@ -57,6 +61,11 @@ describe("live chart arithmetic", () => {
     expect(second.vwap).toBeCloseTo((3 * 100 + 5 * 300) / 400, 10);
     // The same numbers as working the whole history out in one go.
     expect(withStudies([...yesterday, ...candlesOf(minutes)]).slice(-2)).toEqual([first, second]);
+  });
+
+  it("starts the VWAP at 4 AM, not at midnight", () => {
+    const four = at("2026-12-30T09:00:00Z");
+    expect(withStudies([{ ...bar(four - 120_000, 2) }, { ...bar(four, 4) }])[1].vwap).toBe(4);
   });
 
   it("shows no VWAP before any volume is known", () => {
@@ -117,14 +126,18 @@ describe("live chart price feed", () => {
     }
     expect(ws.closed).toBe(false);
     leaveB();
-    vi.advanceTimersByTime(4_000);
-    const back = subscribe(() => {}); // the page reopening its stream
-    vi.advanceTimersByTime(10_000);
-    expect([ws.closed, FakeSocket.all.length]).toEqual([false, 1]);
-    back();
-    vi.advanceTimersByTime(5_000);
     expect(ws.closed).toBe(true);
     vi.advanceTimersByTime(120_000);
+    expect(FakeSocket.all).toHaveLength(1);
+    subscribe(() => {})(); // someone comes and goes again
+    expect(FakeSocket.all.map((s) => s.closed)).toEqual([true, true]);
+  });
+
+  it("does not connect for nobody when the last one leaves just after a drop", () => {
+    const leave = subscribe(() => {});
+    FakeSocket.all[0].close();
+    leave();
+    vi.advanceTimersByTime(60_000);
     expect(FakeSocket.all).toHaveLength(1);
   });
 
@@ -156,6 +169,147 @@ describe("live chart price feed", () => {
     FakeSocket.all[0].signIn();
     vi.advanceTimersByTime(600_000);
     expect(FakeSocket.all).toHaveLength(1);
+  });
+});
+
+class FakeStream {
+  static all: FakeStream[] = [];
+  closed = false;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  beat = () => {};
+  constructor(public url: string) { FakeStream.all.push(this); }
+  addEventListener(_name: string, fn: () => void) { this.beat = fn; }
+  close() { this.closed = true; }
+  say(...messages: FeedMessage[]) { for (const m of messages) this.onmessage?.({ data: JSON.stringify(m) }); }
+}
+
+describe("live chart in the browser", () => {
+  const history = (minutes: number[][] = [], day = "2026-12-30") => ({ symbol: "DFLI", day, now: Date.now(), pivot: 1.76, candles: [], minutes });
+  let answer: (path: string) => unknown;
+  let asked: string[];
+  let signals: AbortSignal[];
+  let said: string[];
+  let drawn: { change: string; last: number | undefined }[];
+  let stop = () => {};
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+  const start = async () => {
+    const { watchChart } = await import("@/lib/liveChart/watch");
+    stop = watchChart({
+      draw: ({ minutes }, change) => drawn.push({ change, last: candlesOf(minutes).at(-1)?.c }),
+      status: ({ state }) => { if (said.at(-1) !== state) said.push(state); },
+      failed: () => said.push("failed"),
+    });
+    await flush();
+  };
+  const price = (value: number, t = Date.now()): FeedMessage => ({ type: "price", t, price: value });
+  /** Seconds go by with a price and a beat in each. */
+  const live = async (seconds: number) => { for (let i = 0; i < seconds; i++) { FakeStream.all[0].say(price(3)); await vi.advanceTimersByTimeAsync(1_000); } };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: OPEN + 600_000 });
+    FakeStream.all = [];
+    asked = []; signals = []; said = []; drawn = [];
+    answer = () => history();
+    vi.stubGlobal("EventSource", FakeStream);
+    vi.stubGlobal("document", { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal("fetch", vi.fn(async (path: string, { signal }: { signal: AbortSignal }) => {
+      asked.push(path);
+      signals.push(signal);
+      const body = await answer(path);
+      return { ok: body !== null, status: body === null ? 503 : 200, json: async () => body };
+    }));
+  });
+  afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it("says Live only once a price has come, and says so when they stop", async () => {
+    await start();
+    expect(said).toEqual(["connecting"]);
+    const stream = FakeStream.all[0];
+    stream.say({ type: "feed", up: false }, { type: "feed", up: true });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(said).toEqual(["connecting"]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(said).toEqual(["connecting", "quiet"]); // up, but this stock has no price
+    stream.say(price(3.4));
+    expect(said.at(-1)).toBe("live");
+    for (let i = 0; i < 4; i++) { stream.beat(); await vi.advanceTimersByTimeAsync(10_000); }
+    expect(said.at(-1)).toBe("quiet");
+    stream.say({ type: "feed", up: false });
+    expect(said.at(-1)).toBe("reconnecting");
+  });
+
+  it("keeps prices heard while the bars load, and redraws an earlier candle fully", async () => {
+    let load = (_: unknown) => {};
+    answer = () => new Promise((resolve) => { load = resolve; });
+    await start();
+    FakeStream.all[0].say({ type: "feed", up: true }, price(3.4));
+    expect(drawn).toEqual([]);
+    load(history([[OPEN, 1, 1, 1, 1, 5]]));
+    await flush();
+    expect(drawn).toEqual([{ change: "bars", last: 3.4 }]);
+    FakeStream.all[0].say(price(3.5, Date.now() + 120_000), price(3.3, Date.now()));
+    expect(drawn.slice(1).map((d) => d.change)).toEqual(["price", "bars"]);
+  });
+
+  it("opens the next stream before the server ends this one, without a gap", async () => {
+    await start();
+    FakeStream.all[0].say({ type: "feed", up: true });
+    await live(267);
+    expect(FakeStream.all).toHaveLength(2);
+    FakeStream.all[1].say({ type: "feed", up: false }); // that server is still connecting
+    expect(FakeStream.all[0].closed).toBe(false);
+    FakeStream.all[1].say({ type: "feed", up: true });
+    expect(FakeStream.all.map((s) => s.closed)).toEqual([true, false]);
+    expect(said).toEqual(["connecting", "live"]);
+  });
+
+  it("opens a broken or silent stream again, and reads the minutes missed", async () => {
+    await start();
+    FakeStream.all[0].say({ type: "feed", up: true }, price(3));
+    FakeStream.all[0].onerror!();
+    expect(said.at(-1)).toBe("reconnecting");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(FakeStream.all).toHaveLength(2);
+    asked.length = 0;
+    FakeStream.all[1].say({ type: "feed", up: true });
+    await flush();
+    expect(asked).toEqual(["/api/chat/live-chart?part=today"]);
+    await vi.advanceTimersByTimeAsync(27_000); // not even a beat
+    expect(FakeStream.all.map((s) => s.closed)).toEqual([true, true, false]);
+  });
+
+  it("reads everything again on a new day and keeps that day's prices", async () => {
+    vi.setSystemTime(at("2026-12-30T21:00:00Z"));
+    await start();
+    FakeStream.all[0].say({ type: "feed", up: true }, price(3));
+    vi.setSystemTime(at("2026-12-31T09:00:30Z"));
+    FakeStream.all[0].say(price(5));
+    answer = () => history([], "2026-12-31");
+    drawn.length = 0;
+    asked.length = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked.slice(0, 2)).toEqual(["/api/chat/live-chart?part=today", "/api/chat/live-chart"]);
+    expect(drawn.at(-1)).toEqual({ change: "bars", last: 5 });
+  });
+
+  it("stops everything, a read under way included", async () => {
+    answer = () => new Promise(() => {});
+    await start();
+    stop();
+    expect([signals[0].aborted, FakeStream.all[0].closed]).toEqual([true, true]);
+    asked.length = 0;
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect([asked.length, FakeStream.all.length, drawn.length]).toEqual([0, 1, 0]);
+  });
+
+  it("says it failed and tries again", async () => {
+    answer = () => null;
+    await start();
+    expect(said).toContain("failed");
+    answer = () => history([[OPEN, 1, 1, 1, 1, 5]]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(drawn).toHaveLength(1);
   });
 });
 

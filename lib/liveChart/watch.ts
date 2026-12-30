@@ -1,82 +1,112 @@
 "use client";
-import { addPrice, addRows, fromRow, withStudies, type Candle, type FeedMessage, type History, type Minutes, type Today } from "./bars";
+import { addPrice, addRows, candleStart, easternDay, fromRow, MINUTE, reconcile, tradingHours, withStudies, type Candle, type FeedMessage, type History, type Minutes, type Today } from "./bars";
 
 const PATH = "/api/chat/live-chart";
 /** Finished minutes are read again this often: it corrects the ones built from prices, and keeps the chart going without the stream. */
 const REFRESH_MS = 60_000;
+const READ_LIMIT_MS = 20_000;
+/** The server ends a stream after 280 seconds. The next one is opened before that, so no price is missed. */
+const RENEW_MS = 265_000;
 /** The stream sends something every 10 seconds. */
 const DEAD_MS = 25_000;
-const REOPEN_MS = 5_000;
+const REOPEN_MS = 3_000;
 /** A page out of sight this long stops listening until it is looked at again. */
 const HIDDEN_MS = 60_000;
+/** No price for this long is said, with the time of the last one (a halt looks like this). */
+const QUIET_MS = 30_000;
+/** A stream that has just opened gets this long to bring its first price. */
+const SETTLE_MS = 8_000;
 
 export type Chart = { history: History; past: Candle[]; minutes: Minutes };
-/** Prices are arriving (or could be); `at` is the server's time of the last one. */
-export type Feed = { up: boolean; at: number | null };
+/** "live" only while prices are really arriving. `at` is the time of the last price. */
+export type Status = { state: "closed" | "connecting" | "reconnecting" | "quiet" | "live"; at: number | null };
 type Handlers = {
   /** "price": only the newest candle changed. "bars": any of them may have. */
   draw: (chart: Chart, change: "price" | "bars") => void;
-  feed: (feed: Feed) => void;
+  status: (status: Status) => void;
   failed: () => void;
 };
 
 /** Load the chart and keep it live until the returned function is called. */
 export function watchChart(on: Handlers): () => void {
   let chart: Chart | null = null;
-  let source: EventSource | null = null;
-  let heard = 0;
-  let at: number | null = null;
-  let up = false;
-  let stopped = false;
-  let reading = false;
-  let hidden: ReturnType<typeof setTimeout> | undefined;
-  let reopen: ReturnType<typeof setTimeout> | undefined;
   // Prices that arrive while the bars are still loading are kept.
   let minutes: Minutes = new Map();
+  let source: EventSource | null = null;
+  let next: EventSource | null = null;
+  let stopped = false;
+  let reading: AbortController | null = null;
+  let hidden: ReturnType<typeof setTimeout> | undefined;
+  let reopen: ReturnType<typeof setTimeout> | undefined;
+  // Times on this device's running clock, which a wrong time of day does not touch.
+  const tick = () => performance.now();
+  let opened = 0, heard = 0, upSince: number | null = null, priced: number | null = null;
+  let wasLive = false;
+  /** The server's clock: its last answer plus the time since. */
+  let clock: { server: number; here: number } | null = null;
+  const serverNow = () => (clock ? clock.server + tick() - clock.here : Date.now());
+  let at: number | null = null;
 
-  const tell = () => on.feed({ up, at });
-  const get = async <T,>(path: string): Promise<T> => {
-    const r = await fetch(path, { cache: "no-store" });
-    if (!r.ok) throw new Error(String(r.status));
-    return r.json() as Promise<T>;
-  };
-  const latest = () => {
-    for (const bar of minutes.values()) if (bar.done) at = Math.max(at ?? 0, bar.t + 59_999);
-  };
+  function tell() {
+    if (stopped) return;
+    const fresh = priced !== null && tick() - priced < QUIET_MS;
+    const up = upSince !== null;
+    if (up && fresh) wasLive = true;
+    const state = !tradingHours(serverNow()) ? "closed"
+      : !up ? (wasLive ? "reconnecting" : "connecting")
+      : fresh ? "live"
+      : priced === null && tick() - upSince! < SETTLE_MS ? "connecting"
+      : "quiet";
+    on.status({ state, at });
+  }
 
   async function read() {
-    if (reading) return;
-    reading = true;
+    if (reading || stopped) return;
+    const request = (reading = new AbortController());
+    const limit = setTimeout(() => request.abort(), READ_LIMIT_MS);
+    const get = async <T,>(path: string): Promise<T> => {
+      const r = await fetch(path, { cache: "no-store", signal: request.signal });
+      if (!r.ok) throw new Error(String(r.status));
+      const body = (await r.json()) as T;
+      if (stopped) throw new Error("stopped");
+      return body;
+    };
     try {
       let today: Today | null = chart && (await get<Today>(`${PATH}?part=today`));
       if (!chart || today?.day !== chart.history.day) {
-        // The first read, or a new day: yesterday's minutes are among the past candles now.
         const history = await get<History>(PATH);
-        if (chart) minutes = new Map();
+        // On a new day yesterday's minutes are among the past candles; what came since stays.
+        minutes = new Map([...minutes].filter(([t]) => easternDay(t) === easternDay(history.now)));
         chart = { history, past: withStudies(history.candles.map(fromRow)), minutes };
         today = history;
       }
-      if (stopped) return;
-      addRows(minutes, today!.minutes, today!.now);
-      latest();
+      clock = { server: today!.now, here: tick() };
+      reconcile(minutes, today!);
+      for (const bar of minutes.values()) if (bar.done) at = Math.max(at ?? 0, bar.t + MINUTE - 1);
       on.draw(chart, "bars");
       tell();
     } catch {
       if (!stopped && !chart) on.failed();
     } finally {
-      reading = false;
+      clearTimeout(limit);
+      reading = null;
     }
   }
 
   function hear(message: FeedMessage) {
-    if (message.type === "feed") up = message.up;
-    else if (message.type === "price") {
+    if (message.type === "feed") {
+      const back = message.up && upSince === null;
+      upSince = message.up ? (upSince ?? tick()) : null;
+      // Minutes may have finished while nothing was heard.
+      if (back && chart) void read();
+    } else if (message.type === "price") {
+      const newest = Math.max(0, ...minutes.keys());
       addPrice(minutes, message.t, message.price);
+      priced = tick();
       at = Math.max(at ?? 0, message.t);
-      if (chart) on.draw(chart, "price");
+      if (chart) on.draw(chart, candleStart(message.t) < candleStart(newest) ? "bars" : "price");
     } else {
       addRows(minutes, [message.bar], Infinity);
-      latest();
       if (chart) on.draw(chart, "bars");
     }
     tell();
@@ -85,57 +115,76 @@ export function watchChart(on: Handlers): () => void {
   function shut() {
     clearTimeout(reopen);
     source?.close();
-    source = null;
-    if (up) {
-      up = false;
-      tell();
-    }
+    next?.close();
+    source = next = null;
+    upSince = null;
+    tell();
   }
+  /** Open a stream. One already open is kept until the new one has prices coming. */
   function open() {
-    shut();
-    const next = new EventSource(`${PATH}/stream`);
-    source = next;
-    heard = Date.now();
-    const sound = () => { heard = Date.now(); };
-    next.addEventListener("beat", sound);
-    next.onmessage = (event) => {
-      sound();
-      hear(JSON.parse(event.data) as FeedMessage);
+    next?.close();
+    const stream = (next = new EventSource(`${PATH}/stream`));
+    opened = heard = tick();
+    stream.addEventListener("beat", () => { heard = tick(); });
+    stream.onmessage = (event) => {
+      heard = tick();
+      const message = JSON.parse(event.data) as FeedMessage;
+      if (next === stream) {
+        if (source && !(message.type === "feed" && message.up)) return;
+        source?.close();
+        source = stream;
+        next = null;
+      }
+      hear(message);
     };
-    next.onerror = () => {
-      // The server ends each stream after a few minutes and the browser opens the next one by
-      // itself in a second, so that alone is not shown. A refused one stays closed: try again.
-      if (next.readyState !== EventSource.CLOSED) return;
-      shut();
-      reopen = setTimeout(open, REOPEN_MS);
+    stream.onerror = () => {
+      stream.close();
+      if (next === stream && source) {
+        // The old one still works: keep it, and try again soon.
+        next = null;
+        opened = tick() - RENEW_MS + REOPEN_MS;
+      } else if (next === stream || source === stream) {
+        shut();
+        reopen = setTimeout(open, REOPEN_MS);
+      }
     };
   }
-  function start() {
-    void read();
-    open();
-  }
+
   const seen = () => {
     clearTimeout(hidden);
-    hidden = undefined;
     if (document.hidden) hidden = setTimeout(shut, HIDDEN_MS);
-    else if (!source) start();
+    else if (!source && !next) {
+      clearTimeout(reopen);
+      void read();
+      open();
+    }
   };
   const refresh = setInterval(() => { if (!document.hidden) void read(); }, REFRESH_MS);
-  const pulse = setInterval(() => {
-    if (source && Date.now() - heard > DEAD_MS) open();
-    // The bars have not loaded yet: do not wait a whole minute.
-    if (!chart && !document.hidden) void read();
-  }, REOPEN_MS);
+  const second = setInterval(() => {
+    if (source || next) {
+      if (tick() - heard > DEAD_MS) {
+        shut();
+        open();
+      } else if (source && !next && tick() - opened > RENEW_MS) open();
+    }
+    tell();
+  }, 1_000);
+  // The bars have not loaded yet: do not wait a whole minute.
+  const first = setInterval(() => {
+    if (chart) clearInterval(first);
+    else if (!document.hidden) void read();
+  }, 5_000);
   document.addEventListener("visibilitychange", seen);
-  if (!document.hidden) start();
+  if (!document.hidden) seen();
 
   return () => {
     stopped = true;
     document.removeEventListener("visibilitychange", seen);
-    clearInterval(refresh);
-    clearInterval(pulse);
+    for (const timer of [refresh, second, first]) clearInterval(timer);
     clearTimeout(hidden);
     clearTimeout(reopen);
+    reading?.abort();
     source?.close();
+    next?.close();
   };
 }
