@@ -63,6 +63,9 @@ async function visitor(viewport = computer) {
   });
   page.setDefaultTimeout(90000);
   await page.setViewport(viewport);
+  // The dev server's round badge sits at the bottom left, where a phone with a wide font (GitHub's) has the
+  // draw form's box to tick, and would take the tap. The real site has no badge.
+  await page.evaluateOnNewDocument(() => addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: 'nextjs-portal { display: none !important; }' }))));
   const api = (path, method = 'GET', body) => page.evaluate(async ({ path, method, body }) => {
     const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
     const text = await r.text();
@@ -150,7 +153,7 @@ function recordControls() {
         const box = el.getBoundingClientRect();
         const place = [box.left + window.scrollX, box.top + window.scrollY, box.width, box.height].map((n) => Math.round(n * 2) / 2).join(',');
         let control = known.get(el);
-        if (!control) { control = { name: name(el), above: !!el.closest('[data-finale-screen], [data-offer]'), places: [], during: [] }; known.set(el, control); seen.controls.push(control); }
+        if (!control) { control = { name: name(el), above: !!el.closest('[data-finale-screen], [data-offer], [data-draw-form]'), places: [], during: [] }; known.set(el, control); seen.controls.push(control); }
         if (control.places[control.places.length - 1] !== place) { control.places.push(place); control.during.push(seen.everyone); }
       }
     }
@@ -360,6 +363,7 @@ try {
   // 7. The prize draw form: a bad email, no tick, then a good entry. A reload still says they are in.
   assert.equal(await ann.page.$eval('[data-draw-form] h2', (h) => h.textContent), 'Want to be in the draw? Two voters will each win a library of trading books worth $150.');
   assert.equal(await ann.page.$eval('[data-draw-form] a', (a) => a.getAttribute('href')), '/design-vote/rules');
+  assert.deepEqual(await ann.page.$$eval('[data-offer], [data-draw-form], [data-finale-screen], [data-everyone]', (found) => found.slice(0, 3).map((el) => Object.keys(el.dataset)[0])), ['offer', 'drawForm', 'favourite'], 'the draw form is right under the video, above the favorites');
   const trap = await ann.page.$eval('[data-draw-form] input[name="website"]', (input) => ({ box: input.getBoundingClientRect().right, tab: input.tabIndex, hidden: input.closest('[aria-hidden="true"]') !== null }));
   assert.ok(trap.box < 0 && trap.tab === -1 && trap.hidden, 'the trap field is off screen and out of reach');
   await ann.enter('not-an-email');
@@ -440,6 +444,7 @@ try {
   assert.deepEqual(await ben.videoButton(), { scrolled: 0, onScreen: true, solid: true }, 'the button is the first thing a phone shows');
   assert.deepEqual(await ben.videoPicture(), ben.WHOLE, 'Rob\'s whole picture is shown');
   await shot(ben.page, '10b-phone-just-finished', false);
+  await shot(ben.page, '10c-phone-just-finished-whole');
   assert.equal(await ben.page.$$eval('[data-favourite-name]', (names) => names.length), 3);
   assert.ok(await ben.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the finished page fits a phone');
   // Ann's address, in capitals: the same answer and the same page as for any new address.
@@ -685,7 +690,7 @@ try {
     await slow.waitProgress('Screen 3 of 3, pick 1 of 9');
     await slow.press('[data-draw-open]');
     await steady(CONTROLS, ['[data-pick]', '[data-draw-form] button'], 'the tall pair and the draw form');
-    // The finished page: favourites and runners-up above the question and the draw form.
+    // The finished page: the draw form and the favourites above the question.
     await slow.pickByApi();
     await slow.page.reload();
     await slow.page.waitForSelector('[data-design-vote="done"] [data-everyone]:not([data-everyone="loading"])');
@@ -719,7 +724,7 @@ try {
     assert.ok(await late.page.$eval('[data-everyone="loading"]', (section) => section.checkVisibility() && section.innerText.includes('Counting the votes...')), `${name}: the page says it is counting`);
     assert.ok(await late.page.$eval('[data-finale-screen] button', (button) => button.checkVisibility()), `${name}: the favourites are there to look at meanwhile`);
     assert.ok(await late.page.$eval('[data-offer-link]', (link) => link.checkVisibility()), `${name}: so is the button to the video`);
-    assert.equal(await late.page.$$eval('[data-gallery-toggle], [data-comment-form], [data-draw-form]', (found) => found.length), 0, `${name}: nothing is drawn under the totals before they arrive`);
+    assert.equal(await late.page.$$eval('[data-gallery-toggle], [data-comment-form]', (found) => found.length), 0, `${name}: nothing is drawn under the totals before they arrive`);
     // (A request the page has already given up on, as a development build's second run of an effect does, has nothing to continue.)
     for (const request of held.splice(0)) await request.continue().catch(() => {});
     await late.page.waitForFunction(() => window.__finished.settledAt !== null && performance.now() - window.__finished.settledAt >= 1500, { polling: 200 });
@@ -730,7 +735,7 @@ try {
     const under = seen.controls.filter((control) => !control.above), above = seen.controls.filter((control) => control.above);
     for (const needed of ['[data-gallery-toggle]', '[data-comment-form] textarea', '[data-comment-form] button[type="submit"]', '[data-draw-form] input[name="email"]', '[data-draw-form] input[name="agree"]', '[data-draw-form] button[type="submit"]', '[data-offer-link]'])
       assert.ok(await late.page.$eval(needed, (el) => el.checkVisibility()), `${name}: ${needed} is on the finished page`);
-    assert.ok(under.length >= 8 && above.length >= 4, `${name}: every control was measured: ${seen.controls.map((control) => control.name).join(' | ')}`);
+    assert.ok(under.length >= 3 && above.length >= 9, `${name}: every control was measured: ${seen.controls.map((control) => control.name).join(' | ')}`);
     assert.deepEqual(seen.controls.filter((control) => control.places.length !== 1).map((control) => `${control.name}: ${control.places.join(' -> ')}`), [], `${name}: no button, link or field moved when the totals arrived`);
     assert.deepEqual(under.filter((control) => control.during[0] !== 'ready').map((control) => control.name), [], `${name}: what stands under the totals was first drawn with them`);
     assert.deepEqual(above.filter((control) => control.during[0] !== 'loading').map((control) => control.name), [], `${name}: the video button and the favourites were on screen before the totals`);
