@@ -13,10 +13,11 @@ const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 /**
- * The last-day email waits from 10 AM to 2 PM Eastern on December 31, so Rob and Liz can first
- * confirm that the price changes on January 1 (Liz, 12-30).
+ * The last-day email ("Today is the last day to join for $1") is on hold: it does not go out until
+ * Rob and Liz confirm that the price changes on January 1 (Liz, 12-30). Once they do, take this out:
+ * the email then goes at the next run, up to 9 PM Eastern on December 31.
  */
-const PLAN = WEBINAR_FOLLOWUPS.map((email) => (email.key === "deadline_jan1" ? { ...email, sendAtIso: "2026-12-31T19:00:00Z" } : email));
+const PLAN = WEBINAR_FOLLOWUPS.filter((email) => email.key !== "deadline_jan1");
 
 /**
  * Every 15 minutes: send the after-webinar follow-ups that are due (lib/webinar/followups.ts).
