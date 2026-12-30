@@ -1,7 +1,7 @@
 // Live Chart browser test: a stand-in for the market data provider, loaded into the Next server.
-// No request leaves this machine. Bars are made up here; the price stream is a small WebSocket
-// class that says what the test writes into a file, one JSON event a line ({"drop":true} cuts
-// the connection, {"fail":true|false} makes the bar requests fail or work again).
+// No request leaves this machine. Bars are made up here; the newest price and finished minute of each
+// stock are the last the test wrote into a file, one JSON event a line ({"down":true|false} makes the
+// price requests fail or work again, {"fail":true|false} the bar requests).
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,40 +40,18 @@ const real = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const address = new URL(String(url?.url ?? url));
   if (address.hostname !== 'api.polygon.io') return real(url, init);
+  const all = lines(), last = (key) => all.filter((line) => key in line).at(-1)?.[key];
+  if (address.pathname === '/v3/snapshot') {
+    if (last('down') || init?.headers?.Authorization !== `Bearer ${process.env.POLYGON_API_KEY}`) return new Response('{}', { status: 500 });
+    const newest = (ev, ticker) => all.filter((line) => line.ev === ev && line.sym === ticker).at(-1);
+    const results = address.searchParams.get('ticker.any_of').split(',').map((ticker) => {
+      if (!(ticker in STOCKS)) return { ticker, error: 'NOT_FOUND' };
+      const p = newest('FMV', ticker), m = newest('AM', ticker);
+      return { ticker, ...(p && { fmv: p.fmv, fmv_last_updated: p.t }), ...(m && { last_minute: { open: m.o, high: m.h, low: m.l, close: m.c, volume: m.v, last_updated: (m.s + 61_000) * 1e6 } }) };
+    });
+    return new Response(JSON.stringify({ status: 'OK', results }), { headers: { 'content-type': 'application/json' } });
+  }
   const [, , , , symbol, , count, span, from, to] = address.pathname.split('/');
-  if (lines().filter((line) => 'fail' in line).at(-1)?.fail) return new Response('{}', { status: 500 });
+  if (last('fail')) return new Response('{}', { status: 500 });
   return new Response(JSON.stringify({ status: 'OK', results: symbol in STOCKS ? bars(Number(count), span, from, to).map((b) => ({ ...b, o: b.o * STOCKS[symbol], h: b.h * STOCKS[symbol], l: b.l * STOCKS[symbol], c: b.c * STOCKS[symbol] })) : [] }), { headers: { 'content-type': 'application/json' } });
-};
-
-globalThis.WebSocket = class {
-  constructor(address) {
-    this.address = address;
-    this.read = lines().length;
-    this.subscribed = new Set();
-    this.timer = setInterval(() => this.poll(), 50);
-    setTimeout(() => this.say({ ev: 'status', status: 'connected' }), 20);
-  }
-  say(...events) { this.onmessage?.({ data: JSON.stringify(events) }); }
-  send(text) {
-    const { action, params } = JSON.parse(text);
-    if (action === 'auth') this.say({ ev: 'status', status: params === process.env.POLYGON_API_KEY ? 'auth_success' : 'auth_failed' });
-    else {
-      for (const name of params.split(',')) this.subscribed[action === 'subscribe' ? 'add' : 'delete'](name);
-      this.say({ ev: 'status', status: 'success' });
-    }
-  }
-  poll() {
-    const all = lines();
-    for (const line of all.slice(this.read)) {
-      this.read += 1;
-      if (line.drop) return this.close();
-      if (line.ev && this.subscribed.has(`${line.ev}.${line.sym}`)) this.say(line);
-    }
-  }
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    clearInterval(this.timer);
-    this.onclose?.();
-  }
 };

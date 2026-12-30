@@ -13,19 +13,28 @@ const OPEN_MS = 280_000;
 /** Something to hear even when the stock is quiet, so the browser can tell a dead connection. */
 const BEAT_MS = 10_000;
 
-/** A stock's prices (?symbol=) as server-sent events. Anyone but the live chart's users: 404. */
+/** Streams one account may have open here: six charts on three devices, and room for the next ones to open before the last close. */
+const MOST_OPEN = 30;
+const open = new Map<string, number>();
+
+const refuse = (error: string, status: number) => NextResponse.json({ error }, { status, headers: { "Cache-Control": "private, no-store" } });
+
+/** A stock's prices (?symbol=) as server-sent events. Anyone who may not open the live chart: 404. */
 export async function GET(req: NextRequest) {
   const auth = await requireChatUser();
-  if (!auth.ok || !canUseLiveChart(auth)) return NextResponse.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  if (!auth.ok || !canUseLiveChart(auth)) return refuse("not_found", 404);
   const symbol = symbolOf(req.nextUrl.searchParams.get("symbol") ?? SYMBOL);
-  if (!symbol) return NextResponse.json({ error: "bad_symbol" }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  if (!symbol) return refuse("bad_symbol", 400);
+  const account = auth.user.id, others = open.get(account) ?? 0;
+  if (others >= MOST_OPEN) return refuse("too_many", 429);
+  open.set(account, others + 1);
   const encoder = new TextEncoder();
   let stop = () => {};
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      let open = true;
+      let going = true;
       const write = (text: string) => {
-        if (!open) return;
+        if (!going) return;
         try {
           controller.enqueue(encoder.encode(text));
         } catch {
@@ -34,8 +43,11 @@ export async function GET(req: NextRequest) {
       };
       let leave = () => {};
       stop = () => {
-        if (!open) return;
-        open = false;
+        if (!going) return;
+        going = false;
+        const left = open.get(account)! - 1;
+        if (left) open.set(account, left);
+        else open.delete(account);
         leave();
         clearInterval(beat);
         clearTimeout(end);

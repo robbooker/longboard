@@ -29,7 +29,8 @@ const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> =
   "trading-desk": async (auth) => canConnectTradeZero(auth),
   // Tasks: the owner's own signed-in browser only, for now (one rule: canUseTasks).
   tasks: async (auth) => canUseTasks(auth),
-  // Live Chart: the owner's own signed-in browser only, for now (one rule: canUseLiveChart).
+  // Live Chart: BSC Inner Circle, IC Short Sellers, SS Mastermind, Longboard and admins, each on
+  // their own signed-in browser (one rule: canUseLiveChart).
   "live-chart": async (auth) => canUseLiveChart(auth),
   // #528: the same members as the Gainers Table: whoever can open the Gainers room.
   balloons: async (auth) => canAccessChatRoom(auth.access, "gainers"),
