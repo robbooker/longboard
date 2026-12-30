@@ -75,6 +75,7 @@ describe("the offer link carries the registration id, never personal data", () =
     expect(before.offerNotice).toBeNull();
     expect(after).toMatchObject({ mainVideoUrl: before.mainVideoUrl, captions: before.captions, offerUrl: `${clubLink}?client_reference_id=${REG}`, offerLabel: `Join for ${clubPrice}` });
     expect(after.offerNotice).toEqual({
+      teaser: "Keep watching. The new pricing comes up in a moment.",
       title: "The special pricing in this video ended on 12/31/2026",
       text: `The Booker Stock Club is now ${clubPrice}. You can add the Inner Circle for ${upgradePrice}.`,
       terms: YEARLY_RENEWAL_LINE,

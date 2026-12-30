@@ -43,12 +43,14 @@ export const SECOND_PAYCHECK_MEDIA: WebinarMediaConfig = {
   offerUrl: "https://buy.stripe.com/4gMeVd8iF3Vjdie0yy4Vy07",
   offerLabel: "Join the Booker Stock Club for $1",
   // Liz 12-30: as soon as the video names the $1 price (5:01, the same in both cuts), it says that price has ended.
+  // The new prices and the button follow where the button always was, after both offers (6:36).
   afterOffer: {
     offerAtSeconds: 301,
     offerUrl: YEARLY_CLUB_PAYMENT_LINK,
     offerLabel: "Join for $99 a year",
     offerNotice: {
       title: "The special pricing in this video ended on 12/31/2026",
+      teaser: "Keep watching. The new pricing comes up in a moment.",
       text: "The Booker Stock Club is now $99 a year. You can add the Inner Circle for $299 a year.",
       terms: YEARLY_RENEWAL_LINE,
     },

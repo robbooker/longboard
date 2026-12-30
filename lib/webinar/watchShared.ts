@@ -562,6 +562,8 @@ export function formatTimeRemaining(remainingSeconds: number): string {
 
 export interface WebinarOfferNotice {
   title: string;
+  /** Under the title until the video has made both offers: no price yet, and no button (pricesAtSeconds). */
+  teaser: string;
   text: string;
   /** The terms of the price, in small print. */
   terms: string;
@@ -580,8 +582,8 @@ export interface WatchMediaPayload {
   offerNotice: WebinarOfferNotice | null;
   /** How long after this answer the price named in the video ends. Null once it has, or when it never does. */
   offerEndsInMs: number | null;
-  /** When the video has made both offers: only then does the box also speak to members who want the Inner Circle alone. */
-  memberLineAtSeconds: number | null;
+  /** When the video has made both offers: only then does the box name a price, with the button and the line for members. */
+  pricesAtSeconds: number | null;
   captions: WebinarCaptionTrack[];
   resumeSeconds: number;
 }

@@ -1342,7 +1342,7 @@ describe("watch state API", () => {
       offerLabel: "Join the Booker Stock Club for $1",
       offerNotice: null,
       offerEndsInMs: null,
-      memberLineAtSeconds: 1800,
+      pricesAtSeconds: 1800,
       captions: MEDIA_CONFIG.captions,
       resumeSeconds: 320,
     });
@@ -1646,16 +1646,21 @@ describe("WebinarWatchPage render", () => {
     expect(resumeHtml).not.toContain("buy.stripe.com");
   });
 
-  it("keeps the line for members back until the video has made both offers, though the yearly box comes up before the Inner Circle is mentioned", () => {
+  it("first says only that the price in the video has ended, and names the new one, with the button and the line for members, once the video has made both offers", () => {
     const page = (resumeSeconds: number, offerLeft: number) => {
       const media = buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { maxPositionSeconds: resumeSeconds }, offerLeft);
       const initialData = { access: true as const, premiered: true as const, viewerKey: "v", firstName: "Ann", slug: "s", title: "t", dateLabel: "d", timeLabel: null, durationMinutes: 8, watchPath: "/w", googleTagId: null, metaPixelId: null, serverNowIso: "2027-01-04T12:00:00Z", startsAtIso: "2026-12-18T17:00:00Z", ...media };
       return renderToStaticMarkup(createElement(WebinarWatch, { initialData }));
     };
-    expect(page(301, 0)).toContain("Join for $99 a year");
-    expect(page(301, 0)).not.toContain("Already a member?");
-    expect(page(395, 0)).not.toContain("Already a member?");
-    expect(page(396, 0)).toContain("Already a member?");
+    expect(page(300, 0)).not.toContain('aria-label="Booker Stock Club offer"');
+    for (const early of [page(301, 0), page(395, 0)]) {
+      expect(early).toContain("The special pricing in this video ended on 12/31/2026");
+      expect(early).toContain("Keep watching. The new pricing comes up in a moment.");
+      expect(early).not.toMatch(/\$99|\$299|a year|Renews automatically|Already a member\?/);
+    }
+    const offer = page(396, 0);
+    for (const said of ["The special pricing in this video ended on 12/31/2026", "The Booker Stock Club is now $99 a year.", "Join for $99 a year", "Renews automatically each year.", "Already a member?"]) expect(offer).toContain(said);
+    expect(offer).not.toContain("Keep watching.");
     expect(page(395, 60_000)).not.toContain('aria-label="Booker Stock Club offer"');
     expect(page(396, 60_000)).toContain("Already a member?");
   });
