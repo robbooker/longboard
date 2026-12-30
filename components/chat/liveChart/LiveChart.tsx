@@ -9,7 +9,7 @@ type Now = { symbol: string; price: number; sma: number | null; vwap: number | n
 const RETRY_MS = 5_000;
 
 const decimals = (price: number) => (price < 10 ? 3 : 2);
-const clock = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", second: "2-digit" });
+const clock = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 const time = (t: number) => (easternClock(t) / 1000) as UTCTimestamp;
 
 function said({ state, at }: Status): string {
@@ -21,6 +21,9 @@ function said({ state, at }: Status): string {
 
 /** The chart itself: made once, then told about new candles. It reads its colors from the look around it. */
 function makeChart(box: HTMLElement, { createChart, ColorType, LineStyle, LineType }: typeof import("lightweight-charts")) {
+  // The chart library reads plain colors only, so each one goes through a pixel first.
+  const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!pixel) throw new Error("no canvas");
   const chart = createChart(box, {
     autoSize: true,
     timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 4, minBarSpacing: 0.2 },
@@ -87,8 +90,6 @@ function makeChart(box: HTMLElement, { createChart, ColorType, LineStyle, LineTy
     pivotLine = price === null ? undefined : candles.createPriceLine({ price, color: colors.text, lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Monthly pivot" });
   }
 
-  // The chart library reads plain colors only, so each one goes through a pixel first.
-  const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
   const plain = (color: string) => {
     pixel.clearRect(0, 0, 1, 1);
     pixel.fillStyle = color;

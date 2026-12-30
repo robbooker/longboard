@@ -116,7 +116,7 @@ try {
   // 3. A halt: the page's clock runs on with no price.
   await page.evaluate(() => { const real = performance.now.bind(performance); window.__late = 90_000; performance.now = () => real() + window.__late; });
   await state(page, 'quiet');
-  assert.match(await page.$eval(`${CHART} [data-live-state]`, (e) => e.textContent), /^No new price since 10:\d\d:\d\d AM ET$/);
+  assert.match(await page.$eval(`${CHART} [data-live-state]`, (e) => e.textContent), /^No new price since 10:\d\d AM ET$/);
   await shot(page, 'live-chart-halt');
   await page.evaluate(() => { window.__late = 0; });
   price(4.3, minute + MINUTE + 5_000);
@@ -126,8 +126,10 @@ try {
   // 4. The provider's connection drops and comes back.
   say({ drop: true });
   await state(page, 'reconnecting');
-  await state(page, 'live');
-  price(4.31, minute + MINUTE + 6_000);
+  // Prices go on in the market meanwhile; the first one heard again makes it Live.
+  let later = 6_000;
+  const market = setInterval(() => price(4.31, minute + MINUTE + (later += 200)), 200);
+  await state(page, 'live').finally(() => clearInterval(market));
   await shown(page, '4.310');
 
   // 5. A Dual pane, a dark and a light look, and a phone.

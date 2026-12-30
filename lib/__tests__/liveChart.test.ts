@@ -239,7 +239,7 @@ describe("live chart in the browser", () => {
     expect(said.at(-1)).toBe("reconnecting");
   });
 
-  it("keeps prices heard while the bars load, and redraws an earlier candle fully", async () => {
+  it("keeps prices heard while the bars load, and never goes back to an older price", async () => {
     let load = (_: unknown) => {};
     answer = () => new Promise((resolve) => { load = resolve; });
     await start();
@@ -248,8 +248,35 @@ describe("live chart in the browser", () => {
     load(history([[OPEN, 1, 1, 1, 1, 5]]));
     await flush();
     expect(drawn).toEqual([{ change: "bars", last: 3.4 }]);
-    FakeStream.all[0].say(price(3.5, Date.now() + 120_000), price(3.3, Date.now()));
-    expect(drawn.slice(1).map((d) => d.change)).toEqual(["price", "bars"]);
+    FakeStream.all[0].say(price(3.5, Date.now() + 2_000), price(3.3, Date.now() + 1_000));
+    expect(drawn.slice(1)).toEqual([{ change: "price", last: 3.5 }]);
+  });
+
+  it("does not say Live after a break until a new price has come", async () => {
+    await start();
+    FakeStream.all[0].say({ type: "feed", up: true }, price(3));
+    expect(said.at(-1)).toBe("live");
+    const old = Date.now();
+    FakeStream.all[0].say({ type: "feed", up: false }, { type: "feed", up: true });
+    expect(said.at(-1)).toBe("reconnecting");
+    for (let i = 0; i < 4; i++) { FakeStream.all[0].beat(); await vi.advanceTimersByTimeAsync(10_000); }
+    expect(said.at(-1)).toBe("quiet");
+    FakeStream.all[0].say(price(3, old + 1));
+    expect(said.at(-1)).toBe("quiet"); // that price is 40 seconds old
+    FakeStream.all[0].say(price(3));
+    expect(said.at(-1)).toBe("live");
+  });
+
+  it("keeps a finished minute that came while an older answer was on its way", async () => {
+    let load = (_: unknown) => {};
+    await start();
+    FakeStream.all[0].say({ type: "feed", up: true });
+    answer = () => new Promise((resolve) => { load = resolve; });
+    await vi.advanceTimersByTimeAsync(60_000);
+    FakeStream.all[0].say({ type: "minute", bar: [OPEN, 1, 2, 1, 2, 150] });
+    load(history([[OPEN, 1, 1, 1, 1, 100]]));
+    await flush();
+    expect(drawn.at(-1)).toEqual({ change: "bars", last: 2 });
   });
 
   it("opens the next stream before the server ends this one, without a gap", async () => {
@@ -279,18 +306,34 @@ describe("live chart in the browser", () => {
     expect(FakeStream.all.map((s) => s.closed)).toEqual([true, true, false]);
   });
 
+  it("is not fooled by the next stream when the one in use has died", async () => {
+    await start();
+    FakeStream.all[0].say({ type: "feed", up: true });
+    await live(266);
+    FakeStream.all[1].say({ type: "feed", up: false });
+    for (let i = 0; i < 4; i++) { FakeStream.all[1].beat(); await vi.advanceTimersByTimeAsync(9_000); }
+    expect(FakeStream.all.map((s) => s.closed)).toEqual([true, true, false]);
+    expect(said.at(-1)).toBe("reconnecting");
+  });
+
   it("reads everything again on a new day and keeps that day's prices", async () => {
     vi.setSystemTime(at("2026-12-30T21:00:00Z"));
     await start();
     FakeStream.all[0].say({ type: "feed", up: true }, price(3));
     vi.setSystemTime(at("2026-12-31T09:00:30Z"));
     FakeStream.all[0].say(price(5));
-    answer = () => history([], "2026-12-31");
-    drawn.length = 0;
+    // The new day is known, but its bars cannot be read yet: nothing is drawn on yesterday's.
+    answer = (path) => (path.includes("today") ? { day: "2026-12-31", now: Date.now(), minutes: [] } : null);
     asked.length = 0;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(asked.slice(0, 2)).toEqual(["/api/chat/live-chart?part=today", "/api/chat/live-chart"]);
-    expect(drawn.at(-1)).toEqual({ change: "bars", last: 5 });
+    drawn.length = 0;
+    FakeStream.all.at(-1)!.say({ type: "feed", up: true }, price(5.5));
+    expect([drawn.length, said.at(-1)]).toEqual([0, "reconnecting"]);
+    answer = () => history([], "2026-12-31");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(drawn.at(-1)).toEqual({ change: "bars", last: 5.5 });
+    expect(said.at(-1)).toBe("live");
   });
 
   it("stops everything, a read under way included", async () => {

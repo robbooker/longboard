@@ -1,5 +1,5 @@
 "use client";
-import { addPrice, addRows, candleStart, easternDay, fromRow, MINUTE, reconcile, tradingHours, withStudies, type Candle, type FeedMessage, type History, type Minutes, type Today } from "./bars";
+import { addPrice, addRows, easternDay, fromRow, reconcile, tradingHours, withStudies, type BarRow, type Candle, type FeedMessage, type History, type Minutes, type Today } from "./bars";
 
 const PATH = "/api/chat/live-chart";
 /** Finished minutes are read again this often: it corrects the ones built from prices, and keeps the chart going without the stream. */
@@ -18,7 +18,7 @@ const QUIET_MS = 30_000;
 const SETTLE_MS = 8_000;
 
 export type Chart = { history: History; past: Candle[]; minutes: Minutes };
-/** "live" only while prices are really arriving. `at` is the time of the last price. */
+/** "live" only while prices are really arriving. `at` is in the minute of the last price. */
 export type Status = { state: "closed" | "connecting" | "reconnecting" | "quiet" | "live"; at: number | null };
 type Handlers = {
   /** "price": only the newest candle changed. "bars": any of them may have. */
@@ -46,16 +46,19 @@ export function watchChart(on: Handlers): () => void {
   let clock: { server: number; here: number } | null = null;
   const serverNow = () => (clock ? clock.server + tick() - clock.here : Date.now());
   let at: number | null = null;
+  let lastPrice = 0;
+  /** Minutes that finished while a read was under way: they are newer than its answer. */
+  let meanwhile: BarRow[] = [];
 
   function tell() {
     if (stopped) return;
     const fresh = priced !== null && tick() - priced < QUIET_MS;
-    const up = upSince !== null;
+    const up = upSince !== null && chart !== null;
     if (up && fresh) wasLive = true;
     const state = !tradingHours(serverNow()) ? "closed"
       : !up ? (wasLive ? "reconnecting" : "connecting")
       : fresh ? "live"
-      : priced === null && tick() - upSince! < SETTLE_MS ? "connecting"
+      : priced === null && tick() - upSince! < SETTLE_MS ? (wasLive ? "reconnecting" : "connecting")
       : "quiet";
     on.status({ state, at });
   }
@@ -63,6 +66,7 @@ export function watchChart(on: Handlers): () => void {
   async function read() {
     if (reading || stopped) return;
     const request = (reading = new AbortController());
+    meanwhile = [];
     const limit = setTimeout(() => request.abort(), READ_LIMIT_MS);
     const get = async <T,>(path: string): Promise<T> => {
       const r = await fetch(path, { cache: "no-store", signal: request.signal });
@@ -73,7 +77,9 @@ export function watchChart(on: Handlers): () => void {
     };
     try {
       let today: Today | null = chart && (await get<Today>(`${PATH}?part=today`));
-      if (!chart || today?.day !== chart.history.day) {
+      // A new day: the chart waits for its own bars and pivot rather than mix two days.
+      if (chart && today!.day !== chart.history.day) chart = null;
+      if (!chart) {
         const history = await get<History>(PATH);
         // On a new day yesterday's minutes are among the past candles; what came since stays.
         minutes = new Map([...minutes].filter(([t]) => easternDay(t) === easternDay(history.now)));
@@ -82,7 +88,8 @@ export function watchChart(on: Handlers): () => void {
       }
       clock = { server: today!.now, here: tick() };
       reconcile(minutes, today!);
-      for (const bar of minutes.values()) if (bar.done) at = Math.max(at ?? 0, bar.t + MINUTE - 1);
+      addRows(minutes, meanwhile, Infinity);
+      for (const bar of minutes.values()) at = Math.max(at ?? 0, bar.t);
       on.draw(chart, "bars");
       tell();
     } catch {
@@ -97,15 +104,19 @@ export function watchChart(on: Handlers): () => void {
     if (message.type === "feed") {
       const back = message.up && upSince === null;
       upSince = message.up ? (upSince ?? tick()) : null;
+      if (!message.up) priced = null;
       // Minutes may have finished while nothing was heard.
       if (back && chart) void read();
     } else if (message.type === "price") {
-      const newest = Math.max(0, ...minutes.keys());
+      // Two streams overlap for a moment when one follows the other: an older price is old news.
+      if (message.t < lastPrice) return;
+      lastPrice = message.t;
       addPrice(minutes, message.t, message.price);
-      priced = tick();
+      if (serverNow() - message.t < QUIET_MS) priced = tick();
       at = Math.max(at ?? 0, message.t);
-      if (chart) on.draw(chart, candleStart(message.t) < candleStart(newest) ? "bars" : "price");
+      if (chart) on.draw(chart, "price");
     } else {
+      meanwhile.push(message.bar);
       addRows(minutes, [message.bar], Infinity);
       if (chart) on.draw(chart, "bars");
     }
@@ -117,23 +128,27 @@ export function watchChart(on: Handlers): () => void {
     source?.close();
     next?.close();
     source = next = null;
-    upSince = null;
+    upSince = priced = null;
     tell();
   }
   /** Open a stream. One already open is kept until the new one has prices coming. */
   function open() {
     next?.close();
     const stream = (next = new EventSource(`${PATH}/stream`));
-    opened = heard = tick();
-    stream.addEventListener("beat", () => { heard = tick(); });
+    opened = tick();
+    if (!source) heard = opened;
+    // Only the stream in use can say that it is alive.
+    const sound = () => { if (!source || source === stream) heard = tick(); };
+    stream.addEventListener("beat", sound);
     stream.onmessage = (event) => {
-      heard = tick();
+      sound();
       const message = JSON.parse(event.data) as FeedMessage;
       if (next === stream) {
         if (source && !(message.type === "feed" && message.up)) return;
         source?.close();
         source = stream;
         next = null;
+        sound();
       }
       hear(message);
     };
@@ -169,11 +184,8 @@ export function watchChart(on: Handlers): () => void {
     }
     tell();
   }, 1_000);
-  // The bars have not loaded yet: do not wait a whole minute.
-  const first = setInterval(() => {
-    if (chart) clearInterval(first);
-    else if (!document.hidden) void read();
-  }, 5_000);
+  // The bars have not loaded yet, or the new day's have not: do not wait a whole minute.
+  const first = setInterval(() => { if (!chart && !document.hidden) void read(); }, 5_000);
   document.addEventListener("visibilitychange", seen);
   if (!document.hidden) seen();
 
