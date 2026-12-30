@@ -1,24 +1,26 @@
-import { etDay, monthlyPivots } from "@/lib/monthlyPivots";
+import { etDay, monthlyPivots, type MissedPivot } from "@/lib/monthlyPivots";
+import { loadPivotHourBars } from "@/lib/pivotHistoryServer";
 import { polygonAggsAll } from "@/lib/polygon/client";
 import { CANDLE, MINUTE, SYMBOL, toRow, type BarRow, type History, type Today } from "./bars";
 
 const DAY = 24 * 60 * MINUTE;
 /** Calendar days of 2-minute bars before today: about 20 trading days, as the gainers page warms its SMA. */
 const DAYS_BACK = 30;
+/** Calendar days of hour bars for the monthly pivots: as far back as the Gainers Table looks. */
+const PIVOT_DAYS_BACK = 1130;
 
-type Past = { candles: BarRow[]; pivot: number | null };
+type Past = { candles: BarRow[]; pivot: number | null; missed: MissedPivot[] };
 // What came before today does not change during the day, so one read serves every open and reopen.
 let past: { day: string; data: Promise<Past> } | null = null;
 
 async function readPast(day: string): Promise<Past> {
   const shift = (days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-  const lastMonth = `${new Date(Date.parse(`${day.slice(0, 7)}-01T00:00:00Z`) - DAY).toISOString().slice(0, 7)}-01`;
   const [bars, hours] = await Promise.all([
     polygonAggsAll(SYMBOL, CANDLE / MINUTE, "minute", shift(-DAYS_BACK), shift(-1)),
-    // The current monthly pivot is made from last month's 60-minute extended-hours bars.
-    polygonAggsAll(SYMBOL, 1, "hour", lastMonth, day),
+    loadPivotHourBars(SYMBOL, shift(-PIVOT_DAYS_BACK), day),
   ]);
-  return { candles: bars.map(toRow), pivot: monthlyPivots(hours, day).cmp };
+  const { cmp, missed } = monthlyPivots(hours, day);
+  return { candles: bars.map(toRow), pivot: cmp, missed };
 }
 
 export async function loadToday(): Promise<Today> {

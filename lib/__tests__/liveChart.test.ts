@@ -360,12 +360,14 @@ describe("live chart routes", () => {
   const OWNER = "00000000-0000-4000-8000-0000000000a1";
   const OTHER = "00000000-0000-4000-8000-0000000000b2";
   const signedIn = (id: string, access = {}, extra = {}) => ({ ok: true, user: { id }, access: { admin: true, ...access }, ...extra });
+  // One hour bar a month for three years. The first month's pivot, 25, was never touched again.
+  const HOURS = Array.from({ length: 38 }, (_, i) => ({ t: Date.UTC(2023, 10 + i, 27 - (i === 37 ? 11 : 0), 15), o: 2, h: i ? 3 : 30, l: i ? 1 : 20, c: i ? 2 : 25, v: 1 }));
   const request = (query = "") => ({ nextUrl: new URL(`https://chat.example.test/api/chat/live-chart${query}`), signal: new AbortController().signal }) as never;
   beforeEach(() => {
     vi.stubEnv("CHAT_OWNER_ACCOUNT_ID", OWNER);
     vi.useFakeTimers({ now: OPEN, toFake: ["Date"] });
     mock.aggs.mockReset().mockImplementation(async (_symbol: string, _n: number, span: string) =>
-      span === "hour" ? [{ t: at("2026-11-16T15:00:00Z"), o: 1, h: 3, l: 1, c: 2, v: 1 }, { t: at("2026-12-16T15:00:00Z"), o: 9, h: 9, l: 9, c: 9, v: 1 }] : [{ t: OPEN, o: 1, h: 2, l: 1, c: 2, v: 7 }]);
+      span === "hour" ? HOURS : [{ t: OPEN, o: 1, h: 2, l: 1, c: 2, v: 7 }]);
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -382,14 +384,14 @@ describe("live chart routes", () => {
     expect(socket).not.toHaveBeenCalled();
   });
 
-  it("gives the owner the bars, last month's pivot and, once loaded, only today's minutes", async () => {
+  it("gives the owner the bars, last month's pivot, the missed ones and, once loaded, only today's minutes", async () => {
     vi.resetModules();
     const { GET } = await import("@/app/api/chat/live-chart/route");
     mock.auth = signedIn(OWNER);
     const response = await GET(request());
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({ symbol: "DFLI", day: "2026-12-30", now: OPEN, pivot: 2, candles: [[OPEN, 1, 2, 1, 2, 7]], minutes: [[OPEN, 1, 2, 1, 2, 7]] });
-    expect(mock.aggs.mock.calls).toEqual([["DFLI", 2, "minute", "2026-11-30", "2026-12-29"], ["DFLI", 1, "hour", "2026-11-01", "2026-12-30"], ["DFLI", 1, "minute", "2026-12-30", "2026-12-30"]]);
+    expect(await response.json()).toEqual({ symbol: "DFLI", day: "2026-12-30", now: OPEN, pivot: 2, missed: [{ price: 25, month: "Dec 23" }], candles: [[OPEN, 1, 2, 1, 2, 7]], minutes: [[OPEN, 1, 2, 1, 2, 7]] });
+    expect(mock.aggs.mock.calls).toEqual([["DFLI", 2, "minute", "2026-11-30", "2026-12-29"], ["DFLI", 1, "hour", "2023-11-26", "2026-12-30"], ["DFLI", 1, "minute", "2026-12-30", "2026-12-30"]]);
     await GET(request("?part=today"));
     await GET(request());
     expect(mock.aggs).toHaveBeenCalledTimes(5); // the days before are read once
