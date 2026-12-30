@@ -1340,6 +1340,8 @@ describe("watch state API", () => {
       offerAtSecondsVertical: 1650,
       offerUrl: "https://club.example.test/offer",
       offerLabel: "Join the Booker Stock Club for $1",
+      offerNotice: null,
+      offerEndsInMs: null,
       captions: MEDIA_CONFIG.captions,
       resumeSeconds: 320,
     });

@@ -16,6 +16,13 @@ export interface WebinarConfig {
    * show "This briefing has ended" and new sign-ups are refused. Unset means it never closes.
    */
   closesAtIso?: string | null;
+  /**
+   * When the special price named in the video ends (UTC). The briefing goes on: from then on the
+   * watch page says that price has ended and sells at the price of the day
+   * (secondPaycheckMedia.ts, afterOffer), and no follow-up email goes out, since each one sells
+   * the special price. Unset means it never ends.
+   */
+  offerEndsAtIso?: string | null;
   /** Shown once the premiere has started, e.g. "Available through January 2". Unset: not shown. */
   availableThroughLabel?: string | null;
 }
@@ -49,8 +56,11 @@ export const SECOND_PAYCHECK_WEBINAR: WebinarConfig = {
   registrationOpen: true,
   googleTagId: "G-B2XNPMDPJT",
   metaPixelId: "1828127695082775",
-  // End of Saturday January 2, 2027, Eastern (midnight EST = 05:00 UTC on January 3).
-  closesAtIso: "2027-01-03T05:00:00Z",
+  // Liz 12-30: the video stays up, and people can still sign up for it, after the $1 price ends.
+  closesAtIso: null,
+  // End of Thursday December 31, 2026, Central (midnight CST = 06:00 UTC on January 1): the second the
+  // yearly prices start (YEARLY_PRICES_FROM_ISO in lib/members/clubPricing.ts).
+  offerEndsAtIso: "2027-01-01T06:00:00Z",
   // Liz 12-16: no "available through" date on the page or in emails (it takes the urgency away).
   availableThroughLabel: null,
 };
@@ -72,6 +82,22 @@ export function hasBriefingClosed(
   const closeMs = Date.parse(closesAtIso);
   if (!Number.isFinite(closeMs)) return false;
   return now.getTime() >= closeMs;
+}
+
+/** How long the special price named in the video still holds (offerEndsAtIso): 0 once it has ended, null when it has no end. */
+export function offerLeftMs(now: Date = new Date(), config: Pick<WebinarConfig, "offerEndsAtIso"> = SECOND_PAYCHECK_WEBINAR): number | null {
+  const endMs = config.offerEndsAtIso ? Date.parse(config.offerEndsAtIso) : Number.NaN;
+  return Number.isFinite(endMs) ? Math.max(0, endMs - now.getTime()) : null;
+}
+
+/** True once the special price named in the video has ended. */
+export function hasOfferEnded(now: Date = new Date(), config: Pick<WebinarConfig, "offerEndsAtIso"> = SECOND_PAYCHECK_WEBINAR): boolean {
+  return offerLeftMs(now, config) === 0;
+}
+
+/** The small line above the title. Nothing about it is limited once the special price has ended and the video stays up (Liz, 12-30). */
+export function briefingLabel(now: Date = new Date(), config: Pick<WebinarConfig, "offerEndsAtIso"> = SECOND_PAYCHECK_WEBINAR): string {
+  return hasOfferEnded(now, config) ? "Free briefing" : "Limited-time briefing";
 }
 
 /** True once the premiere has started: the landing page then says "Watch now" instead of the premiere date. */

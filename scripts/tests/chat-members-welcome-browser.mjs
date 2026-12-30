@@ -217,7 +217,8 @@ try {
     assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/chat/upgrade?src=email', page.url());
     await page.waitForSelector('[data-upgrade-state="buy"]', { timeout: 90000 });
     const buy = new URL(await page.$eval('a[data-upgrade-buy]', a => a.href));
-    assert.equal(buy.origin + buy.pathname, 'https://buy.stripe.com/6oU8wP9mJgI55PM0yy4Vy08');
+    // The one-time link until midnight Central into January 1, 2027, then the yearly one (lib/members/clubPricing.ts).
+    assert.equal(buy.origin + buy.pathname, Date.now() < Date.parse('2027-01-01T06:00:00Z') ? 'https://buy.stripe.com/6oU8wP9mJgI55PM0yy4Vy08' : 'https://buy.stripe.com/6oUdR956tajH5PM1CC4Vy0a');
     assert.equal(buy.searchParams.get('client_reference_id'), `icup_${deeRow.id}_email`);
 
     // The chat's sidebar: "Upgrade to Inner Circle" is the last row in Apps, after the apps she has,

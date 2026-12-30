@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatEntitlements } from "@/lib/chatAccess";
 import { canUseInnerCircleApps } from "@/lib/clubAppsAccess";
 import { INNER_CIRCLE_ENTITLEMENT, normalizeEmail } from "@/lib/memberAccess";
+import { clubPricing } from "@/lib/members/clubPricing";
 
 /**
  * The Inner Circle upgrade for existing Booker Stock Club members (Liz, 12-18).
@@ -13,17 +14,15 @@ import { INNER_CIRCLE_ENTITLEMENT, normalizeEmail } from "@/lib/memberAccess";
  * and the source go in the link: never an email, a name or a token.
  */
 export const UPGRADE_PATH = "/chat/upgrade";
-/** Liz's Payment Link selling only the $99 Inner Circle price. */
-export const UPGRADE_PAYMENT_LINK = "https://buy.stripe.com/6oU8wP9mJgI55PM0yy4Vy08";
-/** The $1 Booker Stock Club Payment Link (the same as the webinar offer, lib/webinar/secondPaycheckMedia.ts). */
-export const CLUB_PAYMENT_LINK = "https://buy.stripe.com/4gMeVd8iF3Vjdie0yy4Vy07";
+// The prices and the Payment Links live in lib/members/clubPricing.ts.
+export { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK } from "@/lib/members/clubPricing";
 // Named in the front door (lib/memberAccess.ts) and passed on, so the member code reads it here as before.
 export { INNER_CIRCLE_ENTITLEMENT };
 export const CLUB_ROOM_ENTITLEMENT = "club-room";
 
 /** Where an upgrade came from: the page inside the app, or the P.S. in the club welcome email. */
 export type UpgradeSource = "app" | "email";
-/** member_purchases.source: the two above, or the box on the $1 club checkout. */
+/** member_purchases.source: the two above, or the box on the club checkout. */
 export type PurchaseSource = UpgradeSource | "checkout";
 
 /** ?src= on the page: only 'email' is taken as is; anything else is 'app'. */
@@ -44,8 +43,8 @@ export function parseUpgradeRef(value: unknown): { personId: string; source: Upg
   return match ? { personId: match[1], source: match[2] as UpgradeSource } : null;
 }
 
-export function upgradeBuyUrl(personId: string, source: UpgradeSource): string {
-  const url = new URL(UPGRADE_PAYMENT_LINK);
+function buyUrl(link: string, personId: string, source: UpgradeSource): string {
+  const url = new URL(link);
   url.searchParams.set("client_reference_id", upgradeReference(personId, source));
   return url.toString();
 }
@@ -53,23 +52,26 @@ export function upgradeBuyUrl(personId: string, source: UpgradeSource): string {
 export type UpgradeView =
   | { state: "sign_in"; signInUrl: string; emailSignInUrl: string }
   | { state: "already" }
-  | { state: "join_first"; joinUrl: string }
-  | { state: "buy"; buyUrl: string };
+  | { state: "join_first"; joinUrl: string; price: string; yearly: boolean }
+  | { state: "buy"; buyUrl: string; price: string; yearly: boolean }
+  | { state: "soon" };
 
 /**
  * What the upgrade page shows. Signed out: sign in (by email code or a Rob Booker account; both come back here).
  * Already holds the Inner Circle: no buy button. Not a club member (or no member record to attach
  * the purchase to): join the club first. Otherwise the buy button, tied to their member record.
+ * Prices and links are the ones of that moment (clubPricing); without a link for now, "soon": never an old price.
  */
-export function upgradeView(input: { signedIn: boolean; keys: readonly string[]; personId: string | null; source: UpgradeSource }): UpgradeView {
+export function upgradeView(input: { signedIn: boolean; keys: readonly string[]; personId: string | null; source: UpgradeSource; now?: Date }): UpgradeView {
   if (!input.signedIn) {
     // Both sign-ins come back here with the same source (the club door checks it: parseJoinNext).
     const next = encodeURIComponent(`${UPGRADE_PATH}?src=${input.source}`);
     return { state: "sign_in", signInUrl: `/login?next=${next}`, emailSignInUrl: `/join/club?next=${next}` };
   }
   if (input.keys.includes(INNER_CIRCLE_ENTITLEMENT)) return { state: "already" };
-  if (!input.keys.includes(CLUB_ROOM_ENTITLEMENT) || !input.personId) return { state: "join_first", joinUrl: CLUB_PAYMENT_LINK };
-  return { state: "buy", buyUrl: upgradeBuyUrl(input.personId, input.source) };
+  const { yearly, clubPrice, clubLink, upgradePrice, upgradeLink } = clubPricing(input.now);
+  if (!input.keys.includes(CLUB_ROOM_ENTITLEMENT) || !input.personId) return clubLink ? { state: "join_first", joinUrl: clubLink, price: clubPrice, yearly } : { state: "soon" };
+  return upgradeLink ? { state: "buy", buyUrl: buyUrl(upgradeLink, input.personId, input.source), price: upgradePrice, yearly } : { state: "soon" };
 }
 
 /**

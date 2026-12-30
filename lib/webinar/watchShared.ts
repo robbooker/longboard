@@ -560,6 +560,13 @@ export function formatTimeRemaining(remainingSeconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")} left`;
 }
 
+export interface WebinarOfferNotice {
+  title: string;
+  text: string;
+  /** The terms of the price, in small print. */
+  terms: string;
+}
+
 export interface WatchMediaPayload {
   introVideoUrl: string | null;
   introVideoVerticalUrl: string | null;
@@ -569,6 +576,10 @@ export interface WatchMediaPayload {
   offerAtSecondsVertical: number | null;
   offerUrl: string | null;
   offerLabel: string;
+  /** Said above the join button once the price named in the video has ended. Null while it still holds. */
+  offerNotice: WebinarOfferNotice | null;
+  /** How long after this answer the price named in the video ends. Null once it has, or when it never does. */
+  offerEndsInMs: number | null;
   captions: WebinarCaptionTrack[];
   resumeSeconds: number;
 }

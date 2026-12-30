@@ -11,8 +11,8 @@ import { SECOND_PAYCHECK_WEBINAR } from "../webinar/secondPaycheck";
 // Checks the two content files as they are today. Whoever swaps in the real screens, designs and
 // rules gets told here, in plain words, if something is off.
 const root = process.cwd();
-const briefingCloses = Date.parse(SECOND_PAYCHECK_WEBINAR.closesAtIso ?? "");
-const whileOpen = briefingCloses - 1000;
+const offerEnds = Date.parse(SECOND_PAYCHECK_WEBINAR.offerEndsAtIso ?? "");
+const whileOpen = offerEnds - 1000;
 
 describe("content/designVote.ts", () => {
   it("has no mistakes (ids, screens, pictures, nothing that gives a style away)", () => {
@@ -90,12 +90,12 @@ describe("content/designVote.ts", () => {
     expect(extractTrackingFromUrl(query)).toEqual({ utm_source: "robbooker", utm_medium: "design_vote", utm_campaign: "second_paycheck_20261218", utm_content: "design_vote" });
   });
 
-  it("the offer card goes away when the briefing closes, while the vote is still open", () => {
+  it("the $1 card goes away when that price ends, while the vote is still open", () => {
     const before = process.env.DESIGN_VOTE_TEST_FLAGS;
     delete process.env.DESIGN_VOTE_TEST_FLAGS;
-    expect(briefingCloses).toBeLessThan(Date.parse(DESIGN_VOTE_CLOSES_AT));
-    expect([designVoteOfferUrl(briefingCloses - 1), designVoteOfferUrl(briefingCloses)]).toEqual([DESIGN_VOTE_OFFER_URL, null]);
-    expect(designVoteFlags(briefingCloses)).toMatchObject({ open: true, ended: false });
+    expect(offerEnds).toBeLessThan(Date.parse(DESIGN_VOTE_CLOSES_AT));
+    expect([designVoteOfferUrl(offerEnds - 1), designVoteOfferUrl(offerEnds)]).toEqual([DESIGN_VOTE_OFFER_URL, null]);
+    expect(designVoteFlags(offerEnds)).toMatchObject({ open: true, ended: false });
     // The browser test's switch: both stay open after their closing times, outside production only.
     const after = Date.parse(DESIGN_VOTE_CLOSES_AT) + 60_000;
     process.env.DESIGN_VOTE_TEST_FLAGS = "in-date";

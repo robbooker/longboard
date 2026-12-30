@@ -7,7 +7,7 @@ import WebinarWatch from "@/components/webinar/WebinarWatch";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
-import { SECOND_PAYCHECK_WEBINAR, hasBriefingClosed } from "@/lib/webinar/secondPaycheck";
+import { SECOND_PAYCHECK_WEBINAR, briefingLabel, hasBriefingClosed } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
 import {
   resolveWatchPageData,
@@ -52,7 +52,7 @@ export default async function WebinarWatchPage() {
       {!data.access && data.ended ? (
         <WebinarEnded config={SECOND_PAYCHECK_WEBINAR} fontClass={fontClass} />
       ) : (
-        <WebinarWatch initialData={data} fontClass={fontClass} />
+        <WebinarWatch initialData={data} fontClass={fontClass} label={briefingLabel()} />
       )}
       {data.access && <WebinarOpenBeacon />}
       <WebinarTags

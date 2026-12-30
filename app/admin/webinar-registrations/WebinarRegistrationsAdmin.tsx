@@ -474,7 +474,7 @@ export default function WebinarRegistrationsAdmin({
         ["Clicked to bought", formatSalesPercent(salesRates.boughtOfClicked)],
         ["Bought, of everyone registered", formatSalesPercent(salesRates.boughtOfRegistered)],
         ["Bought, of everyone who watched", formatSalesPercent(salesRates.boughtOfWatched)],
-        ["Added the $99 Inner Circle, of unique club buyers", formatSalesPercent(salesRates.innerCircleOfClub)],
+        ["Added the Inner Circle, of unique club buyers", formatSalesPercent(salesRates.innerCircleOfClub)],
       ]
     : [];
 
@@ -620,7 +620,7 @@ export default function WebinarRegistrationsAdmin({
             </div>
             <div className={styles.salesGrid}>
               <div className={styles.statTile} data-testid="sales-club">
-                <div className={styles.statLabel}>$1 Booker Stock Club</div>
+                <div className={styles.statLabel}>Booker Stock Club</div>
                 <div className={styles.clubTrio}>
                   <div data-testid="club-payments">
                     <div className={styles.statValue}>{data.sales.club.count.toLocaleString("en-US")}</div>
@@ -638,7 +638,7 @@ export default function WebinarRegistrationsAdmin({
                 <div className={styles.statSub}>{formatSalesDollars(data.sales.club.cents)} from all payments</div>
               </div>
               <div className={styles.statTile} data-testid="sales-inner-circle">
-                <div className={styles.statLabel}>$99 Inner Circle</div>
+                <div className={styles.statLabel}>Inner Circle</div>
                 <div className={styles.statValue}>{data.sales.innerCircle.count.toLocaleString("en-US")}</div>
                 <div className={styles.statSub}>{formatSalesDollars(data.sales.innerCircle.cents)}</div>
                 <dl className={styles.ratesList} data-testid="inner-circle-by-source">

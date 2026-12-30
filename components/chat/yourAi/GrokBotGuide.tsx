@@ -524,7 +524,7 @@ export default function GrokBotGuide() {
               </li>
               <li className={styles.plainItem}>
                 <span className={styles.bullet} aria-hidden="true" />
-                <span>The $1 Booker Stock Club does not include it.</span>
+                <span>The Booker Stock Club on its own does not include it.</span>
               </li>
               <li className={styles.plainItem}>
                 <span className={styles.bullet} aria-hidden="true" />

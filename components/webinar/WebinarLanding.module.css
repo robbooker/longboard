@@ -429,6 +429,11 @@
   color: var(--wb-yes);
 }
 
+/* With the line about a limited time gone. */
+.submitButton + .trustLine {
+  margin-top: 10px;
+}
+
 .liveRegion {
   min-height: 0;
 }

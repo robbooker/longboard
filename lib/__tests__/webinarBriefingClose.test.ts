@@ -41,7 +41,9 @@ import { getWebinarReminderWindows } from "@/lib/webinar/reminders";
 import {
   BRIEFING_ENDED_MESSAGE,
   SECOND_PAYCHECK_WEBINAR,
+  briefingLabel,
   hasBriefingClosed,
+  hasOfferEnded,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
@@ -69,8 +71,16 @@ const SECRET_MEDIA = {
 };
 
 const originalMedia = { ...SECOND_PAYCHECK_MEDIA };
+const originalWebinar = { ...SECOND_PAYCHECK_WEBINAR };
+
+// The Second Paycheck briefing itself stays up (Liz, 12-30). Closing one is still supported, so these
+// tests give it a close time.
+beforeEach(() => {
+  Object.assign(SECOND_PAYCHECK_WEBINAR, { closesAtIso: CLOSE_ISO });
+});
 
 afterEach(() => {
+  Object.assign(SECOND_PAYCHECK_WEBINAR, originalWebinar);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Object.assign(SECOND_PAYCHECK_MEDIA, originalMedia);
@@ -121,14 +131,20 @@ const VIEWER: WatchRegistrationRecord = {
 };
 
 describe("hasBriefingClosed", () => {
-  it("closes the Second Paycheck briefing at the end of Saturday January 2, Eastern", () => {
-    expect(SECOND_PAYCHECK_WEBINAR.closesAtIso).toBe(CLOSE_ISO);
+  it("the Second Paycheck briefing stays up; only its $1 price ends, the second the yearly prices start", () => {
+    expect(originalWebinar.closesAtIso).toBeNull();
+    expect(hasBriefingClosed(new Date("2030-01-01T00:00:00Z"), originalWebinar)).toBe(false);
+    expect(originalWebinar.offerEndsAtIso).toBe("2027-01-01T06:00:00Z");
+    // 11:59 PM Central on Thursday December 31, then midnight.
+    expect([hasOfferEnded(new Date("2027-01-01T05:59:59.999Z")), hasOfferEnded(new Date("2027-01-01T06:00:00Z")), hasOfferEnded(AFTER_CLOSE)]).toEqual([false, true, true]);
+    expect([hasOfferEnded(AFTER_CLOSE, {}), hasOfferEnded(AFTER_CLOSE, { offerEndsAtIso: "not a date" })]).toEqual([false, false]);
+  });
+
+  it("closes a briefing at its close time, not a moment before", () => {
     expect(hasBriefingClosed(JUST_BEFORE)).toBe(false);
     expect(hasBriefingClosed(AT_CLOSE)).toBe(true);
     expect(hasBriefingClosed(AFTER_CLOSE)).toBe(true);
     expect(hasBriefingClosed(new Date("2026-12-18T17:00:00Z"))).toBe(false);
-    // 11:59 PM Eastern on Saturday January 2 is still open.
-    expect(hasBriefingClosed(new Date("2027-01-03T04:59:00Z"))).toBe(false);
   });
 
   it("never closes a webinar without a valid close time", () => {
@@ -138,8 +154,8 @@ describe("hasBriefingClosed", () => {
     expect(hasBriefingClosed(AFTER_CLOSE, { closesAtIso: "2027-01-10T12:00:00Z" })).toBe(true);
   });
 
-  it("leaves every reminder and follow-up send time before the close", () => {
-    const closeMs = Date.parse(CLOSE_ISO);
+  it("leaves every reminder and follow-up send time before the $1 price ends", () => {
+    const closeMs = Date.parse(SECOND_PAYCHECK_WEBINAR.offerEndsAtIso!);
     const reminderWindows = getWebinarReminderWindows(SECOND_PAYCHECK_WEBINAR);
     expect(reminderWindows.length).toBeGreaterThan(0);
     for (const window of reminderWindows) expect(window.closesAtMs).toBeLessThan(closeMs);
@@ -351,6 +367,21 @@ describe("landing page around the close", () => {
       expect(html).not.toMatch(/On Friday|Show up on Friday/);
       expect(html).toContain("In this briefing, I’m going to show you");
       expect(html).toContain("Watch this if:");
+    }
+  });
+
+  it("from the end of the $1 price on, nothing says limited time: the page, the watch page and the confirmation email (Liz, 12-30)", async () => {
+    const { buildWebinarConfirmationEmail } = await import("@/lib/webinar/register");
+    const said = (now: Date) => {
+      const { html } = buildWebinarConfirmationEmail("Alex", originalWebinar, "a".repeat(64), () => "https://chat.example.test", now);
+      return [decode(renderToStaticMarkup(createElement(WebinarLanding, { now, config: originalWebinar }))), html, briefingLabel(now, originalWebinar)];
+    };
+    for (const text of said(new Date("2027-01-01T05:59:59Z"))) expect(text).toMatch(/limited[- ]time/i);
+    for (const now of [new Date("2027-01-01T06:00:00Z"), AFTER_CLOSE]) {
+      for (const text of said(now)) {
+        expect(text).toMatch(/free briefing/i);
+        expect(text).not.toMatch(/limited[- ]time/i);
+      }
     }
   });
 

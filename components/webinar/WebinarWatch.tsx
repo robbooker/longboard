@@ -294,9 +294,12 @@ function sendProgressRequest(position: number, options: { final?: boolean; useBe
 export default function WebinarWatch({
   initialData,
   fontClass = "",
+  label = "Limited-time briefing",
 }: {
   initialData: WatchPageData;
   fontClass?: string;
+  /** The small line above the title (briefingLabel). */
+  label?: string;
 }) {
   const initialPremiered = initialData.access && initialData.premiered;
   const initialServerMax = initialData.access && initialData.premiered ? initialData.resumeSeconds : 0;
@@ -314,6 +317,8 @@ export default function WebinarWatch({
           offerAtSecondsVertical: initialData.offerAtSecondsVertical,
           offerUrl: initialData.offerUrl,
           offerLabel: initialData.offerLabel,
+          offerNotice: initialData.offerNotice,
+          offerEndsInMs: initialData.offerEndsInMs,
           captions: initialData.captions,
           resumeSeconds: initialData.resumeSeconds,
         }
@@ -1190,6 +1195,8 @@ export default function WebinarWatch({
             offerAtSecondsVertical: body.offerAtSecondsVertical,
             offerUrl: body.offerUrl,
             offerLabel: body.offerLabel,
+            offerNotice: body.offerNotice ?? null,
+            offerEndsInMs: body.offerEndsInMs ?? null,
             captions: Array.isArray(body.captions) ? body.captions : [],
             resumeSeconds: body.resumeSeconds,
           });
@@ -1251,6 +1258,7 @@ export default function WebinarWatch({
       media?.offerUrl &&
       (offerVisible || (currentOfferAt !== null && phase === "ended")),
   );
+  const offerHeading = media?.offerNotice?.title ?? "Ready to join the Booker Stock Club?";
   const useAutoFrame = phase === "ready" || phase === "ended" || videoError;
   // The intro uses the portrait frame only when its phone cut is the one loaded (introPhoneCut).
   const usePhoneFrame =
@@ -1931,8 +1939,19 @@ export default function WebinarWatch({
     enterVideoErrorState(videoRef.current, "media");
   }, [enterVideoErrorState]);
 
+  // A page left open past the end of the price must not sell the old one: it loads again, with today's price and note.
+  const offerEndsInMs = media?.offerEndsInMs ?? null;
+  const offerEndsAtRef = useRef(Infinity);
+  useEffect(() => {
+    offerEndsAtRef.current = offerEndsInMs === null ? Infinity : Date.now() + offerEndsInMs;
+  }, [offerEndsInMs]);
+
   const handleOfferClick = useCallback(async () => {
     if (!media?.offerUrl || offerBusy) return;
+    if (Date.now() >= offerEndsAtRef.current) {
+      window.location.reload();
+      return;
+    }
     setOfferBusy(true);
     fireTagEvent("begin_checkout", "track", "InitiateCheckout", googleTagId);
 
@@ -1957,7 +1976,7 @@ export default function WebinarWatch({
           <section className={`${styles.card} ${styles.centeredCard}`} aria-labelledby="watch-no-access-heading">
             <p className={styles.eyebrow}>
               <span className={styles.eyebrowDot} aria-hidden="true" />
-              Limited-time briefing
+              {label}
             </p>
             <h1 id="watch-no-access-heading" className={styles.title}>
               Open your briefing from your email
@@ -1994,7 +2013,7 @@ export default function WebinarWatch({
           <section className={`${styles.card} ${styles.centeredCard}`} aria-labelledby="watch-waiting-heading">
             <p className={styles.eyebrow}>
               <span className={styles.eyebrowDot} aria-hidden="true" />
-              Limited-time briefing
+              {label}
             </p>
             <h1 id="watch-waiting-heading" className={styles.title}>
               You&apos;re in, {initialData.firstName}.
@@ -2082,7 +2101,7 @@ export default function WebinarWatch({
           <section className={`${styles.card} ${styles.centeredCard}`} aria-labelledby="watch-prep-heading">
             <p className={styles.eyebrow}>
               <span className={styles.eyebrowDot} aria-hidden="true" />
-              Limited-time briefing
+              {label}
             </p>
             <h1 id="watch-prep-heading" ref={notReadyHeadingRef} tabIndex={-1} className={styles.title}>
               {initialData.title}
@@ -2230,7 +2249,7 @@ export default function WebinarWatch({
         <header className={styles.header}>
           <p className={styles.eyebrow}>
             <span className={styles.eyebrowDot} aria-hidden="true" />
-            Limited-time briefing
+            {label}
           </p>
           <h1 className={styles.title}>{initialData.title}</h1>
           <p className={styles.subtitle}>Welcome, {initialData.firstName}. Hosted by Rob Booker.</p>
@@ -2572,7 +2591,7 @@ export default function WebinarWatch({
       </main>
 
       <p className={styles.srOnly} aria-live="polite">
-        {showOffer ? "Ready to join the Booker Stock Club?" : ""}
+        {showOffer ? offerHeading : ""}
       </p>
 
       {showOffer && media.offerUrl && (
@@ -2583,7 +2602,8 @@ export default function WebinarWatch({
           aria-label="Booker Stock Club offer"
         >
           <div className={styles.offerDrawerInner}>
-            <h2 className={styles.offerDrawerHeading}>Ready to join the Booker Stock Club?</h2>
+            <h2 className={styles.offerDrawerHeading}>{offerHeading}</h2>
+            {media.offerNotice && <p className={styles.offerDrawerText}>{media.offerNotice.text}</p>}
             <button
               type="button"
               className={`${styles.primaryButton} ${styles.offerDrawerButton}`}
@@ -2592,6 +2612,7 @@ export default function WebinarWatch({
             >
               {media.offerLabel}
             </button>
+            {media.offerNotice && <p className={styles.offerDrawerTerms}>{media.offerNotice.terms}</p>}
           </div>
         </section>
       )}
