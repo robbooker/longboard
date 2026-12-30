@@ -16,15 +16,24 @@ export type Write=(command:unknown)=>Promise<void>;
 export const today=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"America/New_York"});
 export const money=(v?:number|null)=>v==null?"Price not available":Number(v).toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2});
 export const day=(d:string,long=false)=>d?new Date(d).toLocaleDateString("en-US",{timeZone:"UTC",weekday:long?"long":"short",month:"short",day:"numeric",year:long?undefined:"numeric"}):"";
-export const outcome=(t:Trade)=>pending(t)?"Open put":t.status==="assigned"?"Shares held":t.status==="closed"?"Shares sold":t.put_exit_price!=null?"Bought back":"Premium kept";
+export const outcome=(t:Trade)=>pending(t)?"Open "+t.side:t.status==="called"?"Called away":t.status==="assigned"?"Shares held":t.status==="closed"?"Shares sold":t.put_exit_price!=null?(t.side==="call"?"Call bought back":"Bought back"):t.side==="call"?"Call premium kept":"Premium kept";
 
 export function Gain({n}:{n:number|null}){
   if(n==null) return <>Price not available</>;
   return <strong className={n<0?s.loss:n>0?s.gain:undefined}>{n<0?"−":n>0?"+":""}{money(Math.abs(n))}</strong>;
 }
+const summary=(h:{count:number;basis:number|null;even:number|null})=>h.count?h.count+" shares, basis "+money(h.basis)+", break-even "+money(h.even):"No shares";
+export function CallImpact({p,call}:{p:Position;call:Terms}){
+  const {expires,called,total}=p.call(call);
+  return <div className={s.impact}>
+    <b>What this does to your {p.symbol}</b>
+    <p>Now · {summary(p)}</p>
+    <p>If it expires · {summary(expires)}</p>
+    <p>If they are called away · {shares(call)} shares sold at {money(call.strike)}. {called.count?"You keep "+summary(called):<>No shares left, <Gain n={total}/> since you got them</>}</p>
+  </div>;
+}
 export function Impact({p,puts}:{p:Position;puts:Terms[]}){
   const {expires,assigned}=p.scenario(puts);
-  const summary=(h:typeof expires)=>h.count?h.count+" shares, basis "+money(h.basis)+", break-even "+money(h.even):"No shares";
   return <div className={s.impact}>
     <b>What this does to your {p.symbol}</b>
     <p>Now · {summary(p)}</p>

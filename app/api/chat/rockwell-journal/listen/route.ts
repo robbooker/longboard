@@ -40,7 +40,7 @@ export function POST(req: NextRequest) {
       if (!file.size || file.size > 8000000 || !/^audio\/(webm|mp4|ogg|wav|mpeg)$/.test(type)) {
         return json({error:"Try a shorter recording or type instead."},400);
       }
-      const hint = "Stock options plan, cash-secured puts. " + symbols.map(t => [t.symbol,t.company].join(" ")).join(", ");
+      const hint = "Stock options plan, cash-secured puts, covered calls. " + symbols.map(t => [t.symbol,t.company].join(" ")).join(", ");
       const bytes = new Uint8Array(await file.arrayBuffer());
       text = await transcribeVoice(bytes,fetch,{type,name:"voice."+type.slice(6)},hint.slice(0,3000)).catch(() => "");
       if (text === "No speech could be recognized.") text = "";

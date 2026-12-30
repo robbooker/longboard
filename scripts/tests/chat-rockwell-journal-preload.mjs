@@ -5,7 +5,7 @@ globalThis.fetch=async(input,init)=>{
   const url=String(input?.url??input);
   if(url.startsWith("https://api.openai.com/"))return Response.json({text:words});
   if(url.startsWith("https://api.anthropic.com/")){
-    const trade={symbol:"AAAA",company:null,strike:85,expiration:"2099-12-31",premium:2.7,
+    const trade={symbol:"AAAA",side:"put",company:null,strike:85,expiration:"2099-12-31",premium:2.7,
       contracts:null,roi_percent:null,earnings_trade:null,notes:"Sample notes.",
       missing:["company","contracts","earnings_trade","roi_percent"],unsure:[{field:"premium",reason:"Check the cents."}],
       evidence:{strike:"85",expiration:"2099-12-31",premium:"2.70",contracts:null,roi_percent:null}};

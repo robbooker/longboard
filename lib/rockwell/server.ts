@@ -36,6 +36,7 @@ export async function pages<T>(read:(from:number,to:number)=>PromiseLike<{data:u
 const date=z.iso.date();
 const price=z.number().min(0).lt(100000000).refine(n=>Number(n.toFixed(4))===n);
 const fields=z.object({
+  side:z.enum(["put","call"]).default("put"),
   meeting_date:date,symbol:z.string().regex(/^[A-Z][A-Z.\-]{0,9}$/),company:z.string().max(200).nullable().optional(),
   expiration:date,strike:price.refine(n=>n>0),premium:price,contracts:z.int().min(1).max(1000),
   earnings_trade:z.boolean(),roi_percent:z.number().nullable(),notes:z.string().max(32000)
@@ -45,6 +46,7 @@ export const command=z.discriminatedUnion("action",[
   z.object({action:z.literal("add"),fields,key:z.uuid(),words:z.string().max(32000)}),
   z.object({action:z.literal("edit"),fields,rows:rows.length(1)}),
   z.object({action:z.enum(["expired","assigned","reopen","remove","undo"]),rows:rows.length(1)}),
+  z.object({action:z.literal("called"),rows:rows.length(1),date}),
   z.object({action:z.literal("buyback"),rows:rows.length(1),price,date}),
   z.object({action:z.literal("sell"),rows,price,date,notes:z.string().max(32000)}),
   z.object({action:z.literal("recording"),meeting_date:date,updated_at:z.iso.datetime({offset:true}).nullable(),
