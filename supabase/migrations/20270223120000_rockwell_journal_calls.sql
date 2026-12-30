@@ -17,8 +17,8 @@ alter table public.rockwell_journal_trades
  add constraint rockwell_journal_trades_called_by_closed check(called_by is null or status='closed');
 create index rockwell_called on public.rockwell_journal_trades(called_by) where called_by is not null;
 
--- Every open call has its shares by the day it expires: no call without them, and no shares sold from under
--- one. Shares assigned by hand may have come before their put's expiration date.
+-- Every open call has its shares: no call without them, and none sold from under one. Shares come after the
+-- close on the day their put expires, so they are there for a call that ends on a later day.
 create function public.rockwell_journal_covered(stocks text[])
 returns void language plpgsql security definer set search_path = pg_catalog, public as $$
 begin
@@ -26,7 +26,7 @@ begin
    and (select sum(contracts) from public.rockwell_journal_trades where deleted_at is null and symbol=c.symbol
           and side='call' and status in ('planned','open') and expiration<=c.expiration)
      > (select coalesce(sum(contracts),0) from public.rockwell_journal_trades where deleted_at is null and symbol=c.symbol
-          and status='assigned' and (expiration<=c.expiration or settlement_source='manual'))) then
+          and status='assigned' and expiration<c.expiration)) then
    raise exception 'journal_uncovered' using errcode='23514';
  end if;
 end $$;
@@ -162,7 +162,7 @@ begin
      -- The oldest shares go first, sold at the strike. A lot larger than the call is split and the rest stays, in its place.
      need:=old_row.contracts;
      for lot in select * from public.rockwell_journal_trades where deleted_at is null and symbol=old_row.symbol and status='assigned'
-       and (expiration<=changed.closed_at or settlement_source='manual') order by expiration,created_at,id for update loop
+       and expiration<changed.closed_at order by expiration,created_at,id for update loop
        exit when need=0;
        if lot.contracts>need then
          rest:=lot;

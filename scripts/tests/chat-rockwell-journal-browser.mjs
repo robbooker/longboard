@@ -197,7 +197,8 @@ try{
   await has(p,"Open calls");
   await sql("update rockwell_journal_trades set deleted_at=now() where side='call'");
   await p.reload({waitUntil:"domcontentloaded"});
-  await has(p,"Shares held");
+  // The sale starts from the price now.
+  await has(p,"$90.00");
   await p.setViewport({width:390,height:844});
   await p.focus("[data-journal]");
   await press("First row");

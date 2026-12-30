@@ -131,13 +131,13 @@ it("sells the oldest shares at the strike when a call takes them, and gives them
   const log=(await db.query<{action:string;n:number}>("select action,count(*)::int n from rockwell_journal_log l join rockwell_journal_trades t on t.id=trade_id where t.symbol='CCCC' and action in ('called','split','reopen') group by 1 order by 1")).rows;
   expect(log).toEqual([{action:"called",n:3},{action:"reopen",n:2},{action:"split",n:1}]);
 });
-it("needs the shares by the day the call expires, and keeps a split lot in its place",async()=>{
-  // Shares that come on the 9th cannot cover a call that ends on the 8th, unless they came early by hand.
+it("needs shares that came before the day the call expires, and keeps a split lot in its place",async()=>{
+  // Shares come after the close on the 9th: too late for a call that ends that day, however they were assigned.
   const first=await held("EEEE",2,{meeting_date:"2026-01-05"}),second=await held("EEEE",1,{strike:60});
-  await expect(add({...call,symbol:"EEEE",meeting_date:"2026-01-06",expiration:"2026-01-08"})).rejects.toThrow("journal_uncovered");
+  await expect(add({...call,symbol:"EEEE",meeting_date:"2026-01-06",expiration:"2026-01-09"})).rejects.toThrow("journal_uncovered");
   const byHand=await add({symbol:"FFFF"});
   await act(byHand,"assigned");
-  await expect(add({...call,symbol:"FFFF",meeting_date:"2026-01-06",expiration:"2026-01-08"})).resolves.toBeGreaterThan(0);
+  await expect(add({...call,symbol:"FFFF",meeting_date:"2026-01-06",expiration:"2026-01-09"})).rejects.toThrow("journal_uncovered");
   for(const expiration of ["2026-01-16","2026-01-23"]){
     const id=await add({...call,symbol:"EEEE",expiration});
     // The rule for puts does not decide a call: 42.5 is above its strike.

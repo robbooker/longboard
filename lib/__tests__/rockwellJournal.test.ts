@@ -54,29 +54,18 @@ it("lowers break-even by a call's premium and shows both ways it can end",()=>{
   // A call from before these shares came is not theirs.
   expect(position([lot,{...call,meeting_date:"2025-12-30",expiration:"2026-01-02",status:"expired"}],"AAAA").even).toBe(91.3);
 });
-it("counts only shares that are there by the day the call expires",()=>{
-  const call:Trade={...lot,side:"call",id:9,meeting_date:"2026-01-06",expiration:"2026-01-09",strike:100,premium:1,status:"open"};
+it("counts only shares that came before the day the call expires",()=>{
+  const call:Trade={...lot,side:"call",id:9,meeting_date:"2026-01-12",expiration:"2026-01-15",strike:100,premium:1,status:"open"};
   const later:Trade={...put,status:"assigned",contracts:2};
   const p=position([later,lot],"AAAA");
-  expect([p.room("2026-01-08"),p.room("2026-01-09"),p.room("2026-01-16"),p.free]).toEqual([0,1,3,3]);
+  expect([p.room("2026-01-09"),p.room("2026-01-15"),p.room("2026-01-16"),p.room("2026-01-20"),p.free]).toEqual([0,1,1,3,3]);
   // An open call takes its place from the calls before it as well as after it.
-  expect(position([later,lot,{...call,expiration:"2026-01-16",contracts:3}],"AAAA").room("2026-01-09")).toBe(0);
-  expect(position([{...later,settlement_source:"manual"},lot],"AAAA").room("2026-01-08")).toBe(2);
-  // The newer shares are not there yet, so the preview leaves them.
-  expect(position([later,lot],"AAAA").call(call).called).toMatchObject({count:200,basis:82.2});
-});
-it("keeps a call's premium with shares that were assigned early",()=>{
-  const early:Trade={...lot,contracts:2,strike:50,premium:0,settlement_source:"manual"};
-  const call:Trade={...lot,side:"call",id:9,meeting_date:"2026-01-08",strike:50,premium:1,status:"open"};
-  const shown=position([early,call],"AAAA").call(call);
-  expect(shown).toMatchObject({expires:{even:49.5},called:{count:100,even:49}});
-  expect(position([early,{...call,status:"expired"}],"AAAA").even).toBe(49.5);
-  const gone=[{...early,contracts:1,status:"closed" as const,closed_at:"2026-01-09",close_price:50,called_by:9},{...early,id:10,contracts:1},
-    {...call,status:"called" as const,closed_at:"2026-01-09"}];
-  expect(position(gone,"AAAA")).toMatchObject({count:100,even:49});
-  // Other shares sold on the day these came take their call with them.
-  const old:Trade={...lot,id:20,expiration:"2026-01-02",status:"closed",closed_at:"2026-01-09",close_price:95};
-  expect(position([old,{...lot,settlement_source:null},{...call,status:"expired"}],"AAAA").even).toBe(91.3);
+  expect(position([later,lot,{...call,expiration:"2026-01-23",contracts:3}],"AAAA").room("2026-01-15")).toBe(0);
+  // Only the older lot can cover it, though three are held.
+  const open=position([later,lot,call],"AAAA");
+  expect([open.free,open.spare(lot),open.spare(later)]).toEqual([2,false,true]);
+  // The newer shares are not there yet, so the preview leaves them, and they start afresh.
+  expect(open.call(call).called).toMatchObject({count:200,basis:82.2,even:82.2});
 });
 it("takes the oldest shares first, splits a larger lot, and matches what is then recorded",()=>{
   const older:Trade={...lot,contracts:2};
