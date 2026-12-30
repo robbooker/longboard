@@ -12,6 +12,7 @@ export type Trade = Terms & {
   settlement_source: "manual" | "expiration_close" | null;
   /** Shares sold because a call took them: that call. */
   called_by?: number | null;
+  created_at?: string;
 };
 export type Quotes = Record<string, {price: number; time: number}>;
 export const pending = (t: Trade) => t.status === "planned" || t.status === "open";
@@ -47,6 +48,11 @@ export const finished = (t:Trade) => t.status === "closed" || t.status === "expi
 export const result = (t:Trade) => finished(t) ? dollars(resultTicks(t)) : null;
 
 // An early assignment brings the shares before the expiration date.
+// Shares assigned by hand may be there before that. The oldest go first, as in change_rockwell_journal.
+const readyBy = (day: string) => (t: Trade) => t.expiration<=day || t.settlement_source==="manual";
+const oldest = (a:Trade,b:Trade) => a.expiration.localeCompare(b.expiration) ||
+  Date.parse(a.created_at??"0")-Date.parse(b.created_at??"0") || a.id-b.id;
+const contracts = (rows: Trade[]) => rows.reduce((n,t)=>n+t.contracts,0);
 const arrived = (t:Trade) => t.closed_at && t.closed_at<t.expiration ? t.closed_at : t.expiration;
 function holding(lots: Terms[], earned: bigint) {
   const count = lots.reduce((n,t)=>n+shares(t),0);
@@ -60,33 +66,40 @@ export function position(history: Trade[], symbol: string, price?: number) {
   const puts = open.filter(isPut), calls = open.filter(t=>!isPut(t));
   const past = rows.filter(finished).sort((a,b)=>resultDate(a).localeCompare(resultDate(b)) || a.id-b.id);
   // Shares are sold while the market is open and assigned after it closes. Only shares sold on the
-  // day they came must have come first.
+  // day they came must have come first, and with them the rest of that early assignment.
+  const early = new Set(rows.filter(t=>t.called_by && t.closed_at!<=t.expiration).map(t=>t.expiration));
   const events = rows.filter(t=>t.status==="assigned" || t.status==="closed").flatMap(t=>[
-    {t,day:arrived(t),step:t.closed_at && t.closed_at<=t.expiration ? 0 : 2,delta:shares(t)},
+    {t,day:arrived(t),step:(t.closed_at && t.closed_at<=t.expiration) || early.has(t.expiration) ? 0 : 2,delta:shares(t)},
     ...(t.closed_at ? [{t,day:t.closed_at,step:1,delta:-shares(t)}] : [])
   ]).sort((a,b)=>a.day.localeCompare(b.day) || a.step-b.step);
-  let start = "", count = 0, run = new Set<number>();
+  let start = "", count = 0, run = new Set<number>(), last = "", anew = false;
   for (const e of events) {
-    if (!count) { start=e.day; run=new Set(); }
+    if (!count) { start=e.day; run=new Set(); anew=last===start; }
     count+=e.delta;
     run.add(e.t.id);
+    if (e.delta<0) last=e.day;
   }
-  const included = past.filter(t=>count && (t.status==="closed" ? run.has(t.id) : resultDate(t)>start));
+  const included = past.filter(t=>count && (t.status==="closed" ? run.has(t.id) :
+    t.status==="called" ? rows.some(lot=>lot.called_by===t.id && run.has(lot.id)) :
+    // A call that ended the day these shares came was sold on them, unless others were sold that day.
+    resultDate(t)>start || (t.side==="call" && resultDate(t)===start && !anew)));
   const earned=sum(included,resultTicks);
   const value=price==null ? null : ticks(price)*BigInt(count);
-  /** Contracts that could still be sold against the shares. */
-  const free = count/100 - calls.reduce((n,t)=>n+t.contracts,0);
-  return {symbol, lots, puts, calls, free, past, included, price, ...holding(lots,earned),
+  /** Contracts that could still be sold against the shares, expiring that day. */
+  const room = (day: string) => Math.min(...[day,...calls.map(t=>t.expiration).filter(d=>d>day)]
+    .map(d=>contracts(lots.filter(readyBy(d)))-contracts(calls.filter(t=>t.expiration<=d))));
+  const free = room("9999-12-31");
+  return {symbol, lots, puts, calls, room, free, past, included, price, ...holding(lots,earned),
     value:value==null?null:dollars(value), gain:value==null?null:dollars(value-sum(lots,cost)),
     scenario(next: Terms[]) {
       return {expires:holding(lots,earned+sum(next,creditTicks)), assigned:holding([...lots,...next],earned)};
     },
-    /** A call that takes shares takes the oldest first, as change_rockwell_journal does. */
     call(t: Terms) {
       const kept = earned+creditTicks(t);
       let left = t.contracts, sale = BigInt(0);
-      const rest = [...lots].sort((a,b)=>a.expiration.localeCompare(b.expiration) || a.id-b.id).flatMap(lot=>{
-        const gone = Math.min(left,lot.contracts);
+      const ready = readyBy(t.expiration);
+      const rest = [...lots].sort(oldest).flatMap(lot=>{
+        const gone = ready(lot) ? Math.min(left,lot.contracts) : 0;
         left -= gone;
         sale += capital({...t,contracts:gone})-cost({...lot,contracts:gone});
         return gone<lot.contracts ? [{...lot,contracts:lot.contracts-gone}] : [];

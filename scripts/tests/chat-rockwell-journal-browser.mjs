@@ -218,4 +218,10 @@ try{
   await p.waitForSelector("[data-journal] aside",{hidden:true});
   assert.equal((await sql("select id from rockwell_journal_trades where deleted_at is null")).length,2);
   assert.deepEqual(await sql("select side,status,called_by from rockwell_journal_trades where side='call' or called_by is not null"),[{side:"call",status:"open",called_by:null}]);
+}catch(error){
+  for(const [i,page] of (await browser.pages()).entries()){
+    console.error("Failed at",page.url(),await page.evaluate(()=>document.querySelector("dialog[open]")?.innerText??document.querySelector("[data-journal]")?.innerText.slice(0,1500)).catch(()=>""));
+    await page.screenshot({path:join(shots,"failed-"+i+".png")}).catch(()=>{});
+  }
+  throw error;
 }finally{await browser.close();}

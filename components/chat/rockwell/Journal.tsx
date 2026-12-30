@@ -143,6 +143,8 @@ export default function Journal(){
   }
   function info(t:Trade){
     const r=result(t);
+    // Shares an open call may take can't be sold or undone from under it.
+    const promised=t.status==="assigned"&&t.contracts>book.positions.find(p=>p.symbol===t.symbol)!.free;
     return <>
       <p>{day(t.meeting_date)} · {t.contracts} × {money(t.strike)} {t.side} · {day(t.expiration)} · {outcome(t)} {r!=null&&<Gain n={r}/>}</p>
       <p>{money(t.premium)} per share · {money(credit(t))} credit · {t.side==="call"?money(difference(t.strike,-t.premium))+" a share if called away":money(breakEven(t))+" break-even"} · {t.roi_percent==null?"about "+Math.round(rate(t)):rate(t)}% a year {t.earnings_trade&&" · Earnings trade"}</p>
@@ -151,7 +153,7 @@ export default function Journal(){
       <p>{t.notes}</p>
       {admin&&<div><button onClick={()=>edit(t)}>Edit</button>
         {pending(t)&&<>{tool("buyback",[t])}{t.expiration<=today()&&tool("expired",[t])}{tool(t.side==="call"?"called":"assigned",[t])}</>}
-        {t.status==="assigned"&&tool("sell",[t])}{!pending(t)&&!t.called_by&&tool("reopen",[t])}{t.status!=="called"&&!t.called_by&&tool("remove",[t])}</div>}
+        {t.status==="assigned"&&!promised&&tool("sell",[t])}{!pending(t)&&!t.called_by&&!promised&&tool("reopen",[t])}{t.status!=="called"&&!t.called_by&&!promised&&tool("remove",[t])}{promised&&<p>An open call needs these shares.</p>}</div>}
       <Chart trade={t}/>
     </>;
   }
@@ -240,7 +242,7 @@ export default function Journal(){
       {held.length?<Head labels={heldColumns}/>:<p>No shares held.</p>}
       {held.map(p=><Line key={p.symbol} labels={heldColumns} open={item===p.symbol} toggle={()=>go(view,item===p.symbol?undefined:p.symbol)}
         values={[p.symbol,<Gain key="gain" n={p.gain}/>,money(p.even),quote(p.symbol),p.count,money(p.basis)]}>
-        {tool("sell",p.lots)}
+        {p.free>0?tool("sell",p.lots):admin&&<p>Every share has an open call.</p>}
         {admin&&p.free>0&&<button onClick={()=>edit({call:{symbol:p.symbol,side:"call",contracts:String(p.free)}})}>Add a sold call</button>}
         <h3>Lots held</h3>
         {p.lots.map(t=><div key={t.id}><button onClick={()=>toggle(t)} aria-expanded={selected(t)}>{day(t.expiration)} · {shares(t)} shares at {money(breakEven(t))}</button>{selected(t)&&info(t)}</div>)}

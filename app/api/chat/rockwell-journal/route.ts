@@ -1,7 +1,7 @@
 import {after,NextRequest} from "next/server";
 import {journalRoute,table,json,pages,command,change,chart,unavailable} from "@/lib/rockwell/server";
 
-const columns="id,version,side,called_by,symbol,meeting_date,strike,expiration,premium,contracts,status,earnings_trade,roi_percent,put_exit_price,close_price,closed_at,close_notes,locked_profit,profit_locked_price,profit_locked_at,settlement_source,notes";
+const columns="id,version,created_at,side,called_by,symbol,meeting_date,strike,expiration,premium,contracts,status,earnings_trade,roi_percent,put_exit_price,close_price,closed_at,close_notes,locked_profit,profit_locked_price,profit_locked_at,settlement_source,notes";
 export function GET(req:NextRequest){
   return journalRoute(req,false,async ({db,admin,actor})=>{
     const [trades,meetings]=await Promise.all([

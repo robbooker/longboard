@@ -36,7 +36,7 @@ export async function pages<T>(read:(from:number,to:number)=>PromiseLike<{data:u
 const date=z.iso.date();
 const price=z.number().min(0).lt(100000000).refine(n=>Number(n.toFixed(4))===n);
 const fields=z.object({
-  side:z.enum(["put","call"]).default("put"),
+  side:z.enum(["put","call"]).optional(),
   meeting_date:date,symbol:z.string().regex(/^[A-Z][A-Z.\-]{0,9}$/),company:z.string().max(200).nullable().optional(),
   expiration:date,strike:price.refine(n=>n>0),premium:price,contracts:z.int().min(1).max(1000),
   earnings_trade:z.boolean(),roi_percent:z.number().nullable(),notes:z.string().max(32000)

@@ -5,7 +5,7 @@ import {estimatedRate} from "./journal";
 import {calendar,ended} from "./calendar";
 
 const numeric=["strike","expiration","premium","contracts","roi_percent"] as const;
-const names=z.enum(["symbol","company","earnings_trade",...numeric]);
+const names=z.enum(["symbol","side","company","earnings_trade",...numeric]);
 const quote=z.string().min(1).nullable();
 const reading=z.object({
   symbol:z.string().regex(/^[A-Z][A-Z.\-]{0,9}$/).nullable(),company:quote,side:z.enum(["put","call"]),

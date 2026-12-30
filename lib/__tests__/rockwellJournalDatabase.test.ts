@@ -120,6 +120,7 @@ it("sells the oldest shares at the strike when a call takes them, and gives them
   for(const [row,op] of [[old,"reopen"],[old,"remove"],[id,"remove"]] as const)await expect(act(row,op)).rejects.toThrow("journal_undo");
   await expect(edit(id,{...call,symbol:"CCCC",contracts:1})).rejects.toThrow("journal_undo");
   await expect(edit(id,{...call,symbol:"CCCC",contracts:2,strike:41})).rejects.toThrow("journal_undo");
+  await expect(edit(old,{symbol:"CCCC",contracts:2,expiration:"2026-01-23"})).rejects.toThrow("journal_undo");
   expect(await edit(id,{...call,symbol:"CCCC",contracts:2,premium:.9})).toMatchObject({status:"called",premium:"0.9000"});
   expect(await act(id,"reopen")).toMatchObject({status:"open",sold:null,settlement_source:null,profit_locked_price:null});
   expect((await shares("CCCC")).map(t=>[t.id,t.status,t.contracts,t.called_by])).toEqual([[old,"assigned",2,null],[newer,"assigned",1,null],[rest,"assigned",1,null]]);
@@ -129,6 +130,32 @@ it("sells the oldest shares at the strike when a call takes them, and gives them
   expect(await act(id,"called",{date:"2026-01-14"})).toMatchObject({status:"called",sold:"2026-01-14",settlement_source:"manual"});
   const log=(await db.query<{action:string;n:number}>("select action,count(*)::int n from rockwell_journal_log l join rockwell_journal_trades t on t.id=trade_id where t.symbol='CCCC' and action in ('called','split','reopen') group by 1 order by 1")).rows;
   expect(log).toEqual([{action:"called",n:3},{action:"reopen",n:2},{action:"split",n:1}]);
+});
+it("needs the shares by the day the call expires, and keeps a split lot in its place",async()=>{
+  // Shares that come on the 9th cannot cover a call that ends on the 8th, unless they came early by hand.
+  const first=await held("EEEE",2,{meeting_date:"2026-01-05"}),second=await held("EEEE",1,{strike:60});
+  await expect(add({...call,symbol:"EEEE",meeting_date:"2026-01-06",expiration:"2026-01-08"})).rejects.toThrow("journal_uncovered");
+  const byHand=await add({symbol:"FFFF"});
+  await act(byHand,"assigned");
+  await expect(add({...call,symbol:"FFFF",meeting_date:"2026-01-06",expiration:"2026-01-08"})).resolves.toBeGreaterThan(0);
+  for(const expiration of ["2026-01-16","2026-01-23"]){
+    const id=await add({...call,symbol:"EEEE",expiration});
+    // The rule for puts does not decide a call: 42.5 is above its strike.
+    expect((await act(id,"settle",{price:42.5,status:"expired"})).status).toBe("called");
+  }
+  expect((await shares("EEEE")).map(t=>[t.id===second,t.status])).toEqual([[false,"closed"],[true,"assigned"],[false,"closed"]]);
+  expect((await read(first)).contracts).toBe(1);
+});
+it("keeps the side when an older screen saves without it",async()=>{
+  await held("GGGG");
+  const id=await add({...call,symbol:"GGGG"});
+  expect(await edit(id,{...call,symbol:"GGGG",side:undefined,notes:"From an old tab"})).toMatchObject({side:"call",notes:"From an old tab"});
+  // A save whose answer was lost is still found, though its call now has all the shares.
+  const key=crypto.randomUUID();
+  await held("HHHH");
+  const save=()=>change({action:"add",key,words:"",fields:{...base,...call,symbol:"HHHH"}});
+  const [saved]=await save();
+  expect(await save()).toEqual([{...saved,retry:true}]);
 });
 it("decides a corrected call again, and keeps put and call apart once decided",async()=>{
   await held("DDDD");

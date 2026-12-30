@@ -9,14 +9,16 @@ import s from "./Journal.module.css";
 const labels:Record<Field,string>={symbol:"Stock",side:"Put or call",strike:"Strike",expiration:"Expires",premium:"Premium per share",contracts:"Contracts",meeting_date:"Meeting date",roi_percent:"Yearly rate (%)",earnings_trade:"Earnings trade",notes:"Notes"};
 type Draft={words:string;text:string;cards:Card[]};
 const empty:Draft={words:"",text:"",cards:[]};
-// A draft from before calls existed says neither.
 const sideOf=(v:Values)=>v.side==="call"?"call":"put";
-/** What keeps a call from being logged: every contract needs 100 shares that no other open call uses. */
+// A draft from before calls existed holds only puts.
+const upgrade=(d:Draft):Draft=>({...d,cards:d.cards.map(c=>({...c,values:{...c.values,side:c.values.side??"put"},heard:c.heard&&{...c.heard,side:c.heard.side??"put"}}))});
+/** Every contract needs 100 shares that no other open call uses. The server decides: this may be a save it already has. */
 function uncovered(v:Values,rows:Trade[],edit?:Trade){
   if(sideOf(v)==="put"||!v.symbol||(edit&&!pending(edit)))return "";
-  const {count,free}=position(rows.filter(r=>r.id!==edit?.id),v.symbol);
+  const {count,room}=position(rows.filter(r=>r.id!==edit?.id),v.symbol);
+  const free=room(v.expiration||"9999-12-31");
   if(+v.contracts<=free)return "";
-  return !count?"You don't hold "+v.symbol+" shares.":free<=0?"Your "+count+" shares already have open calls.":"Your shares cover "+free+" more contract"+(free===1?"":"s")+".";
+  return !count?"You don't hold "+v.symbol+" shares.":free<=0?"No "+v.symbol+" shares are free for it. Check the open calls and the date.":"Your shares cover "+free+" more contract"+(free===1?"":"s")+".";
 }
 function terms(v:Values):Terms|null{
   if(!/^[A-Z][A-Z.\-]{0,9}$/.test(v.symbol)||!(+v.strike>0)||!v.expiration||!v.meeting_date||v.expiration<v.meeting_date||marketClosed(v.expiration)||
@@ -29,7 +31,7 @@ function Fields({c,update,rows,edit}:{c:Card;update:(patch:Partial<Values>)=>voi
   const trade=terms(v);
   const short=uncovered(v,rows,edit);
   const market=h?.market;
-  const same=h&&v.symbol===h.symbol&&side===(h.side??"put")&&+v.strike===h.strike&&v.expiration===h.expiration;
+  const same=h&&v.symbol===h.symbol&&side===h.side&&+v.strike===h.strike&&v.expiration===h.expiration;
   function issue(field:Field){
     if(!v[field] && !["notes","roi_percent"].includes(field)) return "Please fill this in.";
     if(field==="expiration"&&v.expiration<v.meeting_date) return "Expires before the meeting.";
@@ -90,10 +92,10 @@ export default function Entry({user,rows,edit,start,write,close}:{user:string;ro
   const [draft,set]=useState<Draft>(()=>{
     if(edit)return {...empty,cards:[card(today(),edit)]};
     let kept=empty;
-    try{kept=JSON.parse(localStorage.getItem(storage)||"null")??empty;}catch{/* Start empty. */}
+    try{kept=upgrade(JSON.parse(localStorage.getItem(storage)||"null")??empty);}catch{/* Start empty. */}
     if(!start)return kept;
     const blank=card(today());
-    return {...kept,cards:[{...blank,values:{...blank.values,...start},manual:start},...kept.cards]};
+    return {...kept,cards:[{...blank,values:{...blank.values,...start},manual:{symbol:start.symbol,side:start.side}},...kept.cards]};
   });
   const {words,cards,text}=draft;
   // Opened and closed again without a change: nothing to ask about.
@@ -183,7 +185,7 @@ export default function Entry({user,rows,edit,start,write,close}:{user:string;ro
           {(words||edit?.raw_transcript)&&<details><summary>Words as heard</summary><p>{words||edit?.raw_transcript}</p>
             {c.heard&&Object.entries(c.heard.evidence).map(([k,v])=>v&&<p key={k}>{labels[k as Field]} · {v}</p>)}</details>}
           {duplicate===c.key&&<p role="alert">This meeting already has that stock, strike and expiration. Save another?</p>}
-          <button className={s.primary} disabled={!!busy||!terms(c.values)||!!uncovered(c.values,rows,edit)} onClick={()=>save(c)}>{busy===c.key?"Saving...":duplicate===c.key?"Save anyway":edit?"Save changes":"Save trade"}</button>
+          <button className={s.primary} disabled={!!busy||!terms(c.values)} onClick={()=>save(c)}>{busy===c.key?"Saving...":duplicate===c.key?"Save anyway":edit?"Save changes":"Save trade"}</button>
         </section>)}
         {!edit&&<><button disabled={!!busy} onClick={()=>show(true)}>Add more</button><button disabled={!!busy} onClick={()=>ask("reset")}>Start over</button></>}
       </>}

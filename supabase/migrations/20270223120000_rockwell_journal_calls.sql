@@ -17,12 +17,16 @@ alter table public.rockwell_journal_trades
  add constraint rockwell_journal_trades_called_by_closed check(called_by is null or status='closed');
 create index rockwell_called on public.rockwell_journal_trades(called_by) where called_by is not null;
 
--- Every open call has its shares: no call without them, and no shares sold from under a call.
+-- Every open call has its shares by the day it expires: no call without them, and no shares sold from under
+-- one. Shares assigned by hand may have come before their put's expiration date.
 create function public.rockwell_journal_covered(stocks text[])
 returns void language plpgsql security definer set search_path = pg_catalog, public as $$
 begin
- if exists(select 1 from public.rockwell_journal_trades where deleted_at is null and symbol=any(stocks) group by symbol
-   having coalesce(sum(contracts) filter(where side='call' and status in ('planned','open')),0)>coalesce(sum(contracts) filter(where status='assigned'),0)) then
+ if exists(select 1 from public.rockwell_journal_trades c where deleted_at is null and symbol=any(stocks) and side='call' and status in ('planned','open')
+   and (select sum(contracts) from public.rockwell_journal_trades where deleted_at is null and symbol=c.symbol
+          and side='call' and status in ('planned','open') and expiration<=c.expiration)
+     > (select coalesce(sum(contracts),0) from public.rockwell_journal_trades where deleted_at is null and symbol=c.symbol
+          and status='assigned' and (expiration<=c.expiration or settlement_source='manual'))) then
    raise exception 'journal_uncovered' using errcode='23514';
  end if;
 end $$;
@@ -43,6 +47,7 @@ declare
  lot public.rockwell_journal_trades;
  rest public.rockwell_journal_trades;
  need int;
+ outcome text;
  stocks text[] := '{}';
 begin
  if op='recording' then
@@ -93,13 +98,15 @@ begin
       or (old_row.deleted_at is not null) <> (op='undo') then raise exception 'journal_conflict'; end if;
    changed:=old_row;
    stocks:=stocks||old_row.symbol;
+   -- A call goes by its own rule, whoever settles it.
+   outcome:=case when old_row.side='put' then command->>'status' when (command->>'price')::numeric>old_row.strike then 'called' else 'expired' end;
    if op='edit' then fields.side:=coalesce(fields.side,old_row.side); end if;
    -- A call and the shares it took are one result. They are undone together, on the call.
    if (old_row.called_by is not null and op in ('remove','reopen')) or (old_row.status='called' and op='remove')
      or (op='edit' and (
        (fields.side<>old_row.side and old_row.status not in ('planned','open'))
-       or ((old_row.called_by is not null or old_row.status='called') and (fields.symbol,fields.contracts) is distinct from (old_row.symbol,old_row.contracts))
-       or (old_row.status='called' and (fields.strike,fields.expiration) is distinct from (old_row.strike,old_row.expiration)))) then
+       or ((old_row.called_by is not null or old_row.status='called') and (fields.symbol,fields.contracts,fields.expiration) is distinct from (old_row.symbol,old_row.contracts,old_row.expiration))
+       or (old_row.status='called' and fields.strike<>old_row.strike))) then
      raise exception 'journal_undo' using errcode='23514';
    end if;
    if op='edit' then
@@ -146,16 +153,16 @@ begin
      end if;
      changed.status:='closed'; changed.closed_at:=(command->>'date')::date;
      changed.close_price:=(command->>'price')::numeric; changed.close_notes:=command->>'notes';
-   elsif (op='called' or (op='settle' and command->>'status'='called')) and old_row.side='call'
+   elsif (op='called' or (op='settle' and outcome='called')) and old_row.side='call'
      and old_row.status in ('planned','open') and old_row.settlement_source is null then
      changed.status:='called';
      changed.settlement_source:=case when op='settle' then 'expiration_close' else 'manual' end;
      changed.closed_at:=case when op='settle' then old_row.expiration else (command->>'date')::date end;
      if op='settle' then changed.profit_locked_price:=(command->>'price')::numeric; changed.profit_locked_at:=now(); end if;
-     -- The oldest shares go first, sold at the strike. A lot larger than the call is split and the rest stays.
+     -- The oldest shares go first, sold at the strike. A lot larger than the call is split and the rest stays, in its place.
      need:=old_row.contracts;
      for lot in select * from public.rockwell_journal_trades where deleted_at is null and symbol=old_row.symbol and status='assigned'
-       and (expiration<=changed.closed_at or settlement_source='manual') order by expiration,id for update loop
+       and (expiration<=changed.closed_at or settlement_source='manual') order by expiration,created_at,id for update loop
        exit when need=0;
        if lot.contracts>need then
          rest:=lot;
@@ -172,7 +179,7 @@ begin
      if need>0 then raise exception 'journal_uncovered' using errcode='23514'; end if;
    elsif op in ('assigned','expired','buyback','settle') and old_row.status in ('planned','open') and old_row.settlement_source is null then
      changed.settlement_source:=case when op='settle' then 'expiration_close' else 'manual' end;
-     changed.status:=case when op='settle' then command->>'status' when op='buyback' then 'expired' else op end;
+     changed.status:=case when op='settle' then outcome when op='buyback' then 'expired' else op end;
      if op='buyback' then
        changed.put_exit_price:=(command->>'price')::numeric;
        changed.closed_at:=(command->>'date')::date;
