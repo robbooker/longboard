@@ -79,7 +79,7 @@ export default function PayingMembers() {
                 href={`/admin/members?memberKey=${encodeURIComponent(m.memberKey)}`}>
                 <span>
                   <strong>{m.name || "No name"}</strong>
-                  {m.other.map(product => <span className={styles.tag} key={product} data-other-product>{product}</span>)}
+                  {m.other.map(product => <span className={styles.tag} key={product} data-other-product={product}>{product}</span>)}
                   <span className={styles.detail}>{m.email}</span>
                 </span>
                 <span>

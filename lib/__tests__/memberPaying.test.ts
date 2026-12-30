@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { otherProducts } from "@/lib/members/otherProducts";
+import { OTHER_PRODUCTS, otherProducts } from "@/lib/members/otherProducts";
 import { payingMembers, type Grant } from "@/lib/members/paying";
 import type { MemberPurchase } from "@/lib/members/types";
 import { GET } from "@/app/api/admin/members/paying/route";
@@ -127,10 +128,10 @@ describe("a buyer's other products", () => {
   const access = (person_id: string, entitlement_key: string, more = {}) => ({ person_id, entitlement_key, ends_at: null, revoked_at: null, ...more });
   const link = (lb_account_id: string, subject: string, revoked_at: string | null = null) => ({ lb_account_id, subject, revoked_at });
 
-  it("knows Longboard and Mastermind by the buyer's email or chat account, and the rest from access given by hand", async () => {
-    const people = [person("new", "club-1"), person("lb"), person("lb-chat", "club-2"), person("mm-link"), person("mm-direct", "club-3"), person("hand"), person("over"), person("lapsed"), person("plain")];
+  it("knows Longboard and Mastermind by the buyer's email, the team's list or their chat account, and the rest from access given by hand", async () => {
+    const people = [person("new", "club-1"), person("lb"), person("lb-chat", "club-2"), person("mm-link"), person("mm-direct", "club-3"), person("hand"), person("over"), person("lapsed"), person("plain"), person("mm-list"), person("lb-list")];
     const db = rowsDb({
-      profiles: [["p-lb", "lb"], ["p-mm", "mm-link"], ["p-lapsed", "lapsed"], ["p-plain", "plain"]].map(([id, who]) => ({ id, email: buyer(who).email })),
+      profiles: [["p-lb", "lb"], ["p-mm", "mm-link"], ["p-lapsed", "lapsed"], ["p-plain", "plain"], ["p-lb", "lb-list"]].map(([id, who]) => ({ id, email: buyer(who).email })),
       chat_accounts: [{ id: "club-1", longboard_user_id: null }, { id: "club-2", longboard_user_id: "p-other" }, { id: "club-3", longboard_user_id: null }],
       user_tags: [{ user_id: "p-lb", tag: "boardroom-cohort-1" }, { user_id: "p-other", tag: "boardroom-cohort-2" }, { user_id: "p-plain", tag: "beta" }],
       chat_provider_identities: [{ account_id: "club-3", subject: "s-direct", provider: "shortscout" }],
@@ -139,6 +140,7 @@ describe("a buyer's other products", () => {
         { subject: "s-mm", decision: "allow", membership_level: "mastermind" }, { subject: "s-direct", decision: "allow", membership_level: "mastermind" },
         { subject: "s-lapsed", decision: "deny", membership_level: null },
       ],
+      member_product_lists: [{ product: "ss-mastermind", email: buyer("mm-list").email }, { product: "ss-mastermind", email: buyer("lb-list").email }, { product: "ss-mastermind", email: "someone-else@example.test" }, { product: "another", email: buyer("plain").email }],
     });
     const grants = [
       access("hand", "ss-mastermind"), access("hand", "ic"), access("hand", "rockwell"), access("hand", "gainers"),
@@ -148,12 +150,12 @@ describe("a buyer's other products", () => {
     const found = await otherProducts(db as unknown as SupabaseClient, people, grants, now);
     expect(Object.fromEntries(found)).toEqual({
       new: [], lb: ["Longboard", "Rockwell"], "lb-chat": ["Longboard"], "mm-link": ["Mastermind"], "mm-direct": ["Mastermind"],
-      hand: ["Mastermind", "IC Short Sellers", "Rockwell"], over: [], lapsed: [], plain: [],
+      hand: ["Mastermind", "IC Short Sellers", "Rockwell"], over: [], lapsed: [], plain: [], "mm-list": ["Mastermind"], "lb-list": ["Longboard", "Mastermind"],
     });
   });
 
   it("fails rather than leave a tag out when a read fails", async () => {
-    const db = { from: () => ({ select() { return this; }, in: () => ({ data: null, error: { message: "down" } }) }) };
+    const db = { from: () => ({ select() { return this; }, eq() { return this; }, in: () => ({ data: null, error: { message: "down" } }) }) };
     await expect(otherProducts(db as unknown as SupabaseClient, [person("1")], [], now)).rejects.toThrow("members_unavailable");
   });
 
@@ -201,4 +203,11 @@ describe("GET paying members", () => {
     expect(data.members.filter((m: { other: string[] }) => m.other.length)).toMatchObject([{ memberKey: "mp:7", other: ["Longboard"] }]);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(60);
   });
+});
+
+it("gives every product's tag its own color on the paying members page", () => {
+  const css = readFileSync("components/members/PayingMembers.module.css", "utf8");
+  const colors = OTHER_PRODUCTS.map((product) => css.match(new RegExp(`\\.tag\\[data-other-product="${product}"\\] \\{ background: (#[0-9a-f]{6}); color: #[0-9a-f]{6}; \\}`))?.[1]);
+  expect(colors.every(Boolean)).toBe(true);
+  expect(new Set(colors).size).toBe(OTHER_PRODUCTS.length);
 });
