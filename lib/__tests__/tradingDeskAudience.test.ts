@@ -552,7 +552,7 @@ describe("Trading Desk routes follow the switch", () => {
     for (const member of deskMembers) expect(await apps(member)).toBe(true);
     for (const member of otherMembers) expect(await apps(member)).toBe(false);
     expect(await chatAppsFor(clubOnlyMember)).toEqual(["reader", "balloons", "superstar", "crossword", "free-willy", "project-5k"]);
-    expect(await chatAppsFor(longboardMember)).toEqual(["reader", "trading-desk", "balloons", "superstar", "crossword", "calendar", "free-willy", "project-5k", "big-trades"]);
+    expect(await chatAppsFor(longboardMember)).toEqual(["reader", "trading-desk", "live-chart", "balloons", "superstar", "crossword", "calendar", "free-willy", "project-5k", "big-trades"]);
     for (const refused of neverAllowed) expect(await apps(refused)).toBe(false);
     expect(await apps(rob)).toBe(true);
     expect(await apps(otherAdmin)).toBe(true);
