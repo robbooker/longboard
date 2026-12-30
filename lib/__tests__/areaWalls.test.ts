@@ -416,7 +416,7 @@ describe("the real repo", { timeout: 30_000 }, () => {
     }
   });
 
-  it("Membership and Billing: the Stripe and member files are inside, and the ways in are lib/memberAccess.ts and three named side windows", () => {
+  it("Membership and Billing: the Stripe and member files are inside, and the ways in are lib/memberAccess.ts and four named side windows", () => {
     const result = checkAreaWalls({ root, config });
     const billing = result.areas.find((area: { id: string }) => area.id === "billing");
     expect(billing.files).toEqual(
@@ -437,11 +437,13 @@ describe("the real repo", { timeout: 30_000 }, () => {
     );
     // Widening the doorway is a decision: it has to be made here as well as in areas.json.
     // unmatchedPurchases.ts: a read-only list of Stripe event ids and times (never who paid), for the watchdog alone.
+    // clubPricing.ts: the prices, the payment links and the renewal line, for the page after the briefing alone.
     // upgradeOffer.ts: the one read-only question about the Inner Circle upgrade, for the chat screen and the alert-trade route.
     // oneTapLinks.ts: a member's one-tap sign-in and unsubscribe links, for the club's Monday reminders alone.
-    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/members/unmatchedPurchases.ts", "lib/members/upgradeOffer.ts", "lib/members/oneTapLinks.ts"]);
+    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/members/unmatchedPurchases.ts", "lib/members/clubPricing.ts", "lib/members/upgradeOffer.ts", "lib/members/oneTapLinks.ts"]);
     const onlyFrom = (file: string) => billing.public.find((entry: { file: string }) => entry.file === file).onlyFrom;
     expect(onlyFrom("lib/members/unmatchedPurchases.ts")).toEqual(["lib/opsWatchdogServer.ts"]);
+    expect(onlyFrom("lib/members/clubPricing.ts")).toEqual(["components/webinar/WebinarEnded.tsx"]);
     expect(onlyFrom("lib/members/upgradeOffer.ts")).toEqual(["app/chat/page.tsx", "app/api/trading-desk/tradezero/alert/route.ts"]);
     expect(onlyFrom("lib/members/oneTapLinks.ts")).toEqual(["lib/club/mondayReminderStore.ts"]);
     // Nothing outside may import these, not even by an allowed crossing: the webhook, the Stripe client and event handling,

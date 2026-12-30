@@ -16,7 +16,7 @@ export interface WebinarConfig {
    * show "This briefing has ended" and new sign-ups are refused. Unset means it never closes.
    */
   closesAtIso?: string | null;
-  /** Shown once the premiere has started, e.g. "Available through January 2". Unset: not shown. */
+  /** Shown once the premiere has started, e.g. "Available through December 31". Unset: not shown. */
   availableThroughLabel?: string | null;
 }
 
@@ -49,8 +49,9 @@ export const SECOND_PAYCHECK_WEBINAR: WebinarConfig = {
   registrationOpen: true,
   googleTagId: "G-B2XNPMDPJT",
   metaPixelId: "1828127695082775",
-  // End of Saturday January 2, 2027, Eastern (midnight EST = 05:00 UTC on January 3).
-  closesAtIso: "2027-01-03T05:00:00Z",
+  // End of Thursday December 31, 2026, Eastern (midnight EST = 05:00 UTC on January 1), together with
+  // the $1 and $99 prices (Liz, 12-19; YEARLY_PRICES_FROM_ISO in lib/members/clubPricing.ts).
+  closesAtIso: "2027-01-01T05:00:00Z",
   // Liz 12-16: no "available through" date on the page or in emails (it takes the urgency away).
   availableThroughLabel: null,
 };
@@ -81,7 +82,7 @@ export function isBriefingOnDemand(config: Pick<WebinarConfig, "startsAtIso">, n
   return Number.isFinite(startMs) && now.getTime() >= startMs;
 }
 
-/** "Watch now · Available through January 2" (or just "Watch now"). */
+/** "Watch now · Available through December 31" (or just "Watch now"). */
 export function onDemandWhenLabel(config: Pick<WebinarConfig, "availableThroughLabel">): string {
   return config.availableThroughLabel ? `Watch now · Available through ${config.availableThroughLabel}` : "Watch now";
 }

@@ -1,0 +1,33 @@
+/**
+ * What the Booker Stock Club and the Inner Circle cost, and from when (Liz, 12-19):
+ *  - until the end of December 31, 2026, Eastern: $1 and $99, each paid once;
+ *  - from January 1, 2027: $99 and $299 a year, renewing. Whoever bought before keeps what they have.
+ *
+ * Everything on our side that names a price or sends someone to pay asks here, so it all changes at
+ * the same second. No database, no network. Turning the old links off in Stripe is done by hand.
+ */
+export const YEARLY_PRICES_FROM_ISO = "2027-01-01T05:00:00Z";
+
+/** The one-time Payment Links: the club for $1 (the same as the briefing's offer), and the Inner Circle alone for $99. */
+export const CLUB_PAYMENT_LINK = "https://buy.stripe.com/4gMeVd8iF3Vjdie0yy4Vy07";
+export const UPGRADE_PAYMENT_LINK = "https://buy.stripe.com/6oU8wP9mJgI55PM0yy4Vy08";
+/** The yearly Payment Links, made by Liz in Stripe. Null until we have them: then nobody is offered a button to pay. */
+export const YEARLY_CLUB_PAYMENT_LINK: string | null = null;
+export const YEARLY_UPGRADE_PAYMENT_LINK: string | null = null;
+
+export type ClubPricing = {
+  yearly: boolean;
+  clubPrice: string;
+  upgradePrice: string;
+  clubLink: string | null;
+  upgradeLink: string | null;
+};
+
+export function clubPricing(now: Date = new Date()): ClubPricing {
+  return now.getTime() >= Date.parse(YEARLY_PRICES_FROM_ISO)
+    ? { yearly: true, clubPrice: "$99 a year", upgradePrice: "$299 a year", clubLink: YEARLY_CLUB_PAYMENT_LINK, upgradeLink: YEARLY_UPGRADE_PAYMENT_LINK }
+    : { yearly: false, clubPrice: "$1", upgradePrice: "$99", clubLink: CLUB_PAYMENT_LINK, upgradeLink: UPGRADE_PAYMENT_LINK };
+}
+
+/** Said next to every yearly price, before anyone pays. */
+export const YEARLY_RENEWAL_LINE = "Renews automatically each year. Cancel anytime by emailing support@robbooker.com.";

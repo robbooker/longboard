@@ -340,6 +340,31 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
 
 });
 
+describe("the emails to someone who pays every year (from January 1, 2027)", () => {
+  const once = /for a dollar|one-time|One time|No annual renewal|No monthly fees|\$1\b/;
+  const link = "https://chat.example.test/join/club/welcome?t=x";
+  const january = new Date("2027-01-04T12:00:00Z");
+  it("say the yearly price and how to cancel, and nothing about paying once", () => {
+    const club = welcomeEmail("club", link, "Sam", "club", { billing: "yearly" });
+    const inner = welcomeEmail("club", link, "Sam", "inner-circle", { billing: "yearly" });
+    const upgrade = upgradeEmail("club", link, "Sam", "yearly");
+    expect(club.text).toContain("Your membership is $99 a year.");
+    expect(inner.text).toContain("Your Booker Stock Club membership is $99 a year, and your Inner Circle upgrade is $299 a year.");
+    expect(upgrade.text).toContain("Your Inner Circle upgrade is $299 a year.");
+    for (const mail of [club, inner, upgrade]) {
+      expect(mail.text).toMatch(/(It renews|Both renew) automatically each year\. You can cancel anytime by emailing support@robbooker\.com\./);
+      expect(mail.text).not.toMatch(once);
+      expect(mail.html).not.toMatch(once);
+    }
+  });
+  it("the P.S. names the price asked on the day it is sent, whoever gets it", () => {
+    const ps = { ps: true, promoUnsubscribe: promoUnsubscribeLinks("3f2b6c1e-8a4d-4c7e-9b1a-2d5e6f7a8b9c", "secret") };
+    expect(welcomeEmail("club", link, "Sam", "club", { ...ps, billing: "yearly", now: january }).text).toContain("It\u2019s $299 a year.");
+    expect(welcomeEmail("club", link, "Sam", "club", { ...ps, now: january }).text).toMatch(/for a dollar[\s\S]*It\u2019s \$299 a year\./);
+    expect(welcomeEmail("club", link, "Sam", "club", { ...ps, now: new Date("2027-01-01T04:59:00Z") }).text).toContain("It\u2019s $99. One time.");
+  });
+});
+
 describe("sending", () => {
   it("goes once for a person, with a working one-tap link", async () => {
     const person = await buyer();

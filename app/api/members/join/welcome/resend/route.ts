@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     const ps = await welcomePs(store, person.email, version);
     // The P.S. only with its opt-out link (welcomeEmail leaves it out without one).
     const promoUnsubscribe = ps ? promoUnsubscribeLinks(person.id) : null;
-    const sent = await resendMailer({ to: person.email, ...welcomeEmail("club", welcomeLinkTo(token, parseWelcomeNext(payload.next) ?? ""), person.name, version, { ps, promoUnsubscribe }) });
+    const sent = await resendMailer({ to: person.email, ...welcomeEmail("club", welcomeLinkTo(token, parseWelcomeNext(payload.next) ?? ""), person.name, version, { ps, promoUnsubscribe, billing: await store.billing(person.id) }) });
     if (!sent.ok) return json({ error: "email_unavailable" }, 503);
     return json({ sent: true });
   } catch {

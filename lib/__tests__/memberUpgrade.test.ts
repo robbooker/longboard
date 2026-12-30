@@ -1,14 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseJoinNext } from "@/lib/members/doors";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatEntitlements } from "@/lib/chatAccess";
 import { CHAT_APPS, INNER_CIRCLE_UPGRADE_ROW } from "@/lib/chatApps";
+import { clubPricing } from "@/lib/members/clubPricing";
 import { UPGRADE_LINK_FROM_APP } from "@/lib/members/welcome";
-import { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK, canSeeUpgradeRow, parseUpgradeRef, parseUpgradeSource, upgradeBuyUrl, upgradeReference, upgradeView, upgradeViewForChatUser, memberPersonIdForChatUser } from "@/lib/members/upgrade";
+import { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK, canSeeUpgradeRow, parseUpgradeRef, parseUpgradeSource, upgradeReference, upgradeView, upgradeViewForChatUser, memberPersonIdForChatUser } from "@/lib/members/upgrade";
 
 // The Inner Circle upgrade page's decision and its Stripe reference (Liz, 12-18).
 const PERSON = "3f2b6c1e-8a4d-4c7e-9b1a-2d5e6f7a8b9c";
 const CLUB = ["club-room", "gainers", "reader"];
+// Before the yearly prices: what the page sold until the end of December 31, Eastern.
+const ONCE = { price: "$99", yearly: false };
+const JOIN_ONCE = { state: "join_first", joinUrl: CLUB_PAYMENT_LINK, price: "$1", yearly: false };
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime("2026-12-30T12:00:00Z");
+});
+afterEach(() => void vi.useRealTimers());
 
 describe("the upgrade page's decision", () => {
   it("an Inner Circle holder sees no buy button", () => {
@@ -17,12 +26,22 @@ describe("the upgrade page's decision", () => {
   });
   it("a club member gets the Inner Circle-only link carrying only their record id and the source", () => {
     const view = upgradeView({ signedIn: true, keys: CLUB, personId: PERSON, source: "email" });
-    expect(view).toEqual({ state: "buy", buyUrl: `${UPGRADE_PAYMENT_LINK}?client_reference_id=icup_${PERSON}_email` });
-    expect(upgradeBuyUrl(PERSON, "app")).toBe(`${UPGRADE_PAYMENT_LINK}?client_reference_id=icup_${PERSON}_app`);
+    expect(view).toEqual({ state: "buy", buyUrl: `${UPGRADE_PAYMENT_LINK}?client_reference_id=icup_${PERSON}_email`, ...ONCE });
   });
   it("not a club member, or no member record: join the club first ($1 link)", () => {
-    expect(upgradeView({ signedIn: true, keys: ["gainers"], personId: PERSON, source: "app" })).toEqual({ state: "join_first", joinUrl: CLUB_PAYMENT_LINK });
-    expect(upgradeView({ signedIn: true, keys: CLUB, personId: null, source: "app" })).toEqual({ state: "join_first", joinUrl: CLUB_PAYMENT_LINK });
+    expect(upgradeView({ signedIn: true, keys: ["gainers"], personId: PERSON, source: "app" })).toEqual(JOIN_ONCE);
+    expect(upgradeView({ signedIn: true, keys: CLUB, personId: null, source: "app" })).toEqual(JOIN_ONCE);
+  });
+  it("from midnight Eastern into January 1 the one-time links are gone from the page, and without yearly links nobody is asked to pay", () => {
+    const at = (iso: string, keys = CLUB) => upgradeView({ signedIn: true, keys, personId: PERSON, source: "app", now: new Date(iso) });
+    expect(at("2027-01-01T04:59:59.999Z")).toMatchObject({ state: "buy", ...ONCE });
+    const now = new Date("2027-01-01T05:00:00Z");
+    const { clubLink, upgradeLink } = clubPricing(now);
+    expect([clubLink, upgradeLink]).not.toContain(CLUB_PAYMENT_LINK);
+    expect([clubLink, upgradeLink]).not.toContain(UPGRADE_PAYMENT_LINK);
+    expect(at(now.toISOString())).toEqual(upgradeLink ? { state: "buy", buyUrl: `${upgradeLink}?client_reference_id=icup_${PERSON}_app`, price: "$299 a year", yearly: true } : { state: "soon" });
+    expect(at(now.toISOString(), ["gainers"])).toEqual(clubLink ? { state: "join_first", joinUrl: clubLink, price: "$99 a year", yearly: true } : { state: "soon" });
+    expect(at(now.toISOString(), [...CLUB, "bsc-inner-circle"])).toEqual({ state: "already" });
   });
   it("signed out: sign in, and both an email-code sign-in and a Rob Booker account come back to the page with its source", () => {
     expect(upgradeView({ signedIn: false, keys: [], personId: null, source: "email" })).toEqual({
@@ -150,9 +169,9 @@ describe("who sees the upgrade row in Apps", () => {
     expect(await canSeeUpgradeRow(auth(CLUB), () => null)).toBe(false);
   });
   it("is the page's own decision: the same sign-in gets the buy button there", async () => {
-    expect(await upgradeViewForChatUser(auth(CLUB), fakeDb({ linked: PERSON }).open, "email")).toEqual({ state: "buy", buyUrl: `${UPGRADE_PAYMENT_LINK}?client_reference_id=icup_${PERSON}_email` });
+    expect(await upgradeViewForChatUser(auth(CLUB), fakeDb({ linked: PERSON }).open, "email")).toEqual({ state: "buy", buyUrl: `${UPGRADE_PAYMENT_LINK}?client_reference_id=icup_${PERSON}_email`, ...ONCE });
     expect(await upgradeViewForChatUser(auth([...CLUB, "bsc-inner-circle"]), fakeDb({}).open, "app")).toEqual({ state: "already" });
-    expect(await upgradeViewForChatUser(auth(["gainers"]), fakeDb({}).open, "app")).toEqual({ state: "join_first", joinUrl: CLUB_PAYMENT_LINK });
+    expect(await upgradeViewForChatUser(auth(["gainers"]), fakeDb({}).open, "app")).toEqual(JOIN_ONCE);
     expect(await upgradeViewForChatUser(null, fakeDb({}).open, "app")).toMatchObject({ state: "sign_in" });
   });
   describe("matching a Rob Booker account to its member record by email", () => {
@@ -170,7 +189,7 @@ describe("who sees the upgrade row in Apps", () => {
       expect(await memberPersonIdForChatUser(db.open(), user, same)).toBe(PERSON);
       expect(same).toHaveBeenCalledWith(user);
       expect(db.calls).toEqual(["chat_account_id", "email"]);
-      expect(await upgradeViewForChatUser(lb(), fakeDb({ byEmail: PERSON }).open, "app", same)).toEqual({ state: "buy", buyUrl: `${UPGRADE_PAYMENT_LINK}?client_reference_id=icup_${PERSON}_app` });
+      expect(await upgradeViewForChatUser(lb(), fakeDb({ byEmail: PERSON }).open, "app", same)).toEqual({ state: "buy", buyUrl: `${UPGRADE_PAYMENT_LINK}?client_reference_id=icup_${PERSON}_app`, ...ONCE });
     });
     it("an email the sign-in does not vouch for is never matched, and the record under it is never read", async () => {
       for (const same of [async () => false, async () => Promise.reject(new Error("sign-in service down")), undefined]) {
@@ -178,7 +197,7 @@ describe("who sees the upgrade row in Apps", () => {
         expect(await memberPersonIdForChatUser(db.open(), user, same)).toBeNull();
         expect(db.calls).toEqual(["chat_account_id"]);
         // No buy link is made for another record: the page falls back to its no-record answer.
-        expect(await upgradeViewForChatUser(lb(), fakeDb({ byEmail: PERSON }).open, "app", same)).toEqual({ state: "join_first", joinUrl: CLUB_PAYMENT_LINK });
+        expect(await upgradeViewForChatUser(lb(), fakeDb({ byEmail: PERSON }).open, "app", same)).toEqual(JOIN_ONCE);
       }
     });
     it("a sign-in with no email (an email-code or ShortScout sign-in) is never matched by email, whatever the check says", async () => {

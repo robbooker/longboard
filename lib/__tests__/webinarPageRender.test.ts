@@ -9,7 +9,7 @@ vi.mock("@/lib/fonts/gainersFonts", () => ({
   gainersBody: { variable: "font-body" },
 }));
 
-import WebinarPage, { metadata } from "@/app/webinar/page";
+import WebinarPage, { generateMetadata } from "@/app/webinar/page";
 import WebinarLanding from "@/components/webinar/WebinarLanding";
 import type { WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
@@ -162,7 +162,18 @@ describe("WebinarPage render", () => {
     expect(html).not.toContain("Time to be announced");
   });
 
+  it("asks search engines to drop the page once the briefing has closed", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime("2027-01-01T05:00:00Z");
+    expect(generateMetadata()).toMatchObject({ title: 'BOOKER · The "Second Paycheck" Protocol', robots: { index: false, follow: true } });
+    vi.useRealTimers();
+  });
+
   it("sets public, indexable metadata using bookerTitle", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime("2026-12-30T12:00:00Z");
+    const metadata = generateMetadata();
+    vi.useRealTimers();
     expect(metadata.title).toBe('BOOKER · The "Second Paycheck" Protocol');
     expect(metadata.description).toContain("small-cap momentum");
     expect(metadata.openGraph).toMatchObject({

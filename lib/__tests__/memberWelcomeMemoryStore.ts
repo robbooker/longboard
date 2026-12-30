@@ -132,6 +132,10 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
     async purchaseAddonKeys(purchaseId) {
       return mem.purchases.filter((p) => p.parent_purchase_id === purchaseId && p.product_key && !p.refunded).map((p) => p.product_key as string);
     },
+    async billing(personId, purchaseId) {
+      const rows = mem.purchases.filter((p) => (purchaseId ? p.id === purchaseId : p.person_id === personId && p.product_key === "booker-stock-club" && !p.refunded));
+      return rows.length > 0 && rows.every((p) => p.kind === "subscription") ? "yearly" : "one_time";
+    },
     async latestPurchaseWelcome(personId) {
       const row = mem.purchases
         .filter((p) => p.person_id === personId && ["pending", "sent", "failed", "not_needed"].includes(p.welcome_email_status ?? ""))

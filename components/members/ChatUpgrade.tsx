@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { ChatLook } from "@/lib/chatTheme";
+import { YEARLY_RENEWAL_LINE } from "@/lib/members/clubPricing";
 import type { UpgradeView } from "@/lib/members/upgrade";
 import ChatIcon from "@/components/chat/ChatIcon";
 import { useChatTheme } from "@/components/chat/room/useChatTheme";
@@ -64,9 +65,16 @@ export default function ChatUpgrade({
             </p>
             <div className={styles.actions}>
               <a className={styles.primaryLink} href={view.joinUrl}>
-                Join the Booker Stock Club for $1
+                Join the Booker Stock Club for {view.price}
               </a>
             </div>
+            {view.yearly && <p className={own.price}>{YEARLY_RENEWAL_LINE}</p>}
+          </>
+        )}
+        {view.state === "soon" && (
+          <>
+            <h1>The Inner Circle opens again soon</h1>
+            <p className={styles.copy}>New prices start in January. The button to join will be back on this page shortly.</p>
           </>
         )}
         {view.state === "buy" && (
@@ -81,11 +89,19 @@ export default function ChatUpgrade({
               ))}
             </ul>
             <p className={own.price}>
-              <strong>$99. One time.</strong> No monthly fees. No annual renewal.
+              {view.yearly ? (
+                <>
+                  <strong>{view.price}.</strong> {YEARLY_RENEWAL_LINE}
+                </>
+              ) : (
+                <>
+                  <strong>{view.price}. One time.</strong> No monthly fees. No annual renewal.
+                </>
+              )}
             </p>
             <div className={styles.actions}>
               <a className={styles.primaryLink} href={view.buyUrl} data-upgrade-buy>
-                Join the Inner Circle for $99 <span aria-hidden="true">&rarr;</span>
+                Join the Inner Circle for {view.price} <span aria-hidden="true">&rarr;</span>
               </a>
             </div>
           </>

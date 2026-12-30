@@ -67,7 +67,7 @@ await sql(`update profiles set role = 'user' where email = 'bob@example.test'`);
 // On the date. An email is open from its send time for 12 hours (FOLLOWUP_SEND_WINDOW_HOURS); the
 // briefing closes at SECOND_PAYCHECK_WEBINAR.closesAtIso.
 const SEND_WINDOW_MS = 12 * 3600e3;
-const briefingClosed = Date.now() >= Date.parse('2027-01-03T05:00:00Z');
+const briefingClosed = Date.now() >= Date.parse('2027-01-01T05:00:00Z');
 
 const SLUG = 'second-paycheck';
 const reg = async (name, email, extra = {}) => (await sql(
