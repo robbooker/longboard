@@ -41,6 +41,7 @@ import { getWebinarReminderWindows } from "@/lib/webinar/reminders";
 import {
   BRIEFING_ENDED_MESSAGE,
   SECOND_PAYCHECK_WEBINAR,
+  briefingLabel,
   hasBriefingClosed,
   hasOfferEnded,
   type WebinarConfig,
@@ -366,6 +367,21 @@ describe("landing page around the close", () => {
       expect(html).not.toMatch(/On Friday|Show up on Friday/);
       expect(html).toContain("In this briefing, I’m going to show you");
       expect(html).toContain("Watch this if:");
+    }
+  });
+
+  it("from the end of the $1 price on, nothing says limited time: the page, the watch page and the confirmation email (Liz, 12-30)", async () => {
+    const { buildWebinarConfirmationEmail } = await import("@/lib/webinar/register");
+    const said = (now: Date) => {
+      const { html } = buildWebinarConfirmationEmail("Alex", originalWebinar, "a".repeat(64), () => "https://chat.example.test", now);
+      return [decode(renderToStaticMarkup(createElement(WebinarLanding, { now, config: originalWebinar }))), html, briefingLabel(now, originalWebinar)];
+    };
+    for (const text of said(new Date("2027-01-01T05:59:59Z"))) expect(text).toMatch(/limited[- ]time/i);
+    for (const now of [new Date("2027-01-01T06:00:00Z"), AFTER_CLOSE]) {
+      for (const text of said(now)) {
+        expect(text).toMatch(/free briefing/i);
+        expect(text).not.toMatch(/limited[- ]time/i);
+      }
     }
   });
 

@@ -294,9 +294,12 @@ function sendProgressRequest(position: number, options: { final?: boolean; useBe
 export default function WebinarWatch({
   initialData,
   fontClass = "",
+  label = "Limited-time briefing",
 }: {
   initialData: WatchPageData;
   fontClass?: string;
+  /** The small line above the title (briefingLabel). */
+  label?: string;
 }) {
   const initialPremiered = initialData.access && initialData.premiered;
   const initialServerMax = initialData.access && initialData.premiered ? initialData.resumeSeconds : 0;
@@ -1960,7 +1963,7 @@ export default function WebinarWatch({
           <section className={`${styles.card} ${styles.centeredCard}`} aria-labelledby="watch-no-access-heading">
             <p className={styles.eyebrow}>
               <span className={styles.eyebrowDot} aria-hidden="true" />
-              Limited-time briefing
+              {label}
             </p>
             <h1 id="watch-no-access-heading" className={styles.title}>
               Open your briefing from your email
@@ -1997,7 +2000,7 @@ export default function WebinarWatch({
           <section className={`${styles.card} ${styles.centeredCard}`} aria-labelledby="watch-waiting-heading">
             <p className={styles.eyebrow}>
               <span className={styles.eyebrowDot} aria-hidden="true" />
-              Limited-time briefing
+              {label}
             </p>
             <h1 id="watch-waiting-heading" className={styles.title}>
               You&apos;re in, {initialData.firstName}.
@@ -2085,7 +2088,7 @@ export default function WebinarWatch({
           <section className={`${styles.card} ${styles.centeredCard}`} aria-labelledby="watch-prep-heading">
             <p className={styles.eyebrow}>
               <span className={styles.eyebrowDot} aria-hidden="true" />
-              Limited-time briefing
+              {label}
             </p>
             <h1 id="watch-prep-heading" ref={notReadyHeadingRef} tabIndex={-1} className={styles.title}>
               {initialData.title}
@@ -2233,7 +2236,7 @@ export default function WebinarWatch({
         <header className={styles.header}>
           <p className={styles.eyebrow}>
             <span className={styles.eyebrowDot} aria-hidden="true" />
-            Limited-time briefing
+            {label}
           </p>
           <h1 className={styles.title}>{initialData.title}</h1>
           <p className={styles.subtitle}>Welcome, {initialData.firstName}. Hosted by Rob Booker.</p>

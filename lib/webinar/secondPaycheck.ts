@@ -93,6 +93,11 @@ export function hasOfferEnded(
   return Number.isFinite(endMs) && now.getTime() >= endMs;
 }
 
+/** The small line above the title. Nothing about it is limited once the special price has ended and the video stays up (Liz, 12-30). */
+export function briefingLabel(now: Date = new Date(), config: Pick<WebinarConfig, "offerEndsAtIso"> = SECOND_PAYCHECK_WEBINAR): string {
+  return hasOfferEnded(now, config) ? "Free briefing" : "Limited-time briefing";
+}
+
 /** True once the premiere has started: the landing page then says "Watch now" instead of the premiere date. */
 export function isBriefingOnDemand(config: Pick<WebinarConfig, "startsAtIso">, now: Date = new Date()): boolean {
   if (!config.startsAtIso) return false;
