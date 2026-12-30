@@ -15,14 +15,14 @@ const text = (max: number) =>
     .min(1)
     .max(max)
     .refine((v) => !/[\r\n]/.test(v) && !v.includes("\0"));
+/** A page of the chat, or of Rob Booker TV (/tv, the same pages tv.robbooker.com serves). */
 const local = z
   .string()
   .trim()
-  .regex(/^\/chat(?:[/?#]|$)/)
+  .regex(/^\/(?:chat|tv)(?:[/?#]|$)/)
   .refine((v) => {
-    if (!v.startsWith("/chat") || /[\\\s]/.test(v)) return false;
-    const path = new URL(v, "https://local.invalid").pathname;
-    return path === "/chat" || path.startsWith("/chat/");
+    if (!/^\/(?:chat|tv)/.test(v) || /[\\\s]/.test(v)) return false;
+    return /^\/(?:chat|tv)(?:\/|$)/.test(new URL(v, "https://local.invalid").pathname);
   });
 export const mediaPath = z.string().regex(/^\/chat\/(?:[\w-]+\/)*[\w.-]+\.(?:webp|png|jpg|mp4)$/);
 const fields = z

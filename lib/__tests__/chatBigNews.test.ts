@@ -60,11 +60,13 @@ it("never offers a seen id twice, including after edits or another showing", () 
   ])
     expect(newsAction.safeParse(input).success).toBe(false);
 });
-it("checks every field and permits only local chat destinations and media", () => {
+it("checks every field and permits only chat and TV pages here, and local media", () => {
   const valid = (change: object) =>
     newsWrite.safeParse({ action: "save", id: null, fields: { ...fields, ...change } }).success;
   for (const media of [null, "/chat/one/two.jpg", "/chat/a.webp", "/chat/a.png", "/chat/a.mp4"])
     expect(valid({ media })).toBe(true);
+  for (const href of ["/chat", "/chat?room=club", "/chat/club-reports/x", "/tv", "/tv/closing-bell/2026-12-30"])
+    expect(valid({ href })).toBe(true);
   for (const change of [
     { title: " " },
     { title: "x".repeat(61) },
@@ -76,6 +78,10 @@ it("checks every field and permits only local chat destinations and media", () =
     { href: "/chat/../admin" },
     { href: "/chat/%2e%2e/admin" },
     { href: "/chatty" },
+    { href: "/tvs" },
+    { href: "/tv/../admin" },
+    { href: "//tv/x" },
+    { href: "https://tv.robbooker.com/" },
     { media: "/chat/../file.jpg" },
     { media: "/chat/test.svg" },
     { media: "/other.png" },
