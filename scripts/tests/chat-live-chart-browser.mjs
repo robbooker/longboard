@@ -78,8 +78,8 @@ const painted = (page, name) => page.evaluate((s, n) => {
   }
   return found;
 }, CHART, name);
-/** The chart of this candle length is asked for and drawn. */
-const frame = (page, minutes) => page.waitForFunction((s, m) => document.querySelector(`${s} [data-frame]`)?.dataset.frame === m && !document.querySelector(`${s} [data-waiting]`), {}, CHART, minutes);
+/** The chart of this candle length is asked for, drawn and in its place. */
+const frame = (page, minutes) => page.waitForFunction((s, m) => document.querySelector(`${s} [data-frame]`)?.dataset.frame === m && !document.querySelector(`${s} [data-waiting]`) && !document.querySelector(`${s} [data-part="over"]`).parentElement.getAnimations().length, {}, CHART, minutes);
 const allDrawn = async (page, where) => { for (const name of ['up', 'down', 'sma', 'vwap']) await page.waitForFunction((n) => n > 20, {}, await painted(page, name)).catch(() => { throw Error(`${where}: nothing drawn in the ${name} color`); }); };
 
 try {

@@ -635,9 +635,12 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const swiped = useRef(turnBy);
   swiped.current = turnBy;
   useEffect(() => attachCardSwipe([title.current!, arrows.current!], plot.current!, () => ({ at: 0, can: { prev: true, next: true }, go: (at) => { swiped.current(at < 0 ? -1 : 1); return true; }, peek: setPeek })), []);
-  // The new chart comes in from the side it was asked for.
+  // The other chart comes in from the side it was asked for. The first one is simply there.
+  const drawnBefore = useRef<Frame | null>(null);
   useEffect(() => {
-    if (drawnFrame === null || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const first = drawnBefore.current === null;
+    drawnBefore.current = drawnFrame;
+    if (first || drawnFrame === null || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     plot.current?.animate([{ transform: `translateX(${from.current * 36}px)`, opacity: 0.35 }, { transform: "none", opacity: 1 }], { duration: 200, easing: "ease-out" });
   }, [drawnFrame]);
 
