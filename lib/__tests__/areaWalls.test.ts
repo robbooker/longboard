@@ -429,6 +429,9 @@ describe("the real repo", { timeout: 30_000 }, () => {
         "lib/members/upgrade.ts",
         "lib/members/welcome.ts",
         "lib/members/admin.ts",
+        "lib/members/paying.ts",
+        "app/api/admin/members/paying/route.ts",
+        "app/admin/members/paying/page.tsx",
         "lib/memberAccess.ts",
         "app/api/admin/members/entitlements/route.ts",
         "app/chat/upgrade/page.tsx",
@@ -439,8 +442,9 @@ describe("the real repo", { timeout: 30_000 }, () => {
     // unmatchedPurchases.ts: a read-only list of Stripe event ids and times (never who paid), for the watchdog alone.
     // upgradeOffer.ts: the one read-only question about the Inner Circle upgrade, for the chat screen and the alert-trade route.
     // oneTapLinks.ts: a member's one-tap sign-in and unsubscribe links, for the club's Monday reminders alone.
-    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/members/unmatchedPurchases.ts", "lib/members/upgradeOffer.ts", "lib/members/oneTapLinks.ts"]);
+    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/memberManagerAuth.ts", "lib/members/unmatchedPurchases.ts", "lib/members/upgradeOffer.ts", "lib/members/oneTapLinks.ts"]);
     const onlyFrom = (file: string) => billing.public.find((entry: { file: string }) => entry.file === file).onlyFrom;
+    expect(onlyFrom("lib/memberManagerAuth.ts")).toEqual(["app/admin/webinar-registrations/page.tsx"]);
     expect(onlyFrom("lib/members/unmatchedPurchases.ts")).toEqual(["lib/opsWatchdogServer.ts"]);
     expect(onlyFrom("lib/members/upgradeOffer.ts")).toEqual(["app/chat/page.tsx", "app/api/trading-desk/tradezero/alert/route.ts"]);
     expect(onlyFrom("lib/members/oneTapLinks.ts")).toEqual(["lib/club/mondayReminderStore.ts"]);
