@@ -72,13 +72,13 @@ const lengthOf = (video: HTMLVideoElement, target: TvEpisode) =>
 /** A daily show would fill the page: its row holds the newest, and its own page has them all. */
 const VIDEOS_IN_A_ROW = 12;
 
-function Row({ title, note, children, label }: { title: string; note?: string; label: string; children: ReactNode }) {
+function Row({ title, note, children, label, href }: { title: string; note?: string; label: string; href?: string; children: ReactNode }) {
   const strip = useRef<HTMLDivElement>(null);
   const scroll = (dir: number) => strip.current?.scrollBy({ left: dir * strip.current.clientWidth * 0.8, behavior: "smooth" });
   return (
     <section className={`${styles.row} ${styles.pad}`} aria-label={label}>
       <div className={styles.rh}>
-        <h2 className={styles.h2}>{title}</h2>
+        <h2 className={styles.h2}>{href ? <a href={href}>{title} <span aria-hidden="true">›</span></a> : title}</h2>
         {note ? <small>{note}</small> : null}
         <div className={styles.arrows}>
           <button type="button" aria-label={`Scroll ${label} back`} onClick={() => scroll(-1)}>
@@ -801,7 +801,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
         ))}
 
         {[CLOSING_BELL_SHOW, DEEP_DIVES_SHOW].map((show) => (
-          <Row key={show.path} title={show.name} note={show.tagline} label={show.name}>
+          <Row key={show.path} title={show.name} note={show.tagline} label={show.name} href={tvVideoShowHref(onTvHost, show.path)}>
             {show.videos.slice(0, VIDEOS_IN_A_ROW).map((video) => (
               <a key={video.slug} className={styles.card} href={tvVideoShowHref(onTvHost, show.path, video.slug)}>
                 <div className={styles.thumb}>

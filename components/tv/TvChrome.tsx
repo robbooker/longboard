@@ -2,9 +2,12 @@ import styles from "@/app/tv/tv.module.css";
 import type { TvVideoShowPath } from "@/content/tv/videoShows";
 import { tvHref, tvSeriesHref, tvVideoShowHref } from "@/lib/tv/host";
 
+const PHONE = { "data-tv-nav-phone": "" };
+
 /**
  * The TV's header: the RBTV logo (home), the main nav with the page the visitor is on marked, and
- * Subscribe (a jump to the page's email sign-up band; shown on phones too, where the nav is shorter).
+ * Subscribe (a jump to the page's email sign-up band). A phone has room for one link of the nav:
+ * the show the visitor is in, else Deep Dives.
  */
 export function TvHeader({ onTvHost, current }: { onTvHost: boolean; current: "home" | "series" | TvVideoShowPath }) {
   return (
@@ -19,10 +22,10 @@ export function TvHeader({ onTvHost, current }: { onTvHost: boolean; current: "h
         <a href={tvSeriesHref(onTvHost)} aria-current={current === "series" ? "page" : undefined} data-tv-nav-series>
           Series
         </a>
-        <a href={tvVideoShowHref(onTvHost, "deep-dives")} aria-current={current === "deep-dives" ? "page" : undefined} data-tv-nav-deep-dives>
+        <a href={tvVideoShowHref(onTvHost, "deep-dives")} aria-current={current === "deep-dives" ? "page" : undefined} data-tv-nav-deep-dives {...(current !== "closing-bell" && PHONE)}>
           Deep Dives
         </a>
-        <a href={tvVideoShowHref(onTvHost, "closing-bell")} aria-current={current === "closing-bell" ? "page" : undefined} data-tv-nav-closing-bell>
+        <a href={tvVideoShowHref(onTvHost, "closing-bell")} aria-current={current === "closing-bell" ? "page" : undefined} data-tv-nav-closing-bell {...(current === "closing-bell" && PHONE)}>
           The Closing Bell
         </a>
       </nav>

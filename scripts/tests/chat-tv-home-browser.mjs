@@ -883,18 +883,24 @@ step('Deep Dives at 360px');
     await dp.setViewport({ width, height });
     await dp.goto(base + '/tv', { waitUntil: 'domcontentloaded' });
     await noSideways(dp, width + ' home with The Closing Bell');
-    const card = `section[aria-label="The Closing Bell"] a[href="/tv${BELL_PATH}"]`;
-    assert.deepEqual(await dp.$eval(card, (a) => [a.querySelector('h3').textContent, a.querySelector('p').textContent]), [BELL_TITLE, 'Wednesday, December 30, 2026']);
+    // The row holds the newest days only, so this reads its first card, whichever day that is by now.
+    const [href, title, day, cards] = await dp.$eval('section[aria-label="The Closing Bell"]', (row) => {
+      const card = row.querySelector('a[href*="/closing-bell/"]');
+      return [card.getAttribute('href'), card.querySelector('h3').textContent, card.querySelector('p').textContent, row.querySelectorAll('a[href*="/closing-bell/"]').length];
+    });
+    assert.match(href, /^\/tv\/closing-bell\/\d{4}-\d\d-\d\d$/);
+    assert(title && cards <= 12, `the row: ${cards} cards`);
+    assert.equal(new Date(`${day} UTC`).toISOString().slice(0, 10), href.slice(-10));
     await dp.$eval('section[aria-label="The Closing Bell"]', (el) => el.scrollIntoView({ block: 'center' }));
     await shot(dp, `tv-home-closing-bell-${width}`);
-    await dp.goto(base + '/tv/closing-bell', { waitUntil: 'domcontentloaded' });
+    await follow('section[aria-label="The Closing Bell"] h2 a[href="/tv/closing-bell"]');
     await noSideways(dp, width + ' Closing Bell list');
     assert.equal(await dp.$eval('h1', (h) => h.textContent), 'The Closing Bell');
     await shot(dp, `tv-closing-bell-${width}`);
     await follow(`ol a[href="/tv${BELL_PATH}"]`);
     await noSideways(dp, width + ' Closing Bell video');
     assert.equal(await dp.$eval('h1', (h) => h.textContent), BELL_TITLE);
-    assert.equal(await dp.$eval('header nav a[aria-current="page"]', (a) => a.textContent), 'The Closing Bell');
+    assert.deepEqual(await dp.$eval('header nav a[aria-current="page"]', (a) => [a.textContent, a.offsetHeight > 0]), ['The Closing Bell', true]);
     const words = await dp.$eval('article', (el) => el.innerText);
     for (const line of ['Wednesday, December 30, 2026', '1:17', 'AKAN', 'For education only, not investment advice. Narrated by an AI version of Rob Booker’s voice.'])
       assert(words.includes(line), line);

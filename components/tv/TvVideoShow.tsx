@@ -133,7 +133,7 @@ export default function TvVideoShow({ path, slug }: { path: TvVideoShowPath; slu
             </div>
           </>
         )}
-        <TvSubscribeBand source={video ? "episode" : "series"} />
+        <TvSubscribeBand source={video ? "episode" : "series"} line="Get an email when a new episode of our series comes out." />
       </main>
       <TvFooter />
     </div>
