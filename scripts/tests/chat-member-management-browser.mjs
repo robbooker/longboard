@@ -77,6 +77,7 @@ try {
     const bobId = '00000000-0000-4000-8000-000000000002';
     const routes = [
       ['/api/admin/members', 'GET', undefined],
+      ['/api/admin/members/paying', 'GET', undefined],
       ['/api/admin/members', 'POST', { query: 'bob' }],
       ['/api/admin/members/detail', 'POST', { memberKey: `lb:${bobId}` }],
       ['/api/admin/members/tags', 'POST', { userId: bobId, tag: 'boardroom-cohort-1' }],
@@ -645,6 +646,39 @@ try {
   const malloryHistory = await page.$eval('[data-history-list]', (el) => el.innerText);
   assert.match(malloryHistory, /Added tag boardroom-cohort-2/);
   assert.match(malloryHistory, /Added in bulk/);
+
+  // The list filters locally and hands only a member key to the existing card.
+  const addresses = [];
+  const recordAddress = request => addresses.push(decodeURIComponent(request.url()));
+  page.on('request', recordAddress);
+  await page.setViewport({ width: 390, height: 844 });
+  await page.click('a[href="/admin/members/paying"]');
+  const peopleLink = 'a[href^="/admin/members?memberKey="]';
+  await page.waitForSelector('[data-count="yearly"]', { timeout: 60000 });
+  assert.equal(await page.$$eval(peopleLink, els => els.length), 2);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  if (shots) {
+    await page.screenshot({ path: `${shots}/paying-phone.png`, fullPage: true });
+    await page.setViewport(desktop);
+    await page.screenshot({ path: `${shots}/paying-desktop.png`, fullPage: true });
+    await page.setViewport({ width: 390, height: 844 });
+  }
+  await page.click('[data-count="yearly"]');
+  await page.waitForFunction(sel => document.querySelectorAll(sel).length === 1, {}, peopleLink);
+  assert.match(await page.$eval(peopleLink, el => el.innerText), /Claire Buyer/);
+  await page.click('[data-count="club"]');
+  await page.waitForFunction(sel => document.querySelectorAll(sel).length === 2, {}, peopleLink);
+  await page.type('input[type="search"]', 'nora@example.test');
+  await page.waitForFunction(sel => document.querySelectorAll(sel).length === 1, {}, peopleLink);
+  assert.match(await page.$eval(peopleLink, el => el.innerText), /Nora Moss/);
+  addresses.push(page.url());
+  await page.click(peopleLink);
+  await page.waitForSelector('[data-member-card^="mp:"]', { timeout: 30000 });
+  assert.match(await page.$eval('[data-member-card]', el => el.innerText), /nora@example.test/);
+  addresses.push(page.url());
+  page.off('request', recordAddress);
+  assert(!addresses.some(url => /nora|claire|example\.test|%40|@/i.test(url)), 'no buyer names or emails in addresses');
+  await page.setViewport(desktop);
 
   // 8. #577: Old Users page (/admin) still shows tags read-only and has no TAGS or BULK TAG controls.
   await page.goto(`${base}/admin`, { waitUntil: 'networkidle0' });

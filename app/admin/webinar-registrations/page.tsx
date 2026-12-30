@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { requireMemberManager } from "@/lib/memberManagerAuth";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { createClient } from "@/lib/supabase/server";
@@ -93,6 +94,7 @@ export default async function AdminWebinarRegistrationsPage() {
 
   return (
     <WebinarRegistrationsAdmin
+      canManageMembers={(await requireMemberManager()).ok}
       initialData={initialData}
       fontClassName={`${gainersHead.variable} ${gainersBody.variable}`}
       briefingEnded={hasBriefingClosed(new Date(), SECOND_PAYCHECK_WEBINAR)}
