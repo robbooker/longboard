@@ -59,7 +59,7 @@ const shot = async (page, name) => {
 const CHART = '[data-live-chart]';
 const shown = (page, text) => page.waitForFunction((s, t) => document.querySelector(`${s} [data-live-price]`)?.textContent === t, {}, CHART, text);
 const state = (page, name) => page.waitForFunction((s, n) => document.querySelector(s)?.dataset.state === n, {}, CHART, name);
-const values = (page) => page.$$eval(`${CHART} [data-line]`, (rows) => Object.fromEntries(rows.map((row) => [row.dataset.line, Number(row.querySelector('b').textContent)])));
+const values = (page) => page.$$eval(`${CHART} [data-line]`, (rows) => Object.fromEntries(rows.map((row) => [row.dataset.line, Number(row.querySelector('b')?.textContent)])));
 /** How many pixels of the drawn chart are close to a color the chart uses. */
 const painted = (page, name) => page.evaluate((s, n) => {
   const box = document.querySelector(s), want = getComputedStyle(box.querySelector(`[data-color="${n}"]`)).color;
