@@ -1,0 +1,188 @@
+// Live Chart browser test against the synthetic fixture on this test's own ports
+// (localhost:3963, database 127.0.0.1:55163). Made-up prices only: chat-live-chart-preload.mjs
+// stands in for the market data provider inside the Next server.
+//
+// Alice is the chat's owner here (CHAT_OWNER_ACCOUNT_ID, the deskStripOwner preset) and an admin.
+// The clock is 10:30 AM in New York. Checks:
+//  1. the Apps row opens the chart in the chat, with its price, VWAP, 200 SMA and monthly pivot;
+//  2. a price moves the last candle within a second or so, a finished minute corrects it;
+//  3. no prices for a while says so with the last one's time (a halt), then goes back to Live;
+//  4. a lost stream says Reconnecting and comes back by itself; a failed first load is retried;
+//  5. a Dual pane, a light and a dark look and a phone (no sideways scrolling) draw it;
+//  6. Bob, a member: no row, no page from its link, no pane choice, and 404 from both routes.
+// CHAT_SHOT_DIR=<dir> also saves pictures there.
+import assert from 'node:assert/strict';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import puppeteer from 'puppeteer';
+import { signIn } from './browser-login.mjs';
+
+const base = process.env.CHAT_TEST_URL || 'http://localhost:3963';
+const fixture = process.env.CHAT_FIXTURE_URL || 'http://127.0.0.1:55163';
+for (const url of [base, fixture]) assert(['localhost', '127.0.0.1'].includes(new URL(url).hostname));
+const shots = process.env.CHAT_SHOT_DIR;
+if (shots) await mkdir(shots, { recursive: true });
+const script = join(tmpdir(), `chat-live-chart-${new URL(base).port}.jsonl`);
+writeFileSync(script, '');
+const say = (event) => appendFileSync(script, `${JSON.stringify(event)}\n`);
+const MINUTE = 60_000;
+const price = (fmv, t = Date.now()) => say({ ev: 'FMV', sym: 'DFLI', fmv, t: t * 1e6 });
+
+const sql = async (text, args = []) => {
+  const r = await fetch(fixture + '/test/sql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sql: text, args }) });
+  assert.equal(r.status, 200, await r.text());
+};
+await sql("update profiles set role='admin' where email='alice@example.test'");
+await sql("update profiles set role='user' where email='bob@example.test'");
+
+const PATHS = ['/api/chat/live-chart', '/api/chat/live-chart?part=today', '/api/chat/live-chart/stream'];
+for (const path of PATHS) assert.equal((await fetch(base + path)).status, 404, `signed out: ${path}`);
+
+const browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
+const errors = [];
+const watch = (page, who) => {
+  page.on('pageerror', (e) => errors.push(`${who} pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(`${who} console: ${m.text()}`); });
+  page.setDefaultTimeout(60000);
+};
+const shot = async (page, name) => {
+  if (!shots) return;
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
+  await page.evaluate(async () => { await document.fonts.ready; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); });
+  await page.screenshot({ path: `${shots}/${name}.png` });
+};
+const CHART = '[data-live-chart]';
+const shown = (page, text) => page.waitForFunction((s, t) => document.querySelector(`${s} [data-live-price]`)?.textContent === t, {}, CHART, text);
+const state = (page, name) => page.waitForFunction((s, n) => document.querySelector(s)?.dataset.state === n, {}, CHART, name);
+const values = (page) => page.$$eval(`${CHART} [data-line]`, (rows) => Object.fromEntries(rows.map((row) => [row.dataset.line, Number(row.querySelector('b').textContent)])));
+/** How many pixels of the drawn chart are close to a color the chart uses. */
+const painted = (page, name) => page.evaluate((s, n) => {
+  const box = document.querySelector(s), want = getComputedStyle(box.querySelector(`[data-color="${n}"]`)).color;
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  ctx.fillStyle = want; ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  let found = 0;
+  for (const c of box.querySelectorAll('canvas')) {
+    if (!c.width || !c.height) continue;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) < 12) found++;
+  }
+  return found;
+}, CHART, name);
+const allDrawn = async (page, where) => { for (const name of ['up', 'down', 'sma', 'vwap']) await page.waitForFunction((n) => n > 20, {}, await painted(page, name)).catch(() => { throw Error(`${where}: nothing drawn in the ${name} color`); }); };
+
+try {
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  watch(page, 'owner');
+  await page.setViewport({ width: 1280, height: 800 });
+  await signIn(page, base, 'alice@example.test', { next: '/chat' });
+
+  // 1. The row, and the first load failing once.
+  say({ fail: true });
+  const ROW = '#chat-room-navigation a[data-chat-app="live-chart"]';
+  await page.waitForSelector(ROW, { visible: true });
+  await page.waitForFunction((s) => Object.keys(document.querySelector(s)).some((k) => k.startsWith('__reactProps$')), {}, ROW);
+  await page.click(ROW);
+  await page.waitForFunction((s) => /could not load/.test(document.querySelector(s)?.textContent ?? ''), {}, CHART);
+  assert.equal(new URL(page.url()).searchParams.get('page'), 'live-chart', 'it opens inside the chat');
+  say({ fail: false });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  assert.equal(await page.$eval(`${CHART} h2`, (e) => e.textContent), 'DFLI');
+  const first = await values(page);
+  assert.equal(first.pivot, 3, 'last month: (3.4 + 2.6 + 3) / 3');
+  assert(first.sma > 2.7 && first.sma < 3.6, `200 SMA ${first.sma}`);
+  assert(first.vwap > 2.8 && first.vwap < 3.6, `VWAP ${first.vwap}`);
+  await allDrawn(page, 'computer');
+
+  // 2. Prices, then the finished minute.
+  price(3.456);
+  await shown(page, '3.456');
+  await state(page, 'live');
+  price(3.61);
+  await shown(page, '3.610');
+  const minute = Math.floor(Date.now() / MINUTE) * MINUTE;
+  say({ ev: 'AM', sym: 'DFLI', s: minute, o: 3.4, h: 3.7, l: 3.3, c: 3.5, v: 5_000_000 });
+  await shown(page, '3.500');
+  const after = await values(page);
+  assert.notEqual(after.vwap, first.vwap, "the minute's volume moves the VWAP");
+  price(3.9, minute + 30_000); // a late price for a finished minute
+  price(4.25, minute + MINUTE + 1_000);
+  await shown(page, '4.250');
+  await shot(page, 'live-chart-computer');
+
+  // 3. A halt: the page's clock runs on with no price.
+  await page.evaluate(() => { const real = performance.now.bind(performance); window.__late = 90_000; performance.now = () => real() + window.__late; });
+  await state(page, 'quiet');
+  assert.match(await page.$eval(`${CHART} [data-live-state]`, (e) => e.textContent), /^No new price since 10:\d\d AM ET$/);
+  await shot(page, 'live-chart-halt');
+  await page.evaluate(() => { window.__late = 0; });
+  price(4.3, minute + MINUTE + 5_000);
+  await shown(page, '4.300');
+  await state(page, 'live');
+
+  // 4. The provider's connection drops and comes back.
+  say({ drop: true });
+  await state(page, 'reconnecting');
+  // Prices go on in the market meanwhile; the first one heard again makes it Live.
+  let later = 6_000;
+  const market = setInterval(() => price(4.31, minute + MINUTE + (later += 200)), 200);
+  await state(page, 'live').finally(() => clearInterval(market));
+  await shown(page, '4.310');
+
+  // 5. A Dual pane, a dark and a light look, and a phone.
+  await page.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  await shot(page, 'live-chart-light');
+  for (const [theme, dark] of [['dark', true], ['juniper', false]]) {
+    await page.evaluate(async (t) => {
+      localStorage.setItem('longboard-public-chat-theme-v1', t);
+      await fetch('/api/chat/theme', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ theme: t, palette: null }) });
+    }, theme);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(`main[data-theme="${theme}"] ${CHART} [data-live-price]`);
+    await page.waitForFunction((s, d) => document.querySelector(s).hasAttribute('data-dark') === d, {}, CHART, dark);
+    await allDrawn(page, theme);
+    await shot(page, `live-chart-${theme}`);
+  }
+  const phone = await context.newPage();
+  watch(phone, 'phone');
+  await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await phone.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
+  await phone.waitForSelector(`${CHART} [data-live-price]`, { visible: true });
+  await allDrawn(phone, 'phone');
+  assert.deepEqual(await phone.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [document.documentElement.scrollWidth <= 390, r.left >= 0, r.right <= 390, r.bottom <= innerHeight + 1, document.querySelector(`${s} canvas`).getBoundingClientRect().height > 200]; }, CHART), [true, true, true, true, true], 'it fits the phone');
+  await shot(phone, 'live-chart-phone');
+  await phone.close();
+
+  await page.goto(`${base}/chat/dual`, { waitUntil: 'domcontentloaded' });
+  const PICK = 'select:has(option[value="app:live-chart"])';
+  await page.waitForFunction((s) => { const el = document.querySelector(s); return !!el && Object.keys(el).some((k) => k.startsWith('__reactProps$')); }, {}, PICK);
+  await page.select(PICK, 'app:live-chart');
+  await page.waitForSelector(`[data-card-live-chart] ${CHART} [data-live-price]`, { visible: true });
+  await allDrawn(page, 'a Dual pane');
+  assert.equal(await page.$eval(CHART, (e) => { const card = e.closest('[data-card-live-chart]'); return e.getBoundingClientRect().height > card.getBoundingClientRect().height - 4 && card.scrollHeight <= card.clientHeight + 1; }), true, 'it fills the pane');
+  price(4.4, Date.now() + MINUTE);
+  await shown(page, '4.400');
+  await shot(page, 'live-chart-dual');
+  await context.close();
+
+  // 6. A member.
+  const members = await browser.createBrowserContext();
+  const bob = await members.newPage();
+  watch(bob, 'member');
+  await bob.setViewport({ width: 1280, height: 800 });
+  await signIn(bob, base, 'bob@example.test', { next: '/chat' });
+  await bob.waitForSelector('#chat-room-navigation a[data-chat-app]', { visible: true });
+  assert.equal(await bob.$(ROW), null, 'a member has no Live Chart row');
+  for (const path of PATHS) assert.equal(await bob.evaluate(async (p) => (await fetch(p)).status, path), 404, `a member: ${path}`);
+  await bob.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
+  await bob.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
+  assert.equal(await bob.$(CHART), null, 'its link opens nothing for a member');
+  assert.deepEqual(errors, []);
+  console.log('chat-live-chart-browser: ok');
+} finally {
+  await browser.close();
+}

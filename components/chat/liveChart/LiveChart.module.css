@@ -1,0 +1,39 @@
+.chart {
+  --sma: #2563eb; --vwap: #c026d3;
+  display: flex; flex-direction: column; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box;
+  color: var(--chat-text); background: var(--chat-bg);
+  font: 400 calc(14px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums; container-type: inline-size;
+}
+/* Set by the chart when the look's own background is dark, whichever look or palette that is. */
+.chart[data-dark] { --sma: #60a5fa; --vwap: #e879f9; }
+.top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; padding: 14px 18px 0; }
+.top h2 { margin: 0; font-size: calc(20px * var(--chat-text-scale, 1)); font-weight: 650; line-height: 1.2; }
+.price { font-size: calc(26px * var(--chat-text-scale, 1)); font-weight: 650; line-height: 1.2; }
+.state { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--chat-muted); }
+.state[data-live-state="live"]::before { background: var(--chat-success); }
+.state[data-live-state$="connecting"]::before, .state[data-live-state="quiet"]::before { background: none; box-shadow: inset 0 0 0 2px var(--chat-muted); }
+.about { margin-left: auto; color: var(--chat-muted); }
+.values { display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 0; padding: 6px 18px 10px; list-style: none; color: var(--chat-muted); }
+.values b { color: var(--chat-text); font-weight: 600; }
+.values li { display: inline-flex; align-items: center; gap: 7px; }
+.values li::before { content: ""; width: 16px; border-top: 3px solid; }
+.values [data-line="vwap"]::before, .plot [data-color="vwap"] { color: var(--vwap); }
+.values [data-line="sma"]::before, .plot [data-color="sma"] { color: var(--sma); }
+.values [data-line="pivot"]::before { color: var(--chat-text); border-top-style: dashed; }
+.plot { position: relative; flex: 1; min-height: 220px; border-top: 1px solid var(--chat-line); }
+.box { position: absolute; inset: 0; }
+.note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: var(--chat-muted); background: var(--chat-bg); z-index: 3; }
+.plot [data-color="up"] { color: var(--chat-success); }
+.plot [data-color="down"] { color: var(--chat-error); }
+.plot [data-color="shade"] { color: color-mix(in srgb, var(--chat-text) 6%, var(--chat-bg)); }
+.plot [data-color="text"] { color: var(--chat-text); }
+.plot [data-color="back"] { color: var(--chat-bg); }
+.plot [data-color="muted"] { color: var(--chat-muted); }
+.plot [data-color="line"] { color: color-mix(in srgb, var(--chat-text) 12%, var(--chat-bg)); }
+@container (max-width: 520px) {
+  .top { padding: 10px 12px 0; }
+  .values { padding: 4px 12px 8px; gap: 2px 14px; }
+  .about { flex-basis: 100%; margin: 0; }
+}

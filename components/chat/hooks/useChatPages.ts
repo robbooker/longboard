@@ -39,6 +39,8 @@ export const READER_PAGE = "reader";
 export const TRADING_DESK_PAGE = "trading-desk";
 /** Tasks app (whoever the server lists it for); its page id is its app id. */
 export const TASKS_PAGE = "tasks";
+/** Live Chart app (whoever the server lists it for); its page id is its app id. */
+export const LIVE_CHART_PAGE = "live-chart";
 /** #528: the Gainer Balloons app (members with the Gainers room); its page id is its app id. */
 export const BALLOONS_PAGE = "balloons";
 /** Superstar Shorts app (every member); its page id is its app id. */
