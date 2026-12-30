@@ -4,7 +4,7 @@ import type { Rgb } from "./plush";
 
 /** What the buttons need to know: the tool in hand, which drawing is picked, how many there are, and whether there is a step back. */
 export type Drawn = { tool: Kind | null; picked: string | null; count: number; back: boolean };
-type Place = { symbol: string; candles: () => { t: number }[]; /** The bottom of the prices, in pixels. */ floor: () => number; colors: () => { line: Rgb; back: Rgb }; digits: () => number; /** A note was asked for at this point. */ write: (at: Point) => void };
+type Place = { symbol: string; candles: () => { t: number }[]; /** How many minutes a candle is. */ frame: () => number; /** The bottom of the prices, in pixels. */ floor: () => number; colors: () => { line: Rgb; back: Rgb }; digits: () => number; /** A note was asked for at this point. */ write: (at: Point) => void };
 /** `b` waits for a second click when the first was not a drag. */
 type Action = { grip: Grip; drawing: Shape; from: Point; at: Spot; index: number; fresh: boolean; moved: boolean; waiting: boolean };
 
@@ -22,7 +22,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   let mine = false;
   let redraw = () => {};
 
-  const x = (t: number) => scale.logicalToCoordinate(indexAt(place.candles(), t) as Logical);
+  const x = (t: number) => scale.logicalToCoordinate(indexAt(place.candles(), t, place.frame()) as Logical);
   const y = (price: number) => series.priceToCoordinate(price);
   function corners({ a, b }: Shape): [Point, Point] | null {
     const spots = [x(a.t), y(a.price), x(b.t), y(b.price)];
@@ -58,7 +58,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     const logical = scale.coordinateToLogical(p.x), price = series.coordinateToPrice(Math.min(Math.max(p.y, 0), place.floor()));
     if (logical === null || price === null) return null;
     const index = Math.round(logical);
-    return { index, at: { t: timeAt(place.candles(), index), price } };
+    return { index, at: { t: timeAt(place.candles(), index, place.frame()), price } };
   }
   function under(p: Point, reach: number): { drawing: Shape; grip: Grip } | null {
     if (!inside(p)) return null;
@@ -161,8 +161,8 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     action.moved = true;
     const { drawing, grip } = action;
     if (grip === "all") {
-      const candles = place.candles(), by = here.index - action.index, up = here.at.price - action.at.price;
-      const shift = (from: Spot): Spot => ({ t: by ? timeAt(candles, indexAt(candles, from.t) + by) : from.t, price: from.price + up });
+      const candles = place.candles(), frame = place.frame(), by = here.index - action.index, up = here.at.price - action.at.price;
+      const shift = (from: Spot): Spot => ({ t: by ? timeAt(candles, indexAt(candles, from.t, frame) + by, frame) : from.t, price: from.price + up });
       action.drawing = { ...drawing, a: shift(drawing.a), b: shift(drawing.b) };
       Object.assign(action, here);
     } else action.drawing = { ...drawing, [grip]: here.at };

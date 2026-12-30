@@ -1,11 +1,12 @@
-// How the live chart is drawn: the hours outside the regular session as haze, soft volume, the
+// How the live chart is drawn: the hours outside the regular session as haze (on a chart of 4-hour
+// candles, where each month begins instead), soft volume, the
 // study lines, the monthly pivots as rows of dots and dashes, the candles as small rounded bodies,
 // and Willy as a strip of water under them. A candle that closed at or above its open is glass (a
 // pale body with a rim); one that closed lower is solid, so the two differ by more than their color.
 // Every mark is drawn where its number says: nothing is smoothed, and a wick always runs from the
 // body to the high and the low. A study that is switched off is not drawn and does not move the scale.
 import type { CustomData, CustomSeriesOptions, CustomSeriesPricePlotValues, CustomSeriesWhitespaceData, ICustomSeriesPaneRenderer, ICustomSeriesPaneView, PaneRendererCustomData, Time } from "lightweight-charts";
-import { easternDay, easternMinute, type Candle } from "@/lib/liveChart/bars";
+import { easternClock, easternDay, easternMinute, type Candle, type Frame } from "@/lib/liveChart/bars";
 import { BIG_VOLUME, FLOOR, SURFACE, type WillyMark } from "@/lib/liveChart/willy";
 import type { MissedPivot } from "@/lib/monthlyPivots";
 
@@ -22,6 +23,7 @@ export type Scene = {
   fontSize: number;
   digits: number;
   on: Record<Study, boolean>;
+  frame: Frame;
   pivot: number | null;
   missed: MissedPivot[];
   /** Today's low and high so far: a missed pivot between them has been reached. */
@@ -39,8 +41,18 @@ type ToY = Parameters<ICustomSeriesPaneRenderer["draw"]>[1];
 
 const rgba = ([r, g, b]: Rgb, alpha = 1) => `rgba(${r},${g},${b},${alpha})`;
 const blend = (a: Rgb, b: Rgb, share: number): Rgb => [0, 1, 2].map((i) => Math.round(a[i] * share + b[i] * (1 - share))) as unknown as Rgb;
-/** 1 before 9:30 AM, 2 from 4 PM, 0 in the regular session. */
-export const hours = (t: number) => (easternMinute(t) < 570 ? 1 : easternMinute(t) >= 960 ? 2 : 0);
+/** 1 when the whole candle is before 9:30 AM, 2 from 4 PM, 0 with any of the regular session in it. */
+export const hours = (t: number, frame: Frame) => (easternMinute(t) + frame <= 570 ? 1 : easternMinute(t) >= 960 ? 2 : 0);
+/** A number for each month in New York. */
+const monthOf = (t: number) => {
+  const day = new Date(easternClock(t));
+  return day.getUTCFullYear() * 12 + day.getUTCMonth();
+};
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** The same number for a pivot's month, which is written "Aug 26". */
+const monthNamed = (name: string) => (2000 + Number(name.slice(4))) * 12 + MONTHS.findIndex((month) => month.startsWith(name.slice(0, 3)));
+/** A chart that shows months at a time: a day is only a few candles. */
+export const long = (frame: Frame) => frame >= 240;
 export const HOURS = ["", "Pre-market", "After hours"] as const;
 /** The marks as members know them, on the chart and in words. */
 export const MARKS: Record<WillyMark, { tag: string; words: string }> = {
@@ -75,6 +87,17 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     const room = Math.round(scene.volume * ry), ground = water - room;
     const ceiling = (scene.top + 6) * ry;
     const small = `600 ${scene.fontSize * ry}px ${scene.font}`;
+    const months = long(scene.frame);
+    /** Where a month begins on the chart: a pivot counts from there on. */
+    const begins = (month: number) => {
+      let low = 0, high = bars.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (monthOf(candle(middle).t) < month) low = middle + 1;
+        else high = middle;
+      }
+      return low === 0 ? 0 : Math.max(0, X(low) - half);
+    };
 
     // The hours outside 9:30 to 4, each with its name, and a fine line where one day ends.
     const haze = ctx.createLinearGradient(0, 0, 0, H);
@@ -84,13 +107,14 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     ctx.textBaseline = "top";
     for (let i = from + 1, start = from; i <= to; i++) {
       const a = candle(start).t, b = i < to ? candle(i).t : null;
-      const nextDay = b !== null && easternDay(b) !== easternDay(a);
-      if (b !== null && hours(b) === hours(a) && !nextDay) continue;
+      const nextDay = b !== null && (months ? monthOf(b) !== monthOf(a) : easternDay(b) !== easternDay(a));
+      const outside = months ? 0 : hours(a, scene.frame);
+      if (b !== null && (months || hours(b, scene.frame) === outside) && !nextDay) continue;
       const x0 = X(start) - half, x1 = X(i - 1) + half;
-      if (hours(a)) {
+      if (outside || months) {
         ctx.fillStyle = haze;
-        ctx.fillRect(x0, 0, x1 - x0, H);
-        const name = HOURS[hours(a)], x = Math.max(x0, 0) + 10 * rx;
+        if (outside) ctx.fillRect(x0, 0, x1 - x0, H);
+        const name = months ? MONTHS[monthOf(a) % 12] : HOURS[outside], x = Math.max(x0, 0) + 10 * rx;
         if (x + ctx.measureText(name).width < x1 - 6 * rx) {
           ctx.fillStyle = rgba(muted);
           ctx.fillText(name, x, ceiling);
@@ -170,9 +194,11 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
         if (y < ceiling) { if (!reached(pivot.price) && (!above || pivot.price < above.price)) above = pivot; continue; }
         if (y > ground - 4 * ry) { if (!reached(pivot.price) && (!below || pivot.price > below.price)) below = pivot; continue; }
         const done = reached(pivot.price);
+        const start = begins(monthNamed(pivot.month));
+        if (start >= W) continue;
         if (!done) seen++;
         ctx.beginPath();
-        ctx.moveTo(0, y + 0.5);
+        ctx.moveTo(start, y + 0.5);
         ctx.lineTo(W, y + 0.5);
         ctx.setLineDash(done ? [2 * rx, 6 * rx] : [7 * rx, 5 * rx]);
         ctx.lineWidth = Math.max(1, Math.round(1.25 * ry));
@@ -199,7 +225,7 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     if (on.pivot && scene.pivot !== null) {
       const y = Y(scene.pivot);
       ctx.beginPath();
-      ctx.moveTo(0, y);
+      ctx.moveTo(last ? begins(monthOf(last.originalData.candle.t)) : 0, y);
       ctx.lineTo(W, y);
       ctx.setLineDash([0.01, 7 * rx]);
       ctx.lineWidth = 2.6 * ry;
@@ -374,7 +400,7 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     // Day Willy: a fine line of its own.
     ctx.strokeStyle = rgba(day);
     ctx.lineWidth = 1.25 * ry;
-    ctx.stroke(trace((c) => c.dayWilly, depth, true));
+    if (!months) ctx.stroke(trace((c) => c.dayWilly, depth, true));
 
     // Willy: its back out of the water is filled, and so is its dive under the floor.
     const line = trace((c) => c.willy, depth);

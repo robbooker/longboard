@@ -2,7 +2,7 @@
 // held by time and price, so it stays on its candles as the chart moves. A note is held by its place
 // in the chart's window, so it stays where it was left until someone moves it. Each stock has its
 // own, kept on this device and shared by every chart open on it.
-import { CANDLE } from "./bars";
+import { MINUTE } from "./bars";
 
 export const SHAPES = ["line", "level", "box"] as const;
 /** The longest a note can be. */
@@ -22,12 +22,13 @@ export type Grip = "a" | "b" | "all";
 
 type Timed = { t: number }[];
 
-/** Where a time stands among the candles. Past the newest, and before the oldest, each candle is two minutes. */
-export function indexAt(candles: Timed, t: number): number {
+/** Where a time stands among the candles: on the one it falls in. Past the newest, and before the oldest, each is `frame` minutes. */
+export function indexAt(candles: Timed, t: number, frame = 2): number {
+  const step = frame * MINUTE;
   const last = candles.length - 1;
   if (last < 0) return 0;
-  if (t >= candles[last].t) return last + Math.round((t - candles[last].t) / CANDLE);
-  if (t < candles[0].t) return Math.round((t - candles[0].t) / CANDLE);
+  if (t >= candles[last].t) return last + Math.floor((t - candles[last].t) / step);
+  if (t < candles[0].t) return Math.floor((t - candles[0].t) / step);
   let low = 0, high = last;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
@@ -38,11 +39,12 @@ export function indexAt(candles: Timed, t: number): number {
 }
 
 /** The time at a place among the candles: the other way round. */
-export function timeAt(candles: Timed, index: number): number {
+export function timeAt(candles: Timed, index: number, frame = 2): number {
+  const step = frame * MINUTE;
   const last = candles.length - 1, at = Math.round(index);
   if (last < 0) return 0;
-  if (at > last) return candles[last].t + (at - last) * CANDLE;
-  if (at < 0) return candles[0].t + at * CANDLE;
+  if (at > last) return candles[last].t + (at - last) * step;
+  if (at < 0) return candles[0].t + at * step;
   return candles[at].t;
 }
 

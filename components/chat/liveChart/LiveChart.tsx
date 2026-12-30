@@ -1,13 +1,14 @@
 "use client";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { AutoscaleInfo, CustomSeriesOptions, Logical, LogicalRange, MouseEventParams, Time, UTCTimestamp } from "lightweight-charts";
-import { easternClock, easternDay, SYMBOL, symbolOf, todayWithStudies, type Candle } from "@/lib/liveChart/bars";
-import { watchChart, type Chart, type Status } from "@/lib/liveChart/watch";
+import { easternClock, easternDay, FIRST_FRAMES, frameName, frameOf, FRAMES, SYMBOL, symbolOf, todayWithStudies, type Candle, type Frame } from "@/lib/liveChart/bars";
+import { watchChart, type Chart, type Status, type Watch } from "@/lib/liveChart/watch";
 import type { Kind, Point } from "@/lib/liveChart/drawings";
 import { CardPlace } from "../cards/cardPlace";
+import { attachCardSwipe } from "../cards/cardStackExtras";
 import { handDrawings, type Drawn } from "./draw";
 import Notes, { type Pen } from "./Notes";
-import { MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
+import { long, MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
 import s from "./LiveChart.module.css";
 
 /** `counted` is the newest candle with volume: the candle still being made has none until its first minute is finished. */
@@ -25,6 +26,7 @@ const COMFORT_PX = 6;
 const decimals = (price: number) => (price < 1 ? 4 : price < 10 ? 3 : 2);
 const clock = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 const date = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
+const dated = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric" });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const time = (t: number) => (easternClock(t) / 1000) as UTCTimestamp;
 const item = (candle: Candle): Item => ({ time: time(candle.t), candle });
@@ -71,6 +73,22 @@ function keepSymbol(place: string, symbol: string) {
     localStorage.setItem(CHOSEN, JSON.stringify({ ...all, [place]: symbol, last: symbol }));
   } catch { /* the choice lasts until the page is closed */ }
 }
+/** The two charts of each place, by how long a candle is, and which of them is on show. Kept on this device. */
+const TURNS = "liveChart.frames";
+type Turn = { frames: readonly [Frame, Frame]; at: 0 | 1 };
+function turnOf(place: string): Turn {
+  try {
+    const { frames, at } = JSON.parse(localStorage.getItem(TURNS) ?? "{}")[place];
+    const [one, two] = [frameOf(frames[0]), frameOf(frames[1])];
+    if (one && two && one !== two) return { frames: [one, two], at: at === 1 ? 1 : 0 };
+  } catch { /* nothing kept, or not ours */ }
+  return { frames: FIRST_FRAMES, at: 0 };
+}
+function keepTurn(place: string, turn: Turn) {
+  try {
+    localStorage.setItem(TURNS, JSON.stringify({ ...JSON.parse(localStorage.getItem(TURNS) ?? "{}"), [place]: turn }));
+  } catch { /* the choice lasts until the page is closed */ }
+}
 const clamp = (n: number, low: number, high: number) => Math.min(Math.max(n, low), high);
 
 function said({ state, at }: Status): string {
@@ -93,7 +111,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
   const black: Rgb = [0, 0, 0];
   const scene: Scene = {
     colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black },
-    dark: false, font: "sans-serif", fontSize: 11, digits: 2, on, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
+    dark: false, font: "sans-serif", fontSize: 11, digits: 2, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
   };
   const chart = createChart(box, {
     autoSize: true,
@@ -117,6 +135,8 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
       return high - low <= 2 * (maxValue - minValue) ? { ...info, priceRange: { minValue: low, maxValue: high } } : info;
     },
   });
+  /** A 4-hour chart has a few candles a day: too few for a VWAP that starts again each day. */
+  const studies = (): Shown => ({ ...on, vwap: on.vwap && !long(scene.frame) });
   let shown: Candle[] = [];
   let todays = 0;
   let opened = false;
@@ -182,6 +202,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
   const hand = handDrawings(chart, series, box, {
     symbol,
     candles: () => shown,
+    frame: () => scene.frame,
     floor: () => box.clientHeight - scale.height() - scene.volume - scene.strip,
     colors: () => ({ line: scene.colors.draw, back: scene.colors.back }),
     digits: () => scene.digits,
@@ -292,8 +313,17 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
   dark.addEventListener("change", paint);
 
   return {
-    draw({ history, past, minutes }: Chart, change: "price" | "bars"): Candle | null {
-      const today = todayWithStudies(past, minutes);
+    draw({ history, frame, past, minutes }: Chart, change: "price" | "bars"): Candle | null {
+      if (frame !== scene.frame) {
+        // Another chart of the same stock: it opens on its own newest candles, with none being read.
+        scene.frame = frame;
+        scene.on = studies();
+        hover = held = null;
+        hooks.read(null);
+        opened = false;
+        if (away) hooks.away((away = false));
+      }
+      const today = todayWithStudies(past, minutes, frame);
       const last = today[today.length - 1] ?? past[past.length - 1] ?? null;
       const before = shown[shown.length - 1];
       todays = today.length;
@@ -345,7 +375,8 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     counted: () => shown.findLast((c) => c.v > 0) ?? null,
     /** A study switched on or off: the room and the scale are worked out again. */
     show(next: Shown) {
-      scene.on = next;
+      on = next;
+      scene.on = studies();
       fit();
       if (shown.length) setAll(shown);
     },
@@ -425,12 +456,51 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
   );
 }
 
-/** A live 2-minute chart with its studies, each with its own switch (lib/liveChart/bars.ts and willy.ts say how each is worked out). */
+/** Which of the two charts is on show, with an arrow either side. Its name opens the list of the other lengths. */
+function FramePicker({ all, turn, flip, pick }: { all: RefObject<HTMLDivElement | null>; turn: Turn; flip: (by: 1 | -1) => void; pick: (frame: Frame) => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const elsewhere = (event: PointerEvent) => { if (!(event.target instanceof Node && all.current?.contains(event.target))) setOpen(false); };
+    document.addEventListener("pointerdown", elsewhere, true);
+    return () => document.removeEventListener("pointerdown", elsewhere, true);
+  }, [open, all]);
+  const frame = turn.frames[turn.at], other = frameName(turn.frames[turn.at ? 0 : 1]);
+  return (
+    <div ref={all} className={s.turn} role="group" aria-label="Time frame" data-frame={frame} onKeyDown={(event) => {
+      if (event.key !== "Escape" || !open) return;
+      event.preventDefault();
+      setOpen(false);
+      all.current?.querySelector<HTMLElement>("[aria-expanded]")?.focus();
+    }}>
+      <button type="button" aria-label={`Chart before: ${other}`} title={other} onClick={() => flip(-1)}>‹</button>
+      <button type="button" className={s.frame} aria-expanded={open} aria-label={`${frameName(frame)} candles, change the time frame`} title="Change the time frame" onClick={() => setOpen(!open)}>{frameName(frame)}</button>
+      <button type="button" aria-label={`Next chart: ${other}`} title={other} onClick={() => flip(1)}>›</button>
+      {open && (
+        <div className={s.frames}>
+          {FRAMES.map((one) => (
+            <button key={one} type="button" aria-pressed={one === frame} onClick={() => { setOpen(false); pick(one); }}>{frameName(one)}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A live chart of one stock with its studies, each with its own switch (lib/liveChart/bars.ts and willy.ts say how each is worked out). */
 export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const made = useRef<ReturnType<typeof makeChart> | null>(null);
   const place = useContext(CardPlace);
   const [symbol, setSymbol] = useState(() => firstSymbol(place));
+  /** Two charts of the stock, each with its own candle length: the arrows, or a swipe on them, go from one to the other. */
+  const [turn, setTurn] = useState(() => turnOf(place));
+  const frame = turn.frames[turn.at];
+  /** The candle length that is drawn: the one before stays until the next one's bars are here. */
+  const [drawnFrame, setDrawnFrame] = useState<Frame | null>(null);
+  const [peek, setPeek] = useState<"next" | "prev" | null>(null);
+  const watch = useRef<Watch | null>(null);
+  const plot = useRef<HTMLDivElement>(null), title = useRef<HTMLElement>(null), arrows = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState<Now | null>(null);
   /** Nothing to show: the chart could not be read, or this symbol has no prices. */
   const [trouble, setTrouble] = useState<"failed" | "empty" | null>(null);
@@ -459,6 +529,36 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
     made.current?.show(next);
   };
 
+  const from = useRef<1 | -1>(1);
+  const turnTo = (next: Turn, by: 1 | -1) => {
+    from.current = by;
+    setTurn(next);
+    keepTurn(place, next);
+  };
+  const turnBy = (by: 1 | -1) => turnTo({ ...turn, at: turn.at ? 0 : 1 }, by);
+  /** Another candle length for the chart on show. The other chart has it already: go there instead. */
+  const pickFrame = (next: Frame) => {
+    if (next === frame) return;
+    const other = turn.at ? 0 : 1;
+    if (turn.frames[other] === next) return turnBy(1);
+    turnTo({ at: turn.at, frames: turn.at ? [turn.frames[0], next] : [next, turn.frames[1]] }, 1);
+  };
+  const wanted = useRef(frame);
+  useEffect(() => {
+    wanted.current = frame;
+    setTrouble((before) => (before === "failed" ? null : before));
+    watch.current?.show(frame);
+  }, [frame]);
+  // A thumb swipes on the arrows or the title, as on a card's top bar. On the chart itself a swipe moves the candles.
+  const swiped = useRef(turnBy);
+  swiped.current = turnBy;
+  useEffect(() => attachCardSwipe([title.current!, arrows.current!], plot.current!, () => ({ at: 0, can: { prev: true, next: true }, go: (at) => { swiped.current(at < 0 ? -1 : 1); return true; }, peek: setPeek })), []);
+  // The new chart comes in from the side it was asked for.
+  useEffect(() => {
+    if (drawnFrame === null || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    plot.current?.animate([{ transform: `translateX(${from.current * 36}px)`, opacity: 0.35 }, { transform: "none", opacity: 1 }], { duration: 200, easing: "ease-out" });
+  }, [drawnFrame]);
+
   useEffect(() => {
     const element = box.current;
     if (!element || !visible) return;
@@ -473,9 +573,10 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         drawn: setDrawn,
         write: (at) => pen.current?.write(at),
       }, chosen.current));
-      const end = watchChart(symbol, {
+      const watching = (watch.current = watchChart(symbol, wanted.current, {
         draw(data, change) {
           const last = chart.draw(data, change);
+          setDrawnFrame(data.frame);
           setTrouble(last ? null : "empty");
           if (!last) return;
           if (!kept) keepSymbol(place, symbol);
@@ -486,9 +587,10 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         },
         status: (next) => setStatus((before) => (before.state === next.state && before.at === next.at ? before : next)),
         failed: () => setTrouble("failed"),
-      });
+      }));
       stop = () => {
-        end();
+        watching.stop();
+        watch.current = null;
         chart.remove();
         made.current = null;
       };
@@ -509,6 +611,16 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
     };
   }, [visible, attempt, symbol, place]);
 
+  /** Left and Right read one candle at a time, Escape lets go. */
+  const readKeys = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") made.current?.step(event.key === "ArrowLeft" ? -1 : 1);
+    else if (event.key === "Escape" && reading?.held) made.current?.release();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const waiting = now !== null && drawnFrame !== frame;
   const money = (value: number | null) => (value === null ? "–" : value.toFixed(decimals(now!.price)));
   const read = now && reading ? reading.candle : null;
   // The numbers beside the names are the newest ones, or those of the candle being read.
@@ -523,8 +635,9 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   );
   return (
     <section className={s.chart} aria-label="Live chart" data-live-chart data-state={now ? status.state : "loading"}>
-      <div className={s.plot}>
-        <div ref={box} className={s.box} />
+      {peek && <div className={s.peek} data-side={peek} aria-hidden="true">{frameName(turn.frames[turn.at ? 0 : 1])}</div>}
+      <div ref={plot} className={s.plot} data-waiting={waiting || undefined}>
+        <div ref={box} className={s.box} tabIndex={0} role="group" aria-label={`${symbol}, ${frameName(frame)} candles. Left and Right read one candle at a time.`} onKeyDown={readKeys} />
         <div className={s.over} data-part="over" aria-hidden="true">
           <i className={s.band} data-part="band" />
           <i className={s.thread} data-part="thread" />
@@ -537,15 +650,16 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
           {["up", "down", "shade", "text", "back", "muted", "line", "sma", "vwap", "ema", "breach", "deep", "day", "draw"].map((name) => <i key={name} data-color={name} />)}
         </div>
         {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol}. Check the symbol.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
+        {waiting && <p className={s.note} role="status">{trouble ? "The chart could not load. Trying again." : `Loading ${frameName(frame)}`}</p>}
       </div>
       {now && <Notes key={symbol} ref={pen} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}
       <div className={s.head} data-part="head">
-        <header className={s.top}>
+        <header ref={title} className={s.top}>
           <SymbolPicker symbol={symbol} pick={setSymbol} />
           {now && <strong className={s.price} data-live-price>{money(now.price)}</strong>}
           {now && <span className={s.state} data-live-state={status.state}>{said(status)}</span>}
-          <span className={s.about}>2-minute</span>
         </header>
+        <FramePicker all={arrows} turn={turn} flip={turnBy} pick={pickFrame} />
         {now && (
           <div className={s.draw} role="group" aria-label="Drawing">
             <button type="button" aria-label="Drawing tools" title="Drawing tools" aria-expanded={drawing} onClick={() => { if (drawing) made.current?.hand.take(null); setDrawing(!drawing); }}><Icon name="pencil" /></button>
@@ -562,7 +676,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         )}
         {now && (
           <ul className={s.values}>
-            <li data-line="vwap">{chip("vwap", "VWAP", money(at!.vwap))}</li>
+            {!long(drawnFrame ?? frame) && <li data-line="vwap">{chip("vwap", "VWAP", money(at!.vwap))}</li>}
             <li data-line="sma">{chip("sma", "200 SMA", money(at!.sma))}</li>
             <li data-line="ema">{chip("ema", "9 EMA", money(at!.ema))}</li>
             <li data-line="pivot">{chip("pivot", "Monthly pivot", money(now.pivot))}</li>
@@ -574,7 +688,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         <div className={s.card} data-read={read.c >= read.o ? "up" : "down"}>
           <p role="status">
             <i aria-hidden="true">{read.c >= read.o ? "▲" : "▼"}</i>
-            <b>{easternDay(read.t) === now!.day ? "" : `${date.format(read.t)}, `}{clock.format(read.t)}</b>
+            <b>{easternDay(read.t) === now!.day ? "" : `${(now!.at - read.t > 300 * 86_400_000 ? dated : date).format(read.t)}, `}{clock.format(read.t)}</b>
             <span className={s.spoken}>{read.c >= read.o ? "closed up" : "closed down"}</span>
           </p>
           <dl>
@@ -592,13 +706,11 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
       {now && (
         <div className={s.low}>
           <div>{chip("volume", "Volume", compact.format(at!.volume), [times(at!.rvol) && `${times(at!.rvol)} average`, counted !== null && clock.format(counted)].filter(Boolean).join(", "))}</div>
-          <div>{chip("willy", "Free Willy", depth(at!.willy), `day ${depth(at!.dayWilly)}`)}</div>
+          <div>{chip("willy", "Free Willy", depth(at!.willy), long(drawnFrame ?? frame) ? null : `day ${depth(at!.dayWilly)}`)}</div>
         </div>
       )}
       {now && (
         <div className={s.tools}>
-          <button type="button" aria-label="Read the candle before" title="Candle before" onClick={() => made.current?.step(-1)}>‹</button>
-          <button type="button" aria-label="Read the candle after" title="Candle after" onClick={() => made.current?.step(1)}>›</button>
           <button type="button" aria-label="Show more time" title="Show more time" onClick={() => made.current?.zoom(1.5)}>−</button>
           <button type="button" aria-label="Show less time" title="Show less time" onClick={() => made.current?.zoom(1 / 1.5)}>+</button>
         </div>

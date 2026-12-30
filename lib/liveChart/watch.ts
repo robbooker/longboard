@@ -1,5 +1,5 @@
 "use client";
-import { addPrice, addRows, easternDay, fromRow, reconcile, tradingHours, withStudies, type BarRow, type Candle, type FeedMessage, type History, type Minutes, type Today } from "./bars";
+import { addPrice, addRows, easternDay, fromRow, reconcile, tradingHours, withStudies, type BarRow, type Candle, type FeedMessage, type Frame, type History, type Minutes, type Today } from "./bars";
 
 const PATH = "/api/chat/live-chart";
 /** Finished minutes are read again this often: it corrects the ones built from prices, and keeps the chart going without the stream. */
@@ -17,7 +17,7 @@ const QUIET_MS = 30_000;
 /** A stream that has just opened gets this long to bring its first price. */
 const SETTLE_MS = 8_000;
 
-export type Chart = { history: History; past: Candle[]; minutes: Minutes };
+export type Chart = { history: Omit<History, "candles" | "frame">; /** The candle length being drawn. */ frame: Frame; past: Candle[]; minutes: Minutes };
 /** "live" only while prices are really arriving. `at` is in the minute of the last price. */
 export type Status = { state: "closed" | "connecting" | "reconnecting" | "quiet" | "live"; at: number | null };
 type Handlers = {
@@ -27,10 +27,19 @@ type Handlers = {
   failed: () => void;
 };
 
-/** Load a stock's chart and keep it live until the returned function is called. */
-export function watchChart(symbol: string, on: Handlers): () => void {
+export type Watch = {
+  /** Draw another candle length. The one on show stays until its bars are here; seen once, it comes back at once. */
+  show: (frame: Frame) => void;
+  stop: () => void;
+};
+
+/** Load a stock's chart and keep it live until it is stopped. */
+export function watchChart(symbol: string, first: Frame, on: Handlers): Watch {
   const of = `symbol=${encodeURIComponent(symbol)}`;
   let chart: Chart | null = null;
+  let frame = first;
+  /** Today's chart has the days before it once for each candle length that was looked at. */
+  const pasts = new Map<Frame, Candle[]>();
   // Prices that arrive while the bars are still loading are kept.
   let minutes: Minutes = new Map();
   let source: EventSource | null = null;
@@ -73,18 +82,26 @@ export function watchChart(symbol: string, on: Handlers): () => void {
       const r = await fetch(path, { cache: "no-store", signal: request.signal });
       if (!r.ok) throw new Error(String(r.status));
       const body = (await r.json()) as T;
-      if (stopped) throw new Error("stopped");
+      if (stopped || reading !== request) throw new Error("stopped");
       return body;
     };
     try {
-      let today: Today | null = chart && (await get<Today>(`${PATH}?${of}&part=today`));
+      let today: Today | null = chart && pasts.has(frame) ? await get<Today>(`${PATH}?${of}&part=today`) : null;
       // A new day: the chart waits for its own bars and pivot rather than mix two days.
-      if (chart && today!.day !== chart.history.day) chart = null;
-      if (!chart) {
-        const history = await get<History>(`${PATH}?${of}`);
+      if (chart && today && today.day !== chart.history.day) {
+        chart = null;
+        pasts.clear();
+      }
+      if (!chart || !pasts.has(frame)) {
+        const { candles, frame: length, ...history } = await get<History>(`${PATH}?${of}&frame=${frame}`);
+        if (chart && history.day !== chart.history.day) pasts.clear();
         // On a new day yesterday's minutes are among the past candles; what came since stays.
         minutes = new Map([...minutes].filter(([t]) => easternDay(t) === easternDay(history.now)));
-        chart = { history, past: withStudies(history.candles.map(fromRow)), minutes };
+        pasts.set(length, withStudies(candles.map(fromRow)));
+        // Someone may have gone back to the chart before while this one was on its way.
+        const past = pasts.get(frame);
+        chart = past ? { history, frame, past, minutes } : null;
+        if (!chart) throw new Error("another day");
         today = history;
       }
       clock = { server: today!.now, here: tick() };
@@ -94,10 +111,10 @@ export function watchChart(symbol: string, on: Handlers): () => void {
       on.draw(chart, "bars");
       tell();
     } catch {
-      if (!stopped && !chart) on.failed();
+      if (!stopped && reading === request && !pasts.has(frame)) on.failed();
     } finally {
       clearTimeout(limit);
-      reading = null;
+      if (reading === request) reading = null;
     }
   }
 
@@ -186,18 +203,33 @@ export function watchChart(symbol: string, on: Handlers): () => void {
     tell();
   }, 1_000);
   // The bars have not loaded yet, or the new day's have not: do not wait a whole minute.
-  const first = setInterval(() => { if (!chart && !document.hidden) void read(); }, 5_000);
+  const missing = setInterval(() => { if (!pasts.has(frame) && !document.hidden) void read(); }, 5_000);
   document.addEventListener("visibilitychange", seen);
   if (!document.hidden) seen();
 
-  return () => {
+  function show(next: Frame) {
+    if (next === frame) return;
+    frame = next;
+    // A read for the one before is not waited for: what is needed now is asked for at once.
+    if (!pasts.has(frame)) {
+      reading?.abort();
+      reading = null;
+      if (!document.hidden) void read();
+    } else if (chart) {
+      chart = { ...chart, frame, past: pasts.get(frame)! };
+      on.draw(chart, "bars");
+    }
+  }
+
+  function stop() {
     stopped = true;
     document.removeEventListener("visibilitychange", seen);
-    for (const timer of [refresh, second, first]) clearInterval(timer);
+    for (const timer of [refresh, second, missing]) clearInterval(timer);
     clearTimeout(hidden);
     clearTimeout(reopen);
     reading?.abort();
     source?.close();
     next?.close();
-  };
+  }
+  return { show, stop };
 }
