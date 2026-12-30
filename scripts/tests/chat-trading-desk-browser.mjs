@@ -347,7 +347,7 @@ try {
   // 6. On a Quad pane.
   const pane = (i) => `section[aria-label^="Pane ${i}:"]`;
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:tasks', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar', 'app:free-willy', 'app:project-5k', 'app:big-trades'], 'Trading Desk is a pane choice for Rob');
+  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:tasks', 'app:live-chart', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar', 'app:free-willy', 'app:project-5k', 'app:big-trades'], 'Trading Desk is a pane choice for Rob');
   await p.select(`${pane(2)} select`, 'app:trading-desk');
   await p.waitForSelector(`${pane(2)} ${DESK}`);
   const inPane = await p.$eval(pane(2), (s) => { const a = s.getBoundingClientRect(), b = s.querySelector('[data-trading-desk]').getBoundingClientRect(); return b.left >= a.left - 1 && b.right <= a.right + 1; });
