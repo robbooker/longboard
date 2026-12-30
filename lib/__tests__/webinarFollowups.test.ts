@@ -1985,16 +1985,15 @@ describe("GET /api/cron/webinar-followups", () => {
     expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
   });
 
-  it("switched on: Liz's Dec 31 deadline email goes to a no-show, once", async () => {
+  it("switched on: Liz's Dec 31 deadline email is on hold until the date is confirmed: nobody gets it, all day", async () => {
     const { fake, outbox } = setup("2026-12-31T15:05:00Z", [person({ first_name: "Nia" })]);
     vi.stubEnv("WEBINAR_FOLLOWUPS", "on");
-    const body = await (await cron()).json();
-    expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 1, refused: 0 });
-    expect(outbox.map((m) => (m as { subject: string }).subject)).toEqual(["Here's to a wonderful 2027."]);
-    expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(1);
-    const again = await (await cron()).json();
-    expect(again).toMatchObject({ sent: 0 });
-    expect(outbox).toHaveLength(1);
+    for (const at of ["2026-12-31T15:05:00Z", "2026-12-31T19:05:00Z", "2027-01-01T01:50:00Z"]) {
+      vi.setSystemTime(new Date(at));
+      expect(await (await cron()).json()).toMatchObject({ ok: true, sending: true, dry: false, sent: 0 });
+    }
+    expect(outbox).toHaveLength(0);
+    expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
   });
 
   it("switched on: Liz's no-show email (final copy) goes to a no-show, with the tagged personal link and no greeting", async () => {
