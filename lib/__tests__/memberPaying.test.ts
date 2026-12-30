@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { OTHER_PRODUCTS, otherProducts } from "@/lib/members/otherProducts";
+import { OTHER_PRODUCTS, otherProducts, type OtherProduct } from "@/lib/members/otherProducts";
 import { payingMembers, type Grant } from "@/lib/members/paying";
 import type { MemberPurchase } from "@/lib/members/types";
 import { GET } from "@/app/api/admin/members/paying/route";
@@ -165,6 +165,14 @@ describe("a buyer's other products", () => {
     const flags = Object.fromEntries(members.map(m => [m.memberKey, [m.other, m.flags.other, m.flags.onlyClub]]));
     // Someone refunded, with nothing else, is neither.
     expect(flags).toEqual({ "mp:1": [["Longboard"], true, false], "mp:2": [[], false, true], "mp:3": [[], false, false] });
+  });
+
+  it("finds people with Mastermind, with Longboard, and with both", () => {
+    const has = { 1: ["Longboard"], 2: ["Mastermind", "Rockwell"], 3: ["Longboard", "Mastermind"], 4: ["Rockwell"], 5: [] } as Record<string, OtherProduct[]>;
+    const ids = Object.keys(has);
+    const { members } = payingMembers(ids.map((id) => purchase({ id: `x${id}`, person_id: id })), ids.map(buyer), [], [], now, new Map(Object.entries(has)));
+    const found = (flag: "mastermind" | "longboard" | "mastermindAndLongboard") => members.filter((m) => m.flags[flag]).map((m) => m.memberKey).sort();
+    expect([found("mastermind"), found("longboard"), found("mastermindAndLongboard")]).toEqual([["mp:2", "mp:3"], ["mp:1", "mp:3"], ["mp:3"]]);
   });
 });
 
