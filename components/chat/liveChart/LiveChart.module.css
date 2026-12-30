@@ -1,30 +1,125 @@
+/* The live chart as a soft scene: light from the top left, the candles standing in it, and small
+   solid panels and pills floating over it. Everything follows the look's own --chat-* colors and
+   the chart's own box (a container), so one set of rules serves a page, a card and a phone. */
 .chart {
   --sma: #2563eb; --vwap: #c026d3;
-  display: flex; flex-direction: column; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box;
-  color: var(--chat-text); background: var(--chat-bg);
+  --panel: var(--chat-panel, var(--chat-bg));
+  --edge: var(--chat-line, color-mix(in srgb, var(--chat-text) 14%, transparent));
+  --float: 0 1px 2px color-mix(in srgb, var(--chat-shadow, #000) 60%, transparent), 0 12px 28px -12px var(--chat-shadow, rgba(0, 0, 0, 0.28));
+  position: relative; display: flex; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 260px; box-sizing: border-box; overflow: hidden;
+  color: var(--chat-text);
+  background:
+    radial-gradient(90% 70% at 12% -12%, color-mix(in srgb, var(--panel) 85%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--chat-palm, var(--chat-text)) 7%, var(--chat-bg)), var(--chat-bg) 55%, color-mix(in srgb, var(--chat-text) 4%, var(--chat-bg)));
   font: 400 calc(14px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui, sans-serif);
-  font-variant-numeric: tabular-nums; container-type: inline-size;
+  font-variant-numeric: tabular-nums; container-type: size; -webkit-tap-highlight-color: transparent;
 }
 /* Set by the chart when the look's own background is dark, whichever look or palette that is. */
 .chart[data-dark] { --sma: #60a5fa; --vwap: #e879f9; }
-.top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; padding: 14px 18px 0; }
-.top h2 { margin: 0; font-size: calc(20px * var(--chat-text-scale, 1)); font-weight: 650; line-height: 1.2; }
-.price { font-size: calc(26px * var(--chat-text-scale, 1)); font-weight: 650; line-height: 1.2; }
-.state { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.plot, .box, .over { position: absolute; inset: 0; }
+/* The drawing keeps its own layers to itself, so what floats is always over it. */
+.box { isolation: isolate; }
+
+/* What floats over the drawing. It is placed by the chart and never takes a click. */
+.over { overflow: hidden; pointer-events: none; }
+.over:not([data-ready]), .over [hidden] { display: none; }
+.band {
+  top: 0; bottom: var(--foot, 26px); left: 0; position: absolute; width: var(--band-w, 14px); margin-left: calc(var(--band-w, 14px) / -2);
+  transform: translateX(var(--band-x, 0)); border-radius: 999px 999px 0 0;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--chat-text) 11%, transparent) 22%);
+}
+.thread {
+  position: absolute; top: 0; left: var(--last-x, 0); right: var(--axis, 60px); margin-top: -1px;
+  transform: translateY(var(--price-y, 0)); border-top: 2px dotted color-mix(in srgb, var(--chat-text) 50%, transparent);
+}
+.bead {
+  position: absolute; top: 0; left: 0; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  transform: translate(var(--last-x, 0), var(--price-y, 0)); color: var(--chat-error);
+  background: radial-gradient(circle at 34% 28%, color-mix(in srgb, #fff 75%, currentColor) 0 10%, currentColor 48%, color-mix(in srgb, #000 22%, currentColor));
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 22%, transparent), 0 5px 10px -3px var(--chat-shadow, rgba(0, 0, 0, 0.35));
+}
+/* Glass for a candle that is up, solid for one that is down, as the candles are. */
+.bead[data-dir="up"] {
+  color: var(--chat-success);
+  background: radial-gradient(circle at 34% 28%, #fff 0 12%, color-mix(in srgb, currentColor 26%, var(--chat-bg)) 50%);
+  box-shadow: inset 0 0 0 2.5px currentColor, 0 0 0 4px color-mix(in srgb, currentColor 22%, transparent), 0 5px 10px -3px var(--chat-shadow, rgba(0, 0, 0, 0.35));
+}
+/* Not live: an empty ring. */
+.chart:not([data-state="live"]) .bead { color: var(--chat-muted); background: var(--chat-bg); box-shadow: inset 0 0 0 2.5px currentColor; }
+.bead > i { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px currentColor; opacity: 0; }
+.tag {
+  position: absolute; top: 0; right: 3px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box;
+  height: 22px; margin-top: -11px; padding: 0 8px; min-width: calc(var(--axis, 60px) - 6px); border-radius: 999px; white-space: nowrap;
+  font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 650; line-height: 1; box-shadow: var(--float);
+}
+/* One width whatever the digits, so a new price never changes its size. */
+.tag[data-part="price"] { width: calc(var(--axis, 60px) - 6px); padding: 0; transform: translateY(var(--price-y, 0)); background: var(--chat-text); color: var(--chat-bg); }
+.tag[data-part="pivot"] { transform: translateY(var(--pivot-y, 0)); background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); color: var(--chat-text); border: 1px solid color-mix(in srgb, var(--chat-text) 45%, var(--chat-bg)); }
+.tag small { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; color: var(--chat-muted); }
+.over[data-ease] :is(.bead, .thread, .tag) { transition: transform 0.26s cubic-bezier(0.22, 0.8, 0.3, 1); }
+
+/* The panels at the top. */
+.head { position: absolute; top: 12px; left: 12px; right: calc(var(--axis, 60px) + 8px); display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; pointer-events: none; }
+/* Solid, even in a look whose panel color is see-through: what is behind a panel never shows in its text. */
+.top, .values li, .card, .note { background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); border: 1px solid var(--edge); box-shadow: var(--float); }
+.top { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; padding: 7px 16px 8px; border-radius: 18px; pointer-events: auto; }
+.top h2 { margin: 0; font-size: calc(17px * var(--chat-text-scale, 1)); font-weight: 700; line-height: 1.2; letter-spacing: 0.02em; }
+/* Room for the widest digits, so the panel keeps its width from one price to the next. */
+.price { display: inline-block; min-width: 4.5ch; font-size: calc(28px * var(--chat-text-scale, 1)); font-weight: 680; line-height: 1.15; letter-spacing: -0.01em; }
+.state { display: inline-flex; align-items: center; gap: 8px; padding: 3px 11px 3px 9px; border-radius: 999px; font-weight: 600; background: color-mix(in srgb, var(--chat-text) 7%, transparent); }
 .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--chat-muted); }
-.state[data-live-state="live"]::before { background: var(--chat-success); }
+.state[data-live-state="live"]::before { background: var(--chat-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-success) 26%, transparent); }
 .state[data-live-state$="connecting"]::before, .state[data-live-state="quiet"]::before { background: none; box-shadow: inset 0 0 0 2px var(--chat-muted); }
-.about { margin-left: auto; color: var(--chat-muted); }
-.values { display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 0; padding: 6px 18px 10px; list-style: none; color: var(--chat-muted); }
-.values b { color: var(--chat-text); font-weight: 600; }
-.values li { display: inline-flex; align-items: center; gap: 7px; }
-.values li::before { content: ""; width: 16px; border-top: 3px solid; }
+.about { color: var(--chat-muted); }
+.values { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--chat-muted); }
+.values li { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; pointer-events: auto; }
+.values b { color: var(--chat-text); font-weight: 650; }
+.values li::before { content: ""; width: 16px; height: 4px; border-radius: 2px; background: currentColor; }
 .values [data-line="vwap"]::before, .plot [data-color="vwap"] { color: var(--vwap); }
 .values [data-line="sma"]::before, .plot [data-color="sma"] { color: var(--sma); }
-.values [data-line="pivot"]::before { color: var(--chat-text); border-top-style: dashed; }
-.plot { position: relative; flex: 1; min-height: 220px; border-top: 1px solid var(--chat-line); }
-.box { position: absolute; inset: 0; }
-.note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: var(--chat-muted); background: var(--chat-bg); z-index: 3; }
+.values [data-line="pivot"]::before { color: var(--chat-text); background: radial-gradient(circle, currentColor 1.6px, transparent 2px) 0 50% / 6px 4px repeat-x; }
+
+/* The candle being read. */
+.card {
+  position: absolute; top: var(--top, 72px); left: 12px; z-index: 2; display: grid; gap: 6px; max-width: calc(100% - 24px); box-sizing: border-box;
+  padding: 10px 14px 11px; border-radius: 16px; pointer-events: none;
+}
+.card[data-side="right"] { left: auto; right: calc(var(--axis, 60px) + 10px); }
+.card p { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--chat-muted); }
+.card p b { color: var(--chat-text); font-weight: 680; font-size: calc(15px * var(--chat-text-scale, 1)); }
+.card p i { font-style: normal; color: var(--chat-error); }
+.card[data-read="up"] p i { color: var(--chat-success); }
+.card dl { display: flex; gap: 4px 18px; margin: 0; }
+.card dt { color: var(--chat-muted); font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.03em; }
+.card dd { margin: 0; font-weight: 650; }
+.card button { position: absolute; top: 6px; right: 6px; pointer-events: auto; }
+.card:has(button) p { padding-right: 34px; }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Buttons: they sit low and press in. Only the buttons take the pointer, never the space between them. */
+.tools { position: absolute; left: 12px; bottom: calc(var(--foot, 26px) + 12px); z-index: 2; display: flex; gap: 6px; opacity: 0; pointer-events: none; transition: opacity 0.16s; }
+.tools button { pointer-events: none; }
+.tools:focus-within { opacity: 1; }
+.tools:focus-within button { pointer-events: auto; }
+.tools button:nth-child(3) { margin-left: 8px; }
+.chart button {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 34px; padding: 0 11px; border-radius: 999px;
+  background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); border: 1px solid var(--edge); box-shadow: var(--float); color: var(--chat-text); cursor: pointer;
+  font: inherit; font-size: calc(15px * var(--chat-text-scale, 1)); font-weight: 650; line-height: 1;
+  transition: box-shadow 0.09s, background-color 0.12s;
+}
+/* A button never moves or changes size under the pointer: on its edge that would end the hover and start it again, over and over. */
+.chart button:hover { background-color: color-mix(in srgb, var(--chat-text) 7%, var(--chat-bg)); }
+.chart button:active { box-shadow: inset 0 2px 5px var(--chat-shadow, rgba(0, 0, 0, 0.3)); }
+.chart button:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; }
+.chart .now {
+  position: absolute; right: calc(var(--axis, 60px) + 12px); bottom: calc(var(--foot, 26px) + 12px); z-index: 2; padding: 0 15px;
+  background: var(--chat-palm-fill, var(--chat-text)); color: var(--chat-on-fill, var(--chat-bg)); border-color: transparent;
+}
+.chart .now:hover { background: var(--chat-palm-fill, var(--chat-text)); filter: brightness(1.08); }
+.now i { font-style: normal; }
+.note { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; padding: 9px 16px; border-radius: 999px; color: var(--chat-muted); white-space: nowrap; z-index: 3; }
+
 .plot [data-color="up"] { color: var(--chat-success); }
 .plot [data-color="down"] { color: var(--chat-error); }
 .plot [data-color="shade"] { color: color-mix(in srgb, var(--chat-text) 6%, var(--chat-bg)); }
@@ -32,8 +127,32 @@
 .plot [data-color="back"] { color: var(--chat-bg); }
 .plot [data-color="muted"] { color: var(--chat-muted); }
 .plot [data-color="line"] { color: color-mix(in srgb, var(--chat-text) 12%, var(--chat-bg)); }
-@container (max-width: 520px) {
-  .top { padding: 10px 12px 0; }
-  .values { padding: 4px 12px 8px; gap: 2px 14px; }
-  .about { flex-basis: 100%; margin: 0; }
+
+@media (hover: hover) {
+  @container (min-width: 560px) {
+    .chart:hover .tools { opacity: 1; }
+    .chart:hover .tools button { pointer-events: auto; }
+  }
+}
+@media (pointer: coarse) {
+  .chart button { min-width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .over[data-ease] :is(.bead, .thread, .tag), .chart button, .tools { transition: none; }
+}
+/* A small card or a phone: the note about the chart and the two extra numbers go; nothing gets smaller. */
+@container (max-width: 560px) {
+  .head { top: 8px; left: 8px; right: calc(var(--axis, 60px) + 4px); gap: 6px; }
+  .top { padding: 5px 12px 6px; border-radius: 16px; }
+  .values li { padding: 3px 10px; }
+  .about, .extra { display: none; }
+  .card { left: 8px; padding: 8px 12px 9px; }
+  .card dl { gap: 4px 14px; }
+}
+@container (max-height: 460px) {
+  .about { display: none; }
+}
+/* A small card: the pivot keeps its tag on the chart and gives up its place at the top, so the candles get the room. */
+@container (max-width: 560px) and (max-height: 500px) {
+  .values [data-line="pivot"] { display: none; }
 }
