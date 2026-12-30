@@ -20,6 +20,7 @@ beforeAll(async()=>{
   db=new PGlite();
   await db.exec("create role anon; create role authenticated; create role service_role;");
   await db.exec(readFileSync("supabase/migrations/20270222120000_rockwell_journal.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20270223120000_rockwell_journal_calls.sql","utf8"));
 },60000);
 
 it("saves a correction made after a save whose answer was lost",async()=>{
@@ -79,3 +80,101 @@ it("sells every chosen lot or none",async()=>{
   await expect(change({action:"sell",rows,price:41,date:"2026-02-02",notes:""})).rejects.toThrow("journal_conflict");
   expect((await read(first)).status).toBe("assigned");
 });
+
+const held=async(symbol:string,contracts=1,fields={})=>{
+  const id=await add({symbol,contracts,...fields});
+  await act(id,"settle",{price:39,status:"assigned"});
+  return id;
+};
+const call={side:"call",meeting_date:"2026-01-13",expiration:"2026-01-16",strike:42,premium:.8};
+const shares=async(symbol:string)=>(await db.query<Row>(
+  "select id::int,status,contracts,called_by::int,close_price::float price,closed_at::text sold from rockwell_journal_trades where symbol=$1 and side='put' and deleted_at is null order by id",[symbol])).rows;
+it("logs a call only against shares that are held and not already covered",async()=>{
+  await expect(add({...call,symbol:"BBBB"})).rejects.toThrow("journal_uncovered");
+  const lot=await held("BBBB");
+  const id=await add({...call,symbol:"BBBB"});
+  expect(await read(id)).toMatchObject({side:"call",status:"open"});
+  await expect(add({...call,symbol:"BBBB",strike:43})).rejects.toThrow("journal_uncovered");
+  await expect(edit(id,{...call,symbol:"BBBB",contracts:2})).rejects.toThrow("journal_uncovered");
+  // The shares stay while a call is open on them.
+  for(const op of ["sell","reopen","remove"])await expect(act(lot,op,{price:41,date:"2026-01-14",notes:""})).rejects.toThrow("journal_uncovered");
+  await expect(act(id,"assigned")).rejects.toThrow("side_status");
+  // Kept, and the shares are free for the next one.
+  expect(await act(id,"settle",{price:42,status:"expired"})).toMatchObject({status:"expired",closed_at:null});
+  const next=await add({...call,symbol:"BBBB",strike:43});
+  expect(await act(next,"buyback",{price:.2,date:"2026-01-14"})).toMatchObject({status:"expired",sold:"2026-01-14"});
+  expect((await act(lot,"sell",{price:41,date:"2026-01-14",notes:""})).status).toBe("closed");
+  // Saved without saying which: a put.
+  expect((await read(lot)).side).toBe("put");
+});
+it("sells the oldest shares at the strike when a call takes them, and gives them back",async()=>{
+  const old=await held("CCCC",3),newer=await held("CCCC",1,{meeting_date:"2026-01-08"});
+  const id=await add({...call,symbol:"CCCC",contracts:2});
+  expect(await act(id,"settle",{price:42.5,status:"called"})).toMatchObject({status:"called",sold:"2026-01-16",settlement_source:"expiration_close"});
+  const after=await shares("CCCC"),rest=after[2].id;
+  expect(after).toEqual([
+    {id:old,status:"closed",contracts:2,called_by:id,price:42,sold:"2026-01-16"},
+    {id:newer,status:"assigned",contracts:1,called_by:null,price:null,sold:null},
+    {id:rest,status:"assigned",contracts:1,called_by:null,price:null,sold:null}]);
+  // One result: undone on the call, not on the shares or by a correction.
+  for(const [row,op] of [[old,"reopen"],[old,"remove"],[id,"remove"]] as const)await expect(act(row,op)).rejects.toThrow("journal_undo");
+  await expect(edit(id,{...call,symbol:"CCCC",contracts:1})).rejects.toThrow("journal_undo");
+  await expect(edit(id,{...call,symbol:"CCCC",contracts:2,strike:41})).rejects.toThrow("journal_undo");
+  await expect(edit(old,{symbol:"CCCC",contracts:2,expiration:"2026-01-23"})).rejects.toThrow("journal_undo");
+  expect(await edit(id,{...call,symbol:"CCCC",contracts:2,premium:.9})).toMatchObject({status:"called",premium:"0.9000"});
+  expect(await act(id,"reopen")).toMatchObject({status:"open",sold:null,settlement_source:null,profit_locked_price:null});
+  expect((await shares("CCCC")).map(t=>[t.id,t.status,t.contracts,t.called_by])).toEqual([[old,"assigned",2,null],[newer,"assigned",1,null],[rest,"assigned",1,null]]);
+  // Called early, by hand. Not on a day before the shares came, or in the future.
+  await expect(act(id,"called",{date:"2026-01-08"})).rejects.toThrow();
+  await expect(act(id,"called",{date:later(1)})).rejects.toThrow("journal_date");
+  expect(await act(id,"called",{date:"2026-01-14"})).toMatchObject({status:"called",sold:"2026-01-14",settlement_source:"manual"});
+  const log=(await db.query<{action:string;n:number}>("select action,count(*)::int n from rockwell_journal_log l join rockwell_journal_trades t on t.id=trade_id where t.symbol='CCCC' and action in ('called','split','reopen') group by 1 order by 1")).rows;
+  expect(log).toEqual([{action:"called",n:3},{action:"reopen",n:2},{action:"split",n:1}]);
+});
+it("needs shares that came before the day the call expires, and keeps a split lot in its place",async()=>{
+  // Shares come after the close on the 9th: too late for a call that ends that day, however they were assigned.
+  const first=await held("EEEE",2,{meeting_date:"2026-01-05"}),second=await held("EEEE",1,{strike:60});
+  await expect(add({...call,symbol:"EEEE",meeting_date:"2026-01-06",expiration:"2026-01-09"})).rejects.toThrow("journal_uncovered");
+  const byHand=await add({symbol:"FFFF"});
+  await act(byHand,"assigned");
+  await expect(add({...call,symbol:"FFFF",meeting_date:"2026-01-06",expiration:"2026-01-09"})).rejects.toThrow("journal_uncovered");
+  for(const expiration of ["2026-01-16","2026-01-23"]){
+    const id=await add({...call,symbol:"EEEE",expiration});
+    // The rule for puts does not decide a call: 42.5 is above its strike.
+    expect((await act(id,"settle",{price:42.5,status:"expired"})).status).toBe("called");
+  }
+  expect((await shares("EEEE")).map(t=>[t.id===second,t.status])).toEqual([[false,"closed"],[true,"assigned"],[false,"closed"]]);
+  expect((await read(first)).contracts).toBe(1);
+});
+it("keeps the side when an older screen saves without it",async()=>{
+  await held("GGGG");
+  const id=await add({...call,symbol:"GGGG"});
+  expect(await edit(id,{...call,symbol:"GGGG",side:undefined,notes:"From an old tab"})).toMatchObject({side:"call",notes:"From an old tab"});
+  // A save whose answer was lost is still found, though its call now has all the shares.
+  const key=crypto.randomUUID();
+  await held("HHHH");
+  const save=()=>change({action:"add",key,words:"",fields:{...base,...call,symbol:"HHHH"}});
+  const [saved]=await save();
+  expect(await save()).toEqual([{...saved,retry:true}]);
+});
+it("decides a corrected call again, and keeps put and call apart once decided",async()=>{
+  await held("DDDD");
+  const id=await add({...call,symbol:"DDDD"});
+  await expect(edit(id,{...call,symbol:"DDDD",side:"put"})).resolves.toMatchObject({side:"put"});
+  await edit(id,{...call,symbol:"DDDD"});
+  await act(id,"settle",{price:41,status:"expired"});
+  await expect(edit(id,{...call,symbol:"DDDD",side:"put"})).rejects.toThrow("journal_undo");
+  expect((await edit(id,{...call,symbol:"DDDD",strike:41})).status).toBe("expired");
+  // It closed above this strike, so the shares went: the next run settles it.
+  expect(await edit(id,{...call,symbol:"DDDD",strike:40})).toMatchObject({status:"open",settlement_source:null});
+});
+it("can be rolled back while there are no calls",async()=>{
+  const down=readFileSync("supabase/rollbacks/20270223120000_rockwell_journal_calls.down.sql","utf8");
+  await expect(db.exec(down)).rejects.toThrow("The journal holds calls.");
+  await db.exec("rollback");
+  const fresh=new PGlite();
+  await fresh.exec("create role anon; create role authenticated; create role service_role;");
+  for(const file of ["migrations/20270222120000_rockwell_journal","migrations/20270223120000_rockwell_journal_calls","rollbacks/20270223120000_rockwell_journal_calls.down","migrations/20270223120000_rockwell_journal_calls"])
+    await fresh.exec(readFileSync("supabase/"+file+".sql","utf8"));
+  await fresh.close();
+},60000);

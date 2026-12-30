@@ -1,7 +1,7 @@
 import {after,NextRequest} from "next/server";
 import {journalRoute,table,json,pages,command,change,chart,unavailable} from "@/lib/rockwell/server";
 
-const columns="id,version,symbol,meeting_date,strike,expiration,premium,contracts,status,earnings_trade,roi_percent,put_exit_price,close_price,closed_at,close_notes,locked_profit,profit_locked_price,profit_locked_at,settlement_source,notes";
+const columns="id,version,created_at,side,called_by,symbol,meeting_date,strike,expiration,premium,contracts,status,earnings_trade,roi_percent,put_exit_price,close_price,closed_at,close_notes,locked_profit,profit_locked_price,profit_locked_at,settlement_source,notes";
 export function GET(req:NextRequest){
   return journalRoute(req,false,async ({db,admin,actor})=>{
     const [trades,meetings]=await Promise.all([
@@ -18,6 +18,8 @@ export function POST(req:NextRequest){
     const {data,error}=await change(db,actor,parsed.data);
     if(error){
       if(error.message.includes("journal_conflict")) return json({error:"Someone changed this entry. Reload to check the latest version."},409);
+      if(error.message.includes("journal_uncovered")) return json({error:"An open call needs its shares: 100 for each contract, from the day after their put expires. Check the shares held and the calls still open."},400);
+      if(error.message.includes("journal_undo")) return json({error:"Undo this result first, then change it."},400);
       if(error.message.includes("journal_date")) return json({error:"That day hasn't come yet."},400);
       return error.code==="23514"?json({error:"Check the dates and amounts for this trade."},400):unavailable();
     }

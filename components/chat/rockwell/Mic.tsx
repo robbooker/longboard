@@ -68,7 +68,7 @@ export default function Mic({send,refused,active,stopFromPanel}:{stopFromPanel:{
     } catch {if(!cancelled){stop.current?.(false);refused();}}
   }
   return <div className={s.capture}>
-    <p>Say the stock, the strike, when it expires and what it pays.</p>
+    <p>Say the stock, the strike, when it expires and what it pays. If you sold a call on shares you own, say “call”.</p>
     <button className={s.mic} aria-label={meter?"Stop recording":"Start recording"} onClick={()=>meter?stop.current?.(true):void start()}>
       <svg className={s.ring} viewBox="0 0 100 100" aria-hidden>
         <circle cx="50" cy="50" r="44" fill="none" stroke="var(--chat-palm)" strokeWidth={3+Math.min(8,(meter?.level??0)*55)}

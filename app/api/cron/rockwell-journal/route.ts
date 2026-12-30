@@ -11,7 +11,7 @@ export async function GET(req:NextRequest){
   const db=createChatAdminClient();
   if(!db) return unavailable();
   const now=new Date();
-  const due=await pages<Trade>((a,b)=>db.from(table).select("id,version,symbol,expiration,strike")
+  const due=await pages<Trade>((a,b)=>db.from(table).select("id,version,side,symbol,expiration,strike")
     .is("deleted_at",null).is("settlement_source",null).in("status",["planned","open"])
     .lte("expiration",nyDay(now)).order("expiration").order("id").range(a,b));
   let settled=0,failed=0,waiting=0;
@@ -29,7 +29,7 @@ export async function GET(req:NextRequest){
       if(t.expiration<nyDay(now)) waiting++;
       continue;
     }
-    const {error}=await change(db,"cron",{action:"settle",rows:[{id:t.id,version:t.version}],price,status:settlement(t.strike,price)});
+    const {error}=await change(db,"cron",{action:"settle",rows:[{id:t.id,version:t.version}],price,status:settlement(t.side,t.strike,price)});
     if(!error) settled++;
     else if(!error.message.includes("journal_conflict")) failed++;
   }

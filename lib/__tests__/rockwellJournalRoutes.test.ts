@@ -117,6 +117,25 @@ it("settles eligible sessions only with exact unadjusted data and previous versi
   expect(m.rpc).toHaveBeenCalledTimes(1);
   expect(m.rpc.mock.calls[0][1].command).toMatchObject({status:"assigned",rows:[{id:101,version:3}]});
 });
+it("settles a call by its own rule and explains what stops one",async()=>{
+  vi.useFakeTimers();vi.setSystemTime(new Date("2026-12-24T18:15Z"));vi.stubEnv("CRON_SECRET","fixture");
+  const row={side:"call",symbol:"AAAA",strike:10,id:101,version:3,expiration:"2026-12-24"};
+  query.range.mockResolvedValueOnce({data:[row,{...row,id:102,strike:10.5}]});
+  m.polygon.mockResolvedValueOnce({symbol:"AAAA",from:row.expiration,close:10.5});
+  m.rpc.mockResolvedValue({});
+  expect(await (await cron(req())).json()).toEqual({settled:2,failed:0,waiting:0});
+  expect(m.rpc.mock.calls.map(c=>c[1].command.status)).toEqual(["called","expired"]);
+  auth(true);
+  const called={action:"called",date:"2026-12-23",rows:[{id:101,version:3}]};
+  for(const [message,words] of [["journal_uncovered","100 for each contract"],["journal_undo","Undo this result first"]]){
+    m.rpc.mockResolvedValueOnce({error:{message,code:"23514"}});
+    const response=await POST(req(called));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain(words);
+  }
+  expect(m.rpc.mock.lastCall![1].command).toEqual(called);
+  expect((await POST(req({...called,date:undefined}))).status).toBe(400);
+});
 it("reports a closing price that is still missing the next morning",async()=>{
   vi.useFakeTimers();vi.stubEnv("CRON_SECRET","fixture");
   const row={symbol:"AAAA",strike:10,id:101,version:3,expiration:"2026-12-23"};

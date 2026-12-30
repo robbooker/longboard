@@ -24,10 +24,10 @@ export function sharedQuotes(symbols:string[]){
 type Contract={ticker:string;expiration_date:string;strike_price:number};
 export type Market={price?:number;option?:number;found?:boolean;choices?:{strike:number;expiration:string}[];warning?:string};
 const contracts=async(query:string)=>(await polygonFetch<{results:Contract[]}>("/v3/reference/options/contracts?"+query)).results;
-async function checkPut(t:Reading):Promise<Market>{
-  const {symbol,strike,expiration,premium}=t;
+async function checkContract(t:Reading):Promise<Market>{
+  const {symbol,strike,expiration,premium,side}=t;
   if(!symbol||!strike||!expiration) return {};
-  const base="underlying_ticker="+symbol+(expiration<nyDay(new Date())?"&expired=true":"")+"&contract_type=put&expiration_date";
+  const base="underlying_ticker="+symbol+(expiration<nyDay(new Date())?"&expired=true":"")+"&contract_type="+side+"&expiration_date";
   const [contract]=await contracts(base+"="+expiration+"&strike_price="+strike);
   if(!contract){
     const offset=(n:number)=>new Date(Date.parse(expiration)+n*86400000).toISOString().slice(0,10);
@@ -41,7 +41,7 @@ async function checkPut(t:Reading):Promise<Market>{
   const quote=await polygonFetch<{results:{day?:{close:number};last_trade?:{price:number}}}>("/v3/snapshot/options/"+symbol+"/"+encodeURIComponent(contract.ticker)).catch(()=>null);
   const option=quote?.results?.day?.close || quote?.results?.last_trade?.price;
   const off=option!=null && premium!=null && (premium>option*3||option>premium*3);
-  return {found:true,option,warning:off?"Check the premium. I read $"+premium+". This put last traded at $"+option+".":undefined};
+  return {found:true,option,warning:off?"Check the premium. I read $"+premium+". This "+side+" last traded at $"+option+".":undefined};
 }
 export async function marketCheck(t:Reading):Promise<Market>{
   if(!t.symbol) return {};
@@ -49,7 +49,7 @@ export async function marketCheck(t:Reading):Promise<Market>{
   const symbol=t.symbol;
   const partial:Market={};
   const stock=snapshots([symbol]).then(q=>{partial.price=q[symbol]?.price;}).catch(()=>null);
-  const option=checkPut(t).then(p=>Object.assign(partial,p)).catch(()=>null);
+  const option=checkContract(t).then(p=>Object.assign(partial,p)).catch(()=>null);
   let timer:ReturnType<typeof setTimeout>|undefined;
   try {
     const deadline=new Promise<void>(resolve=>{timer=setTimeout(resolve,3500);});
