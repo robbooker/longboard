@@ -1985,9 +1985,11 @@ describe("GET /api/cron/webinar-followups", () => {
     expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
   });
 
-  it("switched on: Liz's Dec 31 deadline email goes to a no-show, once", async () => {
-    const { fake, outbox } = setup("2026-12-31T15:05:00Z", [person({ first_name: "Nia" })]);
+  it("switched on: Liz's Dec 31 deadline email goes to a no-show, once, and waits until 2 PM Eastern for the date to be confirmed", async () => {
+    const { fake, outbox } = setup("2026-12-31T18:59:00Z", [person({ first_name: "Nia" })]);
     vi.stubEnv("WEBINAR_FOLLOWUPS", "on");
+    expect(await (await cron()).json()).toMatchObject({ ok: true, sent: 0 });
+    vi.setSystemTime(new Date("2026-12-31T19:00:30Z"));
     const body = await (await cron()).json();
     expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 1, refused: 0 });
     expect(outbox.map((m) => (m as { subject: string }).subject)).toEqual(["Here's to a wonderful 2027."]);

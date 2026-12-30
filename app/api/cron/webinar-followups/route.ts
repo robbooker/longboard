@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { isWebinarFollowupsEnabled, runWebinarFollowups, supabaseWebinarFollowupStore } from "@/lib/webinar/followupEngine";
+import { WEBINAR_FOLLOWUPS } from "@/lib/webinar/followups";
 import { SECOND_PAYCHECK_WEBINAR, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
 
@@ -10,6 +11,12 @@ export const maxDuration = 300;
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+/**
+ * The last-day email waits from 10 AM to 2 PM Eastern on December 31, so Rob and Liz can first
+ * confirm that the price changes on January 1 (Liz, 12-30).
+ */
+const PLAN = WEBINAR_FOLLOWUPS.map((email) => (email.key === "deadline_jan1" ? { ...email, sendAtIso: "2026-12-31T19:00:00Z" } : email));
 
 /**
  * Every 15 minutes: send the after-webinar follow-ups that are due (lib/webinar/followups.ts).
@@ -45,6 +52,7 @@ export async function GET(request: NextRequest) {
       offerAtSeconds: SECOND_PAYCHECK_MEDIA.offerAtSeconds,
       offerUrl: safeHttpsUrl(SECOND_PAYCHECK_MEDIA.offerUrl),
       store: supabaseWebinarFollowupStore(db),
+      definitions: PLAN,
       dry,
     });
     return json({ ok: result.stopped !== "unsubscribe_not_configured" && result.stopped !== "no_start_time", sending, dry, ...result });
