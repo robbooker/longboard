@@ -580,6 +580,8 @@ export interface WatchMediaPayload {
   offerNotice: WebinarOfferNotice | null;
   /** How long after this answer the price named in the video ends. Null once it has, or when it never does. */
   offerEndsInMs: number | null;
+  /** When the video has made both offers: only then does the box also speak to members who want the Inner Circle alone. */
+  memberLineAtSeconds: number | null;
   captions: WebinarCaptionTrack[];
   resumeSeconds: number;
 }

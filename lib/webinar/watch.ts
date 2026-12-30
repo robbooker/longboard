@@ -461,6 +461,8 @@ export function buildWatchMediaPayload(
     offerLabel: offer.offerLabel,
     offerNotice: after?.offerNotice ?? null,
     offerEndsInMs: !after && media.afterOffer ? offerLeft : null,
+    // The checkout button's first place in the video, after both offers. The yearly box comes up earlier than that.
+    memberLineAtSeconds: safeNonNegativeSeconds(media.offerAtSeconds),
     captions: sanitizeCaptionTracks(media.captions),
     resumeSeconds: Math.max(0, Math.min(MAX_WATCH_POSITION_SECONDS, record.maxPositionSeconds)),
   };

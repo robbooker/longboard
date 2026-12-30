@@ -319,6 +319,7 @@ export default function WebinarWatch({
           offerLabel: initialData.offerLabel,
           offerNotice: initialData.offerNotice,
           offerEndsInMs: initialData.offerEndsInMs,
+          memberLineAtSeconds: initialData.memberLineAtSeconds,
           captions: initialData.captions,
           resumeSeconds: initialData.resumeSeconds,
         }
@@ -355,6 +356,7 @@ export default function WebinarWatch({
         initialData.resumeSeconds >= initialData.offerAtSeconds,
     ),
   );
+  const [bothOffersMade, setBothOffersMade] = useState(false);
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerHeightPx, setOfferHeightPx] = useState(0);
   const [frameHeightPx, setFrameHeightPx] = useState(0);
@@ -1197,6 +1199,7 @@ export default function WebinarWatch({
             offerLabel: body.offerLabel,
             offerNotice: body.offerNotice ?? null,
             offerEndsInMs: body.offerEndsInMs ?? null,
+            memberLineAtSeconds: body.memberLineAtSeconds ?? null,
             captions: Array.isArray(body.captions) ? body.captions : [],
             resumeSeconds: body.resumeSeconds,
           });
@@ -1258,6 +1261,8 @@ export default function WebinarWatch({
       media?.offerUrl &&
       (offerVisible || (currentOfferAt !== null && phase === "ended")),
   );
+  const memberLineAt = media?.memberLineAtSeconds ?? null;
+  const showMemberLine = memberLineAt !== null && (bothOffersMade || resumePosition >= memberLineAt || phase === "ended");
   const offerHeading = media?.offerNotice?.title ?? "Ready to join the Booker Stock Club?";
   const useAutoFrame = phase === "ready" || phase === "ended" || videoError;
   // The intro uses the portrait frame only when its phone cut is the one loaded (introPhoneCut).
@@ -1807,6 +1812,7 @@ export default function WebinarWatch({
     if (!offerVisible && media.offerUrl && threshold !== null && furthestRef.current >= threshold) {
       setOfferVisible(true);
     }
+    if (media.memberLineAtSeconds !== null && furthestRef.current >= media.memberLineAtSeconds) setBothOffersMade(true);
   }, [media, offerVisible, clearBuffering, setVideoErrorKindSync, syncPlaybackOverlay, saveLocalPosition]);
 
   const handleSeeking = useCallback(() => {
@@ -2615,12 +2621,14 @@ export default function WebinarWatch({
             {media.offerNotice && <p className={styles.offerDrawerTerms}>{media.offerNotice.terms}</p>}
             {/* That page asks people to sign in and shows the Inner Circle alone only to club members (Liz, 12-30).
                 A new tab, so the video stays where it is. */}
-            <p className={styles.offerDrawerMember}>
-              Already a member?{" "}
-              <a href="/chat/upgrade" target="_blank" rel="noopener noreferrer">
-                Add just the Inner Circle
-              </a>
-            </p>
+            {showMemberLine && (
+              <p className={styles.offerDrawerMember}>
+                Already a member?{" "}
+                <a href="/chat/upgrade" target="_blank" rel="noopener noreferrer">
+                  Add just the Inner Circle
+                </a>
+              </p>
+            )}
           </div>
         </section>
       )}

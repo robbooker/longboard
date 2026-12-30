@@ -1342,6 +1342,7 @@ describe("watch state API", () => {
       offerLabel: "Join the Booker Stock Club for $1",
       offerNotice: null,
       offerEndsInMs: null,
+      memberLineAtSeconds: 1800,
       captions: MEDIA_CONFIG.captions,
       resumeSeconds: 320,
     });
@@ -1643,5 +1644,19 @@ describe("WebinarWatchPage render", () => {
     // Members are sent to the page that checks who they are, never straight to the Inner Circle checkout.
     expect(resumeHtml).toMatch(/Already a member\?[^<]*<a href="\/chat\/upgrade" target="_blank" rel="noopener noreferrer">Add just the Inner Circle<\/a>/);
     expect(resumeHtml).not.toContain("buy.stripe.com");
+  });
+
+  it("keeps the line for members back until the video has made both offers, though the yearly box comes up before the Inner Circle is mentioned", () => {
+    const page = (resumeSeconds: number, offerLeft: number) => {
+      const media = buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { maxPositionSeconds: resumeSeconds }, offerLeft);
+      const initialData = { access: true as const, premiered: true as const, viewerKey: "v", firstName: "Ann", slug: "s", title: "t", dateLabel: "d", timeLabel: null, durationMinutes: 8, watchPath: "/w", googleTagId: null, metaPixelId: null, serverNowIso: "2027-01-04T12:00:00Z", startsAtIso: "2026-12-18T17:00:00Z", ...media };
+      return renderToStaticMarkup(createElement(WebinarWatch, { initialData }));
+    };
+    expect(page(301, 0)).toContain("Join for $99 a year");
+    expect(page(301, 0)).not.toContain("Already a member?");
+    expect(page(395, 0)).not.toContain("Already a member?");
+    expect(page(396, 0)).toContain("Already a member?");
+    expect(page(395, 60_000)).not.toContain('aria-label="Booker Stock Club offer"');
+    expect(page(396, 60_000)).toContain("Already a member?");
   });
 });
