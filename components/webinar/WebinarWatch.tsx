@@ -1263,7 +1263,7 @@ export default function WebinarWatch({
   );
   const pricesAt = media?.pricesAtSeconds ?? null;
   const pricesShown = pricesAt === null || bothOffersMade || resumePosition >= pricesAt || phase === "ended";
-  const offerHeading = media?.offerNotice?.title ?? "Ready to join the Booker Stock Club?";
+  const offerHeading = (!pricesShown && media?.offerNotice?.title) || "Ready to join the Booker Stock Club?";
   const useAutoFrame = phase === "ready" || phase === "ended" || videoError;
   // The intro uses the portrait frame only when its phone cut is the one loaded (introPhoneCut).
   const usePhoneFrame =
@@ -2597,7 +2597,7 @@ export default function WebinarWatch({
       </main>
 
       <p className={styles.srOnly} aria-live="polite">
-        {showOffer ? (media?.offerNotice && pricesShown ? `${offerHeading}. ${media.offerNotice.text}` : offerHeading) : ""}
+        {showOffer ? (media?.offerNotice && pricesShown ? `${offerHeading} ${media.offerNotice.text}` : offerHeading) : ""}
       </p>
 
       {showOffer && media.offerUrl && (

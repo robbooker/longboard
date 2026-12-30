@@ -561,9 +561,10 @@ export function formatTimeRemaining(remainingSeconds: number): string {
 }
 
 export interface WebinarOfferNotice {
+  /** The box until the video has made both offers: no new price yet, and no button (pricesAtSeconds). */
   title: string;
-  /** Under the title until the video has made both offers: no price yet, and no button (pricesAtSeconds). */
   teaser: string;
+  /** Under the usual heading from then on: that the price in the video has ended, and the new ones. */
   text: string;
   /** The terms of the price, in small print. */
   terms: string;

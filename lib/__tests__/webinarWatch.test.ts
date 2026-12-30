@@ -1655,12 +1655,13 @@ describe("WebinarWatchPage render", () => {
     expect(page(300, 0)).not.toContain('aria-label="Booker Stock Club offer"');
     for (const early of [page(301, 0), page(395, 0)]) {
       expect(early).toContain("The special pricing in this video ended on 12/31/2026");
-      expect(early).toContain("Keep watching. The new pricing comes up in a moment.");
+      expect(early).toContain("Keep watching for the new pricing.");
+      expect(early).not.toContain("Ready to join the Booker Stock Club?");
       expect(early).not.toMatch(/\$99|\$299|a year|Renews automatically|Already a member\?/);
     }
     const offer = page(396, 0);
-    for (const said of ["The special pricing in this video ended on 12/31/2026", "The Booker Stock Club is now $99 a year.", "Join for $99 a year", "Renews automatically each year.", "Already a member?"]) expect(offer).toContain(said);
-    expect(offer).not.toContain("Keep watching.");
+    for (const said of ["Ready to join the Booker Stock Club?", "The special pricing has ended. It&#x27;s now $99 a year. Add the Inner Circle for $299 a year.", "Join for $99 a year", "Renews automatically each year.", "Already a member?"]) expect(offer).toContain(said);
+    expect(offer).not.toMatch(/Keep watching|ended on 12\/31\/2026/);
     expect(page(395, 60_000)).not.toContain('aria-label="Booker Stock Club offer"');
     expect(page(396, 60_000)).toContain("Already a member?");
   });

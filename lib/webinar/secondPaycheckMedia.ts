@@ -50,8 +50,8 @@ export const SECOND_PAYCHECK_MEDIA: WebinarMediaConfig = {
     offerLabel: "Join for $99 a year",
     offerNotice: {
       title: "The special pricing in this video ended on 12/31/2026",
-      teaser: "Keep watching. The new pricing comes up in a moment.",
-      text: "The Booker Stock Club is now $99 a year. You can add the Inner Circle for $299 a year.",
+      teaser: "Keep watching for the new pricing.",
+      text: "The special pricing has ended. It's now $99 a year. Add the Inner Circle for $299 a year.",
       terms: YEARLY_RENEWAL_LINE,
     },
   },
