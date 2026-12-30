@@ -1,23 +1,36 @@
-// How the live chart is drawn: the hours outside the regular session as haze, soft volume, the two
-// study lines with a shadow under them, the monthly pivot as a row of dots, and the candles as small
-// rounded bodies. A candle that closed at or above its open is glass (a pale body with a rim); one
-// that closed lower is solid, so the two differ by more than their color. Every mark is drawn where
-// its number says: nothing is smoothed, and a wick always runs from the body to the high and the low.
+// How the live chart is drawn: the hours outside the regular session as haze, soft volume, the
+// study lines, the monthly pivots as rows of dots and dashes, the candles as small rounded bodies,
+// and Willy as a strip of water under them. A candle that closed at or above its open is glass (a
+// pale body with a rim); one that closed lower is solid, so the two differ by more than their color.
+// Every mark is drawn where its number says: nothing is smoothed, and a wick always runs from the
+// body to the high and the low. A study that is switched off is not drawn and does not move the scale.
 import type { CustomData, CustomSeriesOptions, CustomSeriesPricePlotValues, CustomSeriesWhitespaceData, ICustomSeriesPaneRenderer, ICustomSeriesPaneView, PaneRendererCustomData, Time } from "lightweight-charts";
 import { easternDay, easternMinute, type Candle } from "@/lib/liveChart/bars";
+import { BIG_VOLUME, FLOOR, SURFACE, type WillyMark } from "@/lib/liveChart/willy";
+import type { MissedPivot } from "@/lib/monthlyPivots";
 
 export type Rgb = readonly [number, number, number];
 export type Item = CustomData<Time> & { candle: Candle };
+export const STUDIES = ["vwap", "sma", "ema", "pivot", "missed", "willy", "volume"] as const;
+export type Study = (typeof STUDIES)[number];
 /** Where things ended up, in pixels from the pane's top left, for what floats over the drawing. */
 export type Placed = { x: number | null; price: number | null; pivot: number | null; space: number; width: number; height: number };
 export type Scene = {
-  colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "vwap", Rgb>;
+  colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "vwap" | "ema" | "breach" | "deep" | "day", Rgb>;
   dark: boolean;
   font: string;
   fontSize: number;
+  digits: number;
+  on: Record<Study, boolean>;
   pivot: number | null;
+  missed: MissedPivot[];
+  /** Today's low and high so far: a missed pivot between them has been reached. */
+  reached: readonly [number, number] | null;
   /** The height at the top that the floating panels cover: the hour names start under it. */
   top: number;
+  /** The heights at the bottom that volume and the Willy strip stand in; 0 when one is off or does not fit. */
+  volume: number;
+  strip: number;
   placed: (at: Placed) => void;
 };
 type Data = PaneRendererCustomData<Time, Item>;
@@ -29,8 +42,14 @@ const blend = (a: Rgb, b: Rgb, share: number): Rgb => [0, 1, 2].map((i) => Math.
 /** 1 before 9:30 AM, 2 from 4 PM, 0 in the regular session. */
 export const hours = (t: number) => (easternMinute(t) < 570 ? 1 : easternMinute(t) >= 960 ? 2 : 0);
 export const HOURS = ["", "Pre-market", "After hours"] as const;
-/** The share of the height that volume stands in. */
-export const VOLUME_SHARE = 0.16;
+/** The marks as members know them, on the chart and in words. */
+export const MARKS: Record<WillyMark, { tag: string; words: string }> = {
+  free: { tag: "FREE", words: "Free Willy" },
+  freeA: { tag: "FREE A", words: "Free Willy A" },
+  splash: { tag: "SPLASH", words: "Splash" },
+  bigSplash: { tag: "BIG SPLASH", words: "Big Splash" },
+};
+const rises = (mark: WillyMark) => mark === "free" || mark === "freeA";
 
 function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data, scene: Scene) {
   target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize: { width: W, height: H }, horizontalPixelRatio: rx, verticalPixelRatio: ry }) => {
@@ -43,19 +62,25 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     });
     if (!visibleRange || visibleRange.to <= visibleRange.from) return;
     const { from, to } = visibleRange;
-    const { up, down, text, back, muted, sma, vwap } = scene.colors;
+    const { on } = scene;
+    const { up, down, text, back, muted, sma, vwap, ema, breach, deep, day } = scene.colors;
     const candle = (i: number) => bars[i].originalData.candle;
     const first = bars[from].x;
     const X = (i: number) => Math.round((first + (i - from) * barSpacing) * rx);
     const Y = (price: number) => Math.round((toY(price) ?? 0) * ry);
     const half = (barSpacing * rx) / 2;
     const shadow = `rgba(0,0,0,${scene.dark ? 0.42 : 0.13})`;
+    // From the bottom up: the Willy strip, volume, then the candles.
+    const strip = Math.round(scene.strip * ry), water = H - strip;
+    const room = Math.round(scene.volume * ry), ground = water - room;
+    const ceiling = (scene.top + 6) * ry;
+    const small = `600 ${scene.fontSize * ry}px ${scene.font}`;
 
     // The hours outside 9:30 to 4, each with its name, and a fine line where one day ends.
     const haze = ctx.createLinearGradient(0, 0, 0, H);
     haze.addColorStop(0, rgba(text, 0.035));
     haze.addColorStop(1, rgba(text, 0.1));
-    ctx.font = `600 ${scene.fontSize * ry}px ${scene.font}`;
+    ctx.font = small;
     ctx.textBaseline = "top";
     for (let i = from + 1, start = from; i <= to; i++) {
       const a = candle(start).t, b = i < to ? candle(i).t : null;
@@ -68,7 +93,7 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
         const name = HOURS[hours(a)], x = Math.max(x0, 0) + 10 * rx;
         if (x + ctx.measureText(name).width < x1 - 6 * rx) {
           ctx.fillStyle = rgba(muted);
-          ctx.fillText(name, x, (scene.top + 6) * ry);
+          ctx.fillText(name, x, ceiling);
         }
       }
       if (nextDay) {
@@ -86,36 +111,92 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     const plush = body >= 5 * rx;
     const rim = plush ? Math.max(1, Math.round(1.5 * rx)) : 1;
     const corner = plush ? Math.min(body * 0.32, 5 * rx) : 0;
+    ctx.lineCap = ctx.lineJoin = "round";
 
-    // Volume: a soft bar with a firm top edge, which is the part that is read.
-    let most = 0;
-    for (let i = from; i < to; i++) most = Math.max(most, candle(i).v);
-    if (most > 0) {
-      const tall = H * VOLUME_SHARE;
-      const bodies = [new Path2D(), new Path2D()], tops = [new Path2D(), new Path2D()];
-      const lip = Math.max(1, Math.round(2 * ry));
-      for (let i = from; i < to; i++) {
-        const c = candle(i);
-        if (c.v <= 0) continue;
-        const h = Math.max(1, Math.round((c.v / most) * tall)), left = X(i) - Math.floor(body / 2), r = Math.min(corner, h);
-        const which = c.c >= c.o ? 0 : 1;
-        bodies[which].roundRect(left, H - h, body, h, [r, r, 0, 0]);
-        tops[which].roundRect(left, H - h, body, Math.min(h, lip), [r, r, 0, 0]);
+    // Volume: a soft bar with a firm top edge. A candle with three times its average or more is solid,
+    // and the average itself runs through the bars as a line.
+    if (room > 0) {
+      const average = (c: Candle) => (c.rvol !== null && c.rvol > 0 ? c.v / c.rvol : null);
+      let most = 0;
+      for (let i = from; i < to; i++) most = Math.max(most, candle(i).v, average(candle(i)) ?? 0);
+      const tall = room - 4 * ry;
+      if (most > 0 && tall > 0) {
+        const bodies = [new Path2D(), new Path2D()], heavy = [new Path2D(), new Path2D()], tops = [new Path2D(), new Path2D()];
+        const lip = Math.max(1, Math.round(2 * ry));
+        for (let i = from; i < to; i++) {
+          const c = candle(i);
+          if (c.v <= 0) continue;
+          const h = Math.max(1, Math.round((c.v / most) * tall)), left = X(i) - Math.floor(body / 2), r = Math.min(corner, h);
+          const which = c.c >= c.o ? 0 : 1;
+          (c.rvol !== null && c.rvol >= BIG_VOLUME ? heavy : bodies)[which].roundRect(left, water - h, body, h, [r, r, 0, 0]);
+          tops[which].roundRect(left, water - h, body, Math.min(h, lip), [r, r, 0, 0]);
+        }
+        [up, down].forEach((color, which) => {
+          const fade = ctx.createLinearGradient(0, water - tall, 0, water);
+          fade.addColorStop(0, rgba(color, which ? 0.5 : 0.3));
+          fade.addColorStop(1, rgba(color, which ? 0.2 : 0.1));
+          ctx.fillStyle = fade;
+          ctx.fill(bodies[which]);
+          ctx.fillStyle = rgba(color, 0.9);
+          ctx.fill(tops[which]);
+          ctx.fill(heavy[which]);
+        });
+        const line = new Path2D();
+        let pen = false;
+        for (let i = Math.max(0, from - 1); i < Math.min(bars.length, to + 1); i++) {
+          const a = average(candle(i));
+          if (a === null) { pen = false; continue; }
+          const y = water - (a / most) * tall;
+          if (pen) line.lineTo(X(i), y);
+          else line.moveTo(X(i), y);
+          pen = true;
+        }
+        ctx.strokeStyle = rgba(text, 0.6);
+        ctx.lineWidth = 1.25 * ry;
+        ctx.stroke(line);
       }
-      [up, down].forEach((color, which) => {
-        const fade = ctx.createLinearGradient(0, H - tall, 0, H);
-        fade.addColorStop(0, rgba(color, which ? 0.5 : 0.3));
-        fade.addColorStop(1, rgba(color, which ? 0.2 : 0.1));
-        ctx.fillStyle = fade;
-        ctx.fill(bodies[which]);
-        ctx.fillStyle = rgba(color, 0.9);
-        ctx.fill(tops[which]);
-      });
     }
 
-    // The monthly pivot: a row of dots from edge to edge.
-    ctx.lineCap = ctx.lineJoin = "round";
-    if (scene.pivot !== null) {
+    // Missed monthly pivots: a quiet dashed line with its month. One that today's prices have reached is
+    // fainter and says so. When none is in view, the nearest above and below are named at the edges.
+    if (on.missed && scene.missed.length) {
+      ctx.font = small;
+      ctx.textAlign = "right";
+      const right = W - 8 * rx;
+      const reached = (price: number) => scene.reached !== null && price >= scene.reached[0] && price <= scene.reached[1];
+      let above: MissedPivot | null = null, below: MissedPivot | null = null, seen = 0;
+      for (const pivot of scene.missed) {
+        const y = Y(pivot.price);
+        if (y < ceiling) { if (!reached(pivot.price) && (!above || pivot.price < above.price)) above = pivot; continue; }
+        if (y > ground - 4 * ry) { if (!reached(pivot.price) && (!below || pivot.price > below.price)) below = pivot; continue; }
+        const done = reached(pivot.price);
+        if (!done) seen++;
+        ctx.beginPath();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(W, y + 0.5);
+        ctx.setLineDash(done ? [2 * rx, 6 * rx] : [7 * rx, 5 * rx]);
+        ctx.lineWidth = Math.max(1, Math.round(1.25 * ry));
+        ctx.lineCap = "butt";
+        ctx.strokeStyle = rgba(text, done ? 0.3 : 0.5);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineCap = "round";
+        ctx.textBaseline = "bottom";
+        ctx.fillStyle = rgba(muted);
+        ctx.fillText(`${done ? "Reached" : "Missed"} pivot ${pivot.month}  ${pivot.price.toFixed(scene.digits)}`, right, y - 3 * ry);
+      }
+      if (!seen) {
+        ctx.fillStyle = rgba(muted);
+        ctx.textBaseline = "top";
+        if (above) ctx.fillText(`↑ Missed pivot ${above.month}  ${above.price.toFixed(scene.digits)}`, right, ceiling);
+        ctx.textBaseline = "bottom";
+        if (below) ctx.fillText(`↓ Missed pivot ${below.month}  ${below.price.toFixed(scene.digits)}`, right, ground - 6 * ry);
+      }
+      ctx.textAlign = "left";
+    }
+
+    // The current monthly pivot: a row of dots from edge to edge.
+    if (on.pivot && scene.pivot !== null) {
       const y = Y(scene.pivot);
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -127,19 +208,23 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       ctx.setLineDash([]);
     }
 
-    // The 200 SMA and the VWAP, point to point, each lifted off the page by a shadow. The VWAP starts again each day.
-    const study = (value: (c: Candle) => number | null, color: Rgb, daily: boolean) => {
+    // The study lines, point to point. The VWAP starts again each day.
+    const trace = (value: (c: Candle) => number | null, y: (v: number) => number, daily = false) => {
       const path = new Path2D();
       let pen = false;
       for (let i = Math.max(0, from - 1); i < Math.min(bars.length, to + 1); i++) {
         const v = value(candle(i));
         if (v === null || (daily && i > 0 && easternDay(candle(i).t) !== easternDay(candle(i - 1).t))) pen = false;
         if (v === null) continue;
-        const y = (toY(v) ?? 0) * ry;
-        if (pen) path.lineTo(X(i), y);
-        else path.moveTo(X(i), y);
+        if (pen) path.lineTo(X(i), y(v));
+        else path.moveTo(X(i), y(v));
         pen = true;
       }
+      return path;
+    };
+    const price = (v: number) => (toY(v) ?? 0) * ry;
+    // The 200 SMA and the VWAP are each lifted off the page by a shadow.
+    const study = (path: Path2D, color: Rgb) => {
       ctx.save();
       ctx.translate(0, 3 * ry);
       ctx.strokeStyle = shadow;
@@ -150,8 +235,14 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       ctx.lineWidth = 2.25 * ry;
       ctx.stroke(path);
     };
-    study((c) => c.sma, sma, false);
-    study((c) => c.vwap, vwap, true);
+    if (on.sma) study(trace((c) => c.sma, price), sma);
+    if (on.vwap) study(trace((c) => c.vwap, price, true), vwap);
+    // The 9 EMA runs through the candles, so it is one fine line under them.
+    if (on.ema) {
+      ctx.strokeStyle = rgba(ema, 0.85);
+      ctx.lineWidth = 1.5 * ry;
+      ctx.stroke(trace((c) => c.ema, price));
+    }
 
     // The candles.
     const under = new Path2D(), wicks = [new Path2D(), new Path2D()], solid = [new Path2D(), new Path2D()];
@@ -188,19 +279,183 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     ctx.fill(shine[0]);
     ctx.fillStyle = "rgba(255,255,255,0.3)";
     ctx.fill(shine[1]);
+
+    if (!on.willy) return;
+
+    // The marks on the candles: FREE under one, SPLASH over one, each on a short stem. A tag stays clear of
+    // every candle it spans, and steps further out when the tag before it is in the way.
+    ctx.font = `700 ${scene.fontSize * 0.92 * ry}px ${scene.font}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const tagTall = Math.round((scene.fontSize + 7) * ry), step = tagTall + 3 * ry;
+    const taken: number[][] = [[], []];
+    for (let i = from; i < to; i++) {
+      const c = candle(i);
+      if (!c.mark) continue;
+      const rising = rises(c.mark), color = rising ? breach : deep, x = X(i), side = rising ? 0 : 1;
+      const tip = rising ? Y(c.l) + 3 * ry : Y(c.h) - 3 * ry;
+      if (barSpacing < 2.5) {
+        // Too many candles for words: a small arrow.
+        const s = 4 * rx, y = rising ? tip + 2 * ry : tip - 2 * ry;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - s, y + (rising ? 1.6 : -1.6) * s);
+        ctx.lineTo(x + s, y + (rising ? 1.6 : -1.6) * s);
+        ctx.closePath();
+        ctx.fillStyle = rgba(color);
+        ctx.fill();
+        continue;
+      }
+      const tag = MARKS[c.mark].tag, width = Math.round(ctx.measureText(tag).width + 13 * rx);
+      const left = Math.min(Math.max(x - width / 2, 2 * rx), W - width - 2 * rx);
+      const reach = Math.ceil((width / 2 + half) / (barSpacing * rx));
+      let edge = tip;
+      for (let k = Math.max(from, i - reach); k < Math.min(to, i + reach + 1); k++) edge = rising ? Math.max(edge, Y(candle(k).l)) : Math.min(edge, Y(candle(k).h));
+      let row = taken[side].findIndex((end) => end <= left - 3 * rx);
+      if (row < 0) row = taken[side].length < 3 ? taken[side].length : 0;
+      taken[side][row] = left + width;
+      const y = rising ? Math.min(edge + 8 * ry + row * step, water - tagTall - 2 * ry) : Math.max(edge - 8 * ry - tagTall - row * step, scene.top * ry + 3 * ry);
+      ctx.strokeStyle = rgba(color);
+      ctx.lineWidth = Math.max(1, Math.round(1.25 * rx));
+      ctx.beginPath();
+      ctx.moveTo(x, tip);
+      ctx.lineTo(x, rising ? y : y + tagTall);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(left, y, width, tagTall, tagTall / 2);
+      ctx.fillStyle = rgba(back);
+      ctx.fill();
+      ctx.lineWidth = Math.max(1, Math.round(1.5 * rx));
+      ctx.stroke();
+      ctx.fillStyle = rgba(text);
+      ctx.fillText(tag, left + width / 2, y + tagTall / 2 + ry / 2);
+    }
+    ctx.textAlign = "left";
+    if (strip <= 0) return;
+
+    // Willy, as water. 0 is the top of the strip and -100 the bottom: above the surface (-20) is air, and
+    // the water darkens down to the floor (-80). The line is exact: it only changes color where it crosses.
+    const pad = 7 * ry, depth = (v: number) => water + pad + (-v / 100) * (strip - 2 * pad);
+    const surface = Math.round(depth(SURFACE)), floor = Math.round(depth(FLOOR));
+    ctx.fillStyle = rgba(back, scene.dark ? 0.35 : 0.5);
+    ctx.fillRect(0, water, W, strip);
+    // Heavy volume while above the surface, behind everything.
+    ctx.fillStyle = rgba(day, 0.2);
+    for (let i = from; i < to; i++) if (candle(i).heavy) ctx.fillRect(X(i) - half, water, 2 * half, strip);
+    const sea = ctx.createLinearGradient(0, surface, 0, H);
+    sea.addColorStop(0, rgba(breach, 0.07));
+    sea.addColorStop(1, rgba(breach, scene.dark ? 0.3 : 0.22));
+    ctx.fillStyle = sea;
+    ctx.fillRect(0, surface, W, H - surface);
+    ctx.fillStyle = rgba(deep, 0.13);
+    ctx.fillRect(0, floor, W, H - floor);
+    ctx.fillStyle = rgba(text, 0.14);
+    ctx.fillRect(0, water, W, Math.max(1, Math.round(ry)));
+    ctx.lineWidth = Math.max(1, Math.round(ry));
+    ctx.lineCap = "butt";
+    for (const [y, color, dash] of [[surface, breach, []], [floor, deep, [4 * rx, 4 * rx]]] as const) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(W, y + 0.5);
+      ctx.setLineDash([...dash]);
+      ctx.strokeStyle = rgba(color, 0.75);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.lineCap = "round";
+    ctx.font = `600 ${scene.fontSize * 0.9 * ry}px ${scene.font}`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "bottom";
+    ctx.fillStyle = rgba(muted);
+    ctx.fillText(`−${-SURFACE}`, W - 6 * rx, surface - ry);
+    ctx.fillText(`−${-FLOOR}`, W - 6 * rx, floor - ry);
+    ctx.textAlign = "left";
+
+    // Day Willy: a fine line of its own.
+    ctx.strokeStyle = rgba(day);
+    ctx.lineWidth = 1.25 * ry;
+    ctx.stroke(trace((c) => c.dayWilly, depth, true));
+
+    // Willy: its back out of the water is filled, and so is its dive under the floor.
+    const line = trace((c) => c.willy, depth);
+    const fill = (level: number, top: number, bottom: number, color: Rgb) => {
+      const area = new Path2D();
+      let start = -1;
+      for (let i = Math.max(0, from - 1); i <= Math.min(bars.length, to + 1); i++) {
+        const v = i < Math.min(bars.length, to + 1) ? candle(i).willy : null;
+        if (v === null) {
+          if (start >= 0) { area.lineTo(X(i - 1), level); area.closePath(); }
+          start = -1;
+        } else if (start < 0) { start = i; area.moveTo(X(i), level); area.lineTo(X(i), depth(v)); }
+        else area.lineTo(X(i), depth(v));
+      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, top, W, bottom - top);
+      ctx.clip();
+      ctx.fillStyle = rgba(color, 0.3);
+      ctx.fill(area);
+      ctx.strokeStyle = rgba(color);
+      ctx.lineWidth = 2 * ry;
+      ctx.stroke(line);
+      ctx.restore();
+    };
+    fill(surface, water, surface, breach);
+    fill(floor, floor, H, deep);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, surface, W, floor - surface);
+    ctx.clip();
+    ctx.strokeStyle = rgba(muted);
+    ctx.lineWidth = 2 * ry;
+    ctx.stroke(line);
+    ctx.restore();
+
+    // The marks in the water: a Free Willy rises from the floor, a Splash leaves rings on the surface.
+    for (let i = from; i < to; i++) {
+      const mark = candle(i).mark;
+      if (!mark) continue;
+      const x = X(i);
+      if (rises(mark)) {
+        const s = 4.5 * rx, y = H - 3 * ry;
+        ctx.beginPath();
+        ctx.moveTo(x, y - 1.7 * s);
+        ctx.lineTo(x - s, y);
+        ctx.lineTo(x + s, y);
+        ctx.closePath();
+        ctx.fillStyle = rgba(breach);
+        ctx.fill();
+        if (mark === "freeA") {
+          ctx.beginPath();
+          ctx.arc(x, y - 1.7 * s - 4 * ry, 2 * rx, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      } else {
+        ctx.strokeStyle = rgba(deep);
+        ctx.lineWidth = Math.max(1, 1.5 * ry);
+        for (let ring = 0; ring < (mark === "bigSplash" ? 3 : 2); ring++) {
+          ctx.globalAlpha = 1 - ring * 0.3;
+          ctx.beginPath();
+          ctx.ellipse(x, surface, (5 + ring * 5) * rx, (1.6 + ring * 1.5) * ry, 0, 0, 2 * Math.PI);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
   });
 }
 
-/** One series holds everything a candle carries: its prices, its volume, and both studies as they stood at it. */
+/** One series holds everything a candle carries: its prices, its volume, and its studies as they stood at it. */
 export function plushView(scene: Scene, defaults: CustomSeriesOptions): ICustomSeriesPaneView<Time, Item, CustomSeriesOptions> {
   let data: Data = { bars: [], barSpacing: 6, visibleRange: null };
   const renderer: ICustomSeriesPaneRenderer = { draw: (target, toY) => draw(target, toY, data, scene) };
   return {
     renderer: () => renderer,
     update: (next) => { data = next; },
-    // The lines stay in view with the candles: the scale covers them too.
+    // The lines that are switched on stay in view with the candles: the scale covers them too.
     priceValueBuilder({ candle: c }): CustomSeriesPricePlotValues {
-      return [Math.min(c.l, c.sma ?? c.l, c.vwap ?? c.l), Math.max(c.h, c.sma ?? c.h, c.vwap ?? c.h), c.c];
+      const lines = [scene.on.sma ? c.sma : null, scene.on.vwap ? c.vwap : null, scene.on.ema ? c.ema : null].filter((v): v is number => v !== null);
+      return [Math.min(c.l, ...lines), Math.max(c.h, ...lines), c.c];
     },
     isWhitespace: (item): item is CustomSeriesWhitespaceData<Time> => !("candle" in item),
     defaultOptions: () => defaults,

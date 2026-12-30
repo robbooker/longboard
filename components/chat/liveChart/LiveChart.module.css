@@ -2,7 +2,7 @@
    solid panels and pills floating over it. Everything follows the look's own --chat-* colors and
    the chart's own box (a container), so one set of rules serves a page, a card and a phone. */
 .chart {
-  --sma: #2563eb; --vwap: #c026d3;
+  --sma: #2563eb; --vwap: #c026d3; --breach: #0b8a9e; --deep: #d6336c; --day: #b45309;
   --panel: var(--chat-panel, var(--chat-bg));
   --edge: var(--chat-line, color-mix(in srgb, var(--chat-text) 14%, transparent));
   --float: 0 1px 2px color-mix(in srgb, var(--chat-shadow, #000) 60%, transparent), 0 12px 28px -12px var(--chat-shadow, rgba(0, 0, 0, 0.28));
@@ -15,11 +15,13 @@
   font-variant-numeric: tabular-nums; container-type: size; -webkit-tap-highlight-color: transparent;
 }
 /* Set by the chart when the look's own background is dark, whichever look or palette that is. */
-.chart[data-dark] { --sma: #60a5fa; --vwap: #e879f9; }
+.chart[data-dark] { --sma: #60a5fa; --vwap: #e879f9; --breach: #2cc7da; --deep: #f472a0; --day: #fbbf24; }
 .plot, .box, .over { position: absolute; inset: 0; }
 /* The drawing keeps its own layers to itself, so what floats is always over it. */
 .box { isolation: isolate; }
 
+/* The price numbers stop where volume and the strip begin: under there a price means nothing. */
+.veil { position: absolute; right: 0; bottom: var(--foot, 26px); width: var(--axis, 60px); height: calc(var(--volume, 0px) + var(--strip, 0px) + 6px); background: color-mix(in srgb, var(--chat-text) 4%, var(--chat-bg)); mask-image: linear-gradient(transparent, #000 12px); }
 /* What floats over the drawing. It is placed by the chart and never takes a click. */
 .over { overflow: hidden; pointer-events: none; }
 .over:not([data-ready]), .over [hidden] { display: none; }
@@ -61,7 +63,7 @@
 /* The panels at the top. */
 .head { position: absolute; top: 12px; left: 12px; right: calc(var(--axis, 60px) + 8px); display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; pointer-events: none; }
 /* Solid, even in a look whose panel color is see-through: what is behind a panel never shows in its text. */
-.top, .values li, .card, .note { background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); border: 1px solid var(--edge); box-shadow: var(--float); }
+.top, .card, .note { background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); border: 1px solid var(--edge); box-shadow: var(--float); }
 .top { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; padding: 7px 16px 8px; border-radius: 18px; pointer-events: auto; }
 .top h2 { margin: 0; font-size: calc(17px * var(--chat-text-scale, 1)); font-weight: 700; line-height: 1.2; letter-spacing: 0.02em; }
 /* Room for the widest digits, so the panel keeps its width from one price to the next. */
@@ -71,13 +73,42 @@
 .state[data-live-state="live"]::before { background: var(--chat-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-success) 26%, transparent); }
 .state[data-live-state$="connecting"]::before, .state[data-live-state="quiet"]::before { background: none; box-shadow: inset 0 0 0 2px var(--chat-muted); }
 .about { color: var(--chat-muted); }
-.values { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--chat-muted); }
-.values li { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; pointer-events: auto; }
-.values b { color: var(--chat-text); font-weight: 650; }
-.values li::before { content: ""; width: 16px; height: 4px; border-radius: 2px; background: currentColor; }
-.values [data-line="vwap"]::before, .plot [data-color="vwap"] { color: var(--vwap); }
-.values [data-line="sma"]::before, .plot [data-color="sma"] { color: var(--sma); }
-.values [data-line="pivot"]::before { color: var(--chat-text); background: radial-gradient(circle, currentColor 1.6px, transparent 2px) 0 50% / 6px 4px repeat-x; }
+.values { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.values li { display: flex; }
+/* A switch for each study: its name, its mark as it is drawn, and its number now. Off, it is struck through and flat. */
+.chart .chip { height: 30px; min-width: 0; padding: 0 12px; gap: 7px; color: var(--chat-muted); font-size: inherit; font-weight: 400; white-space: nowrap; pointer-events: auto; }
+/* Room for the widest digits, so a switch keeps its width from one price to the next. */
+.chip b { display: inline-block; min-width: 5.4ch; color: var(--chat-text); font-weight: 650; }
+.chip i { width: 16px; height: 4px; border-radius: 2px; background: currentColor; }
+.chart .chip[aria-pressed="false"] { box-shadow: none; background: none; text-decoration: line-through; }
+.chip[aria-pressed="false"] :is(b, span) { display: none; }
+.chip[aria-pressed="false"] i { color: var(--chat-muted); opacity: 0.6; }
+.chip[data-study="vwap"] i, .plot [data-color="vwap"] { color: var(--vwap); }
+.chip[data-study="sma"] i, .plot [data-color="sma"] { color: var(--sma); }
+.chip[data-study="ema"] i { color: var(--chat-text); height: 2px; }
+.chip[data-study="pivot"] i { color: var(--chat-text); background: radial-gradient(circle, currentColor 1.6px, transparent 2px) 0 50% / 6px 4px repeat-x; }
+.chip[data-study="missed"] i { color: var(--chat-muted); height: 2px; background: linear-gradient(90deg, currentColor 6px, transparent 6px 10px, currentColor 10px); }
+.chip[data-study="willy"] i { color: var(--breach); height: 9px; border-radius: 0 0 5px 5px; background: linear-gradient(currentColor 2px, color-mix(in srgb, currentColor 30%, transparent) 2px); }
+.chip[data-study="volume"] i { color: var(--chat-muted); height: 10px; background: linear-gradient(90deg, currentColor 4px, transparent 4px 6px, currentColor 6px 10px, transparent 10px 12px, currentColor 12px) bottom / 100% 100%; clip-path: polygon(0 40%, 25% 40%, 25% 0, 63% 0, 63% 60%, 100% 60%, 100% 100%, 0 100%); }
+.plot [data-color="ema"] { color: var(--chat-text); }
+.plot [data-color="breach"] { color: var(--breach); }
+.plot [data-color="deep"] { color: var(--deep); }
+.plot [data-color="day"] { color: var(--day); }
+/* Volume and Free Willy have their switches where they are drawn: each at the top left of its own part. */
+.low { position: absolute; left: 8px; bottom: var(--foot, 26px); z-index: 2; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.low > div { display: flex; align-items: flex-start; box-sizing: border-box; min-height: 34px; padding-top: 4px; }
+/* Room for the longest numbers, so a switch keeps its width from one candle to the next. */
+.low .chip b { min-width: 3.2ch; }
+.low .chip[data-study="volume"] b { min-width: 6.2ch; }
+.low .chip[data-study="volume"] span { min-width: 12.5ch; }
+.low > div:first-child { height: var(--volume, 0px); }
+.low > div:last-child { height: var(--strip, 0px); }
+/* Without the strip the two switches share the line over volume. */
+.chart:not([data-strip]) .low { flex-direction: row; gap: 6px; }
+.chart:not([data-strip]) .low > div { height: var(--volume, 0px); }
+.mark { justify-self: start; padding: 1px 10px; border: 1.5px solid var(--breach); border-radius: 999px; color: var(--chat-text); font-weight: 650; }
+.card .mark { color: var(--chat-text); }
+.mark:is([data-mark="splash"], [data-mark="bigSplash"]) { border-color: var(--deep); }
 
 /* The candle being read. */
 .card {
@@ -90,6 +121,7 @@
 .card p i { font-style: normal; color: var(--chat-error); }
 .card[data-read="up"] p i { color: var(--chat-success); }
 .card dl { display: flex; gap: 4px 18px; margin: 0; }
+.card dl div { white-space: nowrap; }
 .card dt { color: var(--chat-muted); font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: 0.03em; }
 .card dd { margin: 0; font-weight: 650; }
 .card button { position: absolute; top: 6px; right: 6px; pointer-events: auto; }
@@ -97,7 +129,7 @@
 .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Buttons: they sit low and press in. Only the buttons take the pointer, never the space between them. */
-.tools { position: absolute; left: 12px; bottom: calc(var(--foot, 26px) + 12px); z-index: 2; display: flex; gap: 6px; opacity: 0; pointer-events: none; transition: opacity 0.16s; }
+.tools { position: absolute; left: 50%; margin-left: -90px; bottom: calc(var(--foot, 26px) + var(--volume, 0px) + var(--strip, 0px) + 10px); z-index: 2; display: flex; gap: 6px; opacity: 0; pointer-events: none; transition: opacity 0.16s; }
 .tools button { pointer-events: none; }
 .tools:focus-within { opacity: 1; }
 .tools:focus-within button { pointer-events: auto; }
@@ -113,7 +145,7 @@
 .chart button:active { box-shadow: inset 0 2px 5px var(--chat-shadow, rgba(0, 0, 0, 0.3)); }
 .chart button:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; }
 .chart .now {
-  position: absolute; right: calc(var(--axis, 60px) + 12px); bottom: calc(var(--foot, 26px) + 12px); z-index: 2; padding: 0 15px;
+  position: absolute; right: calc(var(--axis, 60px) + 12px); bottom: calc(var(--foot, 26px) + var(--volume, 0px) + var(--strip, 0px) + 10px); z-index: 2; padding: 0 15px;
   background: var(--chat-palm-fill, var(--chat-text)); color: var(--chat-on-fill, var(--chat-bg)); border-color: transparent;
 }
 .chart .now:hover { background: var(--chat-palm-fill, var(--chat-text)); filter: brightness(1.08); }
@@ -144,7 +176,6 @@
 @container (max-width: 560px) {
   .head { top: 8px; left: 8px; right: calc(var(--axis, 60px) + 4px); gap: 6px; }
   .top { padding: 5px 12px 6px; border-radius: 16px; }
-  .values li { padding: 3px 10px; }
   .about, .extra { display: none; }
   .card { left: 8px; padding: 8px 12px 9px; }
   .card dl { gap: 4px 14px; }
@@ -152,7 +183,13 @@
 @container (max-height: 460px) {
   .about { display: none; }
 }
-/* A small card: the pivot keeps its tag on the chart and gives up its place at the top, so the candles get the room. */
-@container (max-width: 560px) and (max-height: 500px) {
-  .values [data-line="pivot"] { display: none; }
+/* Less width: the switches keep their names and give up their numbers. */
+@container (max-width: 1180px) {
+  .values .chip b { display: none; }
+}
+/* A small card or a phone: the switches stay on one line, which moves sideways under a thumb. */
+@container (max-width: 560px) {
+  .values { flex-wrap: nowrap; justify-content: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; pointer-events: auto; padding: 0 2px 6px; margin-bottom: -6px; }
+  .values li { flex: none; }
+  .low .chip b + span { display: none; }
 }
