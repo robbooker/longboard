@@ -78,6 +78,19 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     set("pointerup", letGo as EventListener);
     set("pointercancel", dropped);
   }
+  /** Waits for the press that says where a note goes to end. */
+  function pen(on: boolean) {
+    const set = on ? window.addEventListener : window.removeEventListener;
+    set("pointerup", landed as EventListener);
+    set("pointercancel", landed as EventListener);
+  }
+  function landed(event: PointerEvent) {
+    if (!event.isPrimary) return;
+    pen(false);
+    if (event.type !== "pointerup" || tool !== "text") return;
+    take(null);
+    place.write(point(event));
+  }
   function start(next: Action) {
     action = next;
     picked = next.drawing.id;
@@ -123,11 +136,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     if (tool === "text") {
       // On letting go: until then a press would take the keyboard away from the note again.
       mine = true;
-      return window.addEventListener("pointerup", (up) => {
-        if (tool !== "text") return;
-        take(null);
-        place.write(point(up));
-      }, { once: true });
+      return pen(true);
     }
     if (tool) {
       mine = true;
@@ -166,6 +175,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     else if (!action.waiting) done();
   }
   function key(event: KeyboardEvent) {
+    if (event.defaultPrevented) return;
     if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
     if (event.key === "Escape" && (action || tool || picked)) {
       dropped();
@@ -271,7 +281,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   return {
     take,
     /** Pick one, as a click on it does. */
-    pick(id: string | null) {
+    pick(id: string) {
       take(null);
       picked = id;
       tell();
@@ -287,6 +297,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     took: () => mine,
     end() {
       follow(false);
+      pen(false);
       deaf();
       box.removeEventListener("pointerdown", pressed, true);
       for (const name of ["touchstart", "touchmove"] as const) box.removeEventListener(name, mineAlone, true);

@@ -274,6 +274,16 @@ try {
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.drawings')).DFLI[3]?.text === 'Failed twice, now under VWAP');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction((s) => document.querySelector(`${s} [data-note]`)?.textContent === 'Failed twice, now under VWAP', {}, CHART);
+  // The bin, while a note is being written, throws away that note and nothing else.
+  const drawn4 = await drawn();
+  await press('Drawing tools');
+  await press('Text');
+  await page.mouse.click(...spot(0.6, 0.6));
+  await page.waitForSelector(`${CHART} textarea`);
+  await page.keyboard.type('Never mind');
+  await press('Delete this drawing');
+  await page.waitForFunction((s) => !document.querySelector(`${s} textarea`), {}, CHART);
+  assert.deepEqual(await drawn(), drawn4, 'the others are all still there');
   await context.close();
 
   // 8. A member.

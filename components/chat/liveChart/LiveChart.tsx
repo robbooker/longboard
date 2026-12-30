@@ -6,7 +6,7 @@ import { watchChart, type Chart, type Status } from "@/lib/liveChart/watch";
 import type { Kind, Point } from "@/lib/liveChart/drawings";
 import { CardPlace } from "../cards/cardPlace";
 import { handDrawings, type Drawn } from "./draw";
-import Notes from "./Notes";
+import Notes, { type Pen } from "./Notes";
 import { MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
 import s from "./LiveChart.module.css";
 
@@ -439,7 +439,8 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const [away, setAway] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [drawn, setDrawn] = useState<Drawn>({ tool: null, picked: null, count: 0, back: false });
-  const write = useRef((_at: Point) => {});
+  const pen = useRef<Pen>(null);
+  const [writing, setWriting] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [on, setOn] = useState<Shown>(allOn);
   const chosen = useRef(on);
@@ -470,7 +471,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         read: (next) => setReading((before) => (before && next && same(before.candle, next.candle) && before.held === next.held ? before : next)),
         away: setAway,
         drawn: setDrawn,
-        write: (at) => write.current(at),
+        write: (at) => pen.current?.write(at),
       }, chosen.current));
       const end = watchChart(symbol, {
         draw(data, change) {
@@ -513,6 +514,8 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   // The numbers beside the names are the newest ones, or those of the candle being read.
   const at = now && (read ? { ...read, volume: read.v } : now);
   const counted = !now ? null : read ? read.t : now.counted !== now.at ? now.counted : null;
+  /** One drawing is picked, or a note is being written: the bin is for that one. */
+  const one = writing || drawn.picked !== null;
   const chip = (id: Study, name: string, value?: string | null, more?: string | null) => (
     <button type="button" className={s.chip} data-study={id} aria-pressed={on[id]} onClick={() => flip(id)}>
       <i aria-hidden="true" />{name}{value && <b>{value}</b>}{more && <span className={s.extra}>{more}</span>}
@@ -535,7 +538,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         </div>
         {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol}. Check the symbol.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
       </div>
-      {now && <Notes symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} write={write} />}
+      {now && <Notes key={symbol} ref={pen} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}
       <div className={s.head} data-part="head">
         <header className={s.top}>
           <SymbolPicker symbol={symbol} pick={setSymbol} />
@@ -550,8 +553,10 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
               <button key={kind} type="button" aria-label={name} title={name} aria-pressed={drawn.tool === kind} onClick={() => made.current?.hand.take(drawn.tool === kind ? null : kind)}><Icon name={kind} /></button>
             ))}
             {drawing && <button type="button" aria-label="Undo" title="Undo" disabled={!drawn.back} onClick={() => made.current?.hand.undo()}><Icon name="undo" /></button>}
-            {(drawing || drawn.picked) && (
-              <button type="button" aria-label={drawn.picked ? "Delete this drawing" : "Delete all drawings"} title={drawn.picked ? "Delete this drawing" : "Delete all drawings"} disabled={!drawn.count} onClick={() => made.current?.hand.remove()}><Icon name="bin" /></button>
+            {(drawing || one) && (
+              // While a note is written the press must not take the keyboard from it: that would finish it, and the bin would then mean all of them.
+              <button type="button" aria-label={one ? "Delete this drawing" : "Delete all drawings"} title={one ? "Delete this drawing" : "Delete all drawings"} disabled={!drawn.count && !writing}
+                onMouseDown={(event) => { if (writing) event.preventDefault(); }} onClick={() => { if (!pen.current?.drop()) made.current?.hand.remove(); }}><Icon name="bin" /></button>
             )}
           </div>
         )}
