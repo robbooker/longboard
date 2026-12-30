@@ -9,8 +9,8 @@ import Lightbox, { type LightboxItem } from "./Lightbox";
 import styles from "./designVote.module.css";
 
 // The finished page: a thank you, the card with the video (at the top, where it is seen without
-// scrolling: Liz, Dec 29), the voter's favourite and runners-up for each screen, how everyone voted,
-// every design, the optional question and the prize draw.
+// scrolling: Liz, Dec 29) with the prize draw right under it (Liz, Dec 30), the voter's favourite and
+// runners-up for each screen, how everyone voted, every design and the optional question.
 // Code names appear here and only here: the server sends them once every screen is finished.
 
 type Zoom = { items: LightboxItem[]; index: number };
@@ -32,7 +32,7 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
   };
 
   return (
-    <div data-design-vote="done">
+    <div className={styles.done} data-design-vote="done">
       <h1 className={styles.title}>Thank you. Your votes are in.</h1>
       {state.offer && (
         <aside className={styles.offer} data-offer>
@@ -54,6 +54,13 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
           </div>
         </aside>
       )}
+      {entered ? (
+        <p className={styles.entered} data-draw-entered>
+          You are in the draw.
+        </p>
+      ) : state.draw.offered ? (
+        <DrawForm prizeLine={state.draw.prizeLine} finished onEntered={onEntered} />
+      ) : null}
       <p className={styles.lede}>Here are the looks you liked best. Tap any picture to see it large.</p>
       <ul className={styles.favourites}>
         {finale.map((screen) => (
@@ -126,14 +133,6 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
           ) : (
             <CommentForm onSent={() => setCommented(true)} />
           )}
-
-          {entered ? (
-            <p className={styles.entered} data-draw-entered>
-              You are in the draw.
-            </p>
-          ) : state.draw.offered ? (
-            <DrawForm prizeLine={state.draw.prizeLine} finished onEntered={onEntered} />
-          ) : null}
 
         </>
       )}
