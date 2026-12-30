@@ -1,124 +1,113 @@
-import { tradingHours, type FeedMessage } from "./bars";
+import type { FeedMessage } from "./bars";
 
-// One connection to the price stream per server instance, shared by every chart on it whatever its
-// stock, open only while there is one. It sends a price each second (FMV) and each finished minute (AM).
-const ADDRESS = "wss://business.massive.com/stocks";
-/** A stock that has a price every second, always listened to: it tells quiet stocks from a dead connection. */
-const PULSE = "SPY";
-const SILENCE_MS = 60_000;
+// The prices, for every chart on this server. One question covers all the stocks being watched,
+// however many people watch them, and nothing is asked while nobody does. Asked for rather than
+// streamed: the provider allows only a few streams at a time, fewer than there may be servers.
+const ADDRESS = "https://api.polygon.io/v3/snapshot";
+/** There is a new price each second. Asking only that often would now and then step over one. */
+const EVERY_MS = 500;
+/** The most stocks one question may name. */
+const AT_ONCE = 250;
+const LIMIT_MS = 5_000;
+/** After a failure, less often each time. */
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+/** Older than this, a price is not news: the market is closed, or the stock is halted or quiet. */
+const FRESH_MS = 30_000;
+const MINUTE_MS = 60_000;
+/** A finished minute is news for this long. An older one is among the bars each chart loads for itself. */
+const RECENT_MS = 3 * MINUTE_MS;
 
 type Listener = (message: FeedMessage) => void;
-type Event = { ev?: string; sym?: string; status?: string; fmv?: number; t?: number; s?: number; o?: number; h?: number; l?: number; c?: number; v?: number };
+type Bar = { last_updated?: number; open?: number; high?: number; low?: number; close?: number; volume?: number };
+type Snapshot = { ticker?: string; fmv?: number; fmv_last_updated?: number; last_minute?: Bar };
+/** A stock on show: who hears of it, and the times of the last price and finished minute they were told. */
+type Stock = { listeners: Set<Listener>; price: number; minute: number };
 
-/** Who is listening, by stock. */
-const listeners = new Map<string, Set<Listener>>();
-let socket: WebSocket | null = null;
-/** Signed in: stocks can be asked for. */
-let ready = false;
+const stocks = new Map<string, Stock>();
 let up = false;
-let tries = 0;
-let heard = 0;
-let retry: ReturnType<typeof setTimeout> | undefined;
-let watch: ReturnType<typeof setInterval> | undefined;
+let failures = 0;
+let next: ReturnType<typeof setTimeout> | undefined;
+let asking: AbortController | null = null;
 
-const send = (message: FeedMessage, to = [...listeners.values()]) => to.forEach((set) => set.forEach((listener) => listener(message)));
-const ask = (action: "subscribe" | "unsubscribe", names: string[]) => names.length && socket?.send(JSON.stringify({ action, params: names.join(",") }));
-const names = (symbol: string) => [`FMV.${symbol}`, `AM.${symbol}`];
-const setUp = (next: boolean) => {
-  if (up !== next) send({ type: "feed", up: (up = next) });
-};
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const millis = (nanoseconds: number) => Math.round(nanoseconds / 1e6);
+const setUp = (to: boolean) => {
+  if (up === to) return;
+  up = to;
+  for (const { listeners } of stocks.values()) listeners.forEach((listener) => listener({ type: "feed", up }));
+};
 
-/** Nanoseconds or milliseconds, as milliseconds. */
-const millis = (t: number) => (t > 1e15 ? Math.floor(t / 1e6) : t);
+async function ask(symbols: string[], signal: AbortSignal): Promise<Snapshot[]> {
+  const response = await fetch(`${ADDRESS}?ticker.any_of=${encodeURIComponent(symbols.join(","))}&limit=${AT_ONCE}`, { cache: "no-store", signal, headers: { Authorization: `Bearer ${process.env.POLYGON_API_KEY}` } });
+  if (!response.ok) throw new Error(String(response.status));
+  const { results } = (await response.json()) as { results?: Snapshot[] };
+  if (!Array.isArray(results)) throw new Error("no_results");
+  return results;
+}
 
-function read(event: Event, ws: WebSocket) {
-  if (event.ev === "status") {
-    if (event.status === "connected") ws.send(JSON.stringify({ action: "auth", params: process.env.POLYGON_API_KEY }));
-    else if (event.status === "auth_success") {
-      ready = true;
-      ask("subscribe", [...new Set([...[...listeners.keys()].flatMap(names), `FMV.${PULSE}`])]);
-    } else if (event.status === "success") {
-      tries = 0;
-      setUp(true);
-    } else {
-      // Refused: the status word only, never the message or what was sent.
-      console.error("live_chart_feed_refused", event.status);
-      ws.close();
+function tell({ ticker, fmv, fmv_last_updated: updated, last_minute: bar }: Snapshot) {
+  const stock = stocks.get(ticker ?? "");
+  if (!stock) return;
+  const say = (message: FeedMessage) => stock.listeners.forEach((listener) => listener(message));
+  // The finished minute first: the newer price belongs to the one after it.
+  if (bar && [bar.last_updated, bar.open, bar.high, bar.low, bar.close].every(number)) {
+    // It is dated about a second after its minute ended.
+    const start = Math.floor(millis(bar.last_updated!) / MINUTE_MS) * MINUTE_MS - MINUTE_MS;
+    if (start > stock.minute && Date.now() - start < RECENT_MS) {
+      stock.minute = start;
+      say({ type: "minute", bar: [start, bar.open!, bar.high!, bar.low!, bar.close!, number(bar.volume) ? bar.volume : 0] });
     }
-    return;
   }
-  const to = listeners.get(event.sym ?? "");
-  if (!to) return;
-  if (event.ev === "FMV" && number(event.fmv) && number(event.t)) send({ type: "price", t: millis(event.t), price: event.fmv }, [to]);
-  else if (event.ev === "AM" && [event.s, event.o, event.h, event.l, event.c].every(number))
-    send({ type: "minute", bar: [event.s!, event.o!, event.h!, event.l!, event.c!, number(event.v) ? event.v : 0] }, [to]);
+  if (!number(fmv) || !number(updated)) return;
+  const t = millis(updated);
+  if (t <= stock.price || Date.now() - t > FRESH_MS) return;
+  stock.price = t;
+  say({ type: "price", t, price: fmv });
 }
 
-function connect() {
-  clearTimeout(retry);
-  const ws = new WebSocket(ADDRESS);
-  socket = ws;
-  heard = Date.now();
-  ws.onmessage = ({ data }) => {
-    if (socket !== ws) return;
-    heard = Date.now();
-    let events: unknown;
-    try {
-      events = JSON.parse(String(data));
-    } catch {
-      return;
-    }
-    if (Array.isArray(events)) events.forEach((event: Event) => read(event, ws));
-  };
-  ws.onerror = () => ws.close();
-  ws.onclose = () => lost(ws);
-}
-
-function lost(ws: WebSocket) {
-  if (socket !== ws) return;
-  socket = null;
-  ready = false;
-  setUp(false);
-  if (listeners.size) retry = setTimeout(connect, RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
-}
-
-function check() {
-  // A dead connection may never close by itself. Outside trading hours silence is normal.
-  const ws = socket;
-  if (!ws || Date.now() - heard < SILENCE_MS || !tradingHours(Date.now())) return;
-  lost(ws);
-  ws.close();
+async function round() {
+  const started = Date.now(), request = (asking = new AbortController());
+  const limit = setTimeout(() => request.abort(), LIMIT_MS);
+  const symbols = [...stocks.keys()], parts: string[][] = [];
+  for (let i = 0; i < symbols.length; i += AT_ONCE) parts.push(symbols.slice(i, i + AT_ONCE));
+  let wait = EVERY_MS;
+  try {
+    const answers = await Promise.all(parts.map((part) => ask(part, request.signal)));
+    if (asking !== request) return;
+    failures = 0;
+    setUp(true);
+    answers.flat().forEach(tell);
+  } catch (error) {
+    if (asking !== request) return;
+    // One slow answer is no reason to tell anyone.
+    if (failures) setUp(false);
+    // The status alone, never the address or what was sent.
+    else console.error("live_chart_feed", error instanceof Error && /^\d{3}$/.test(error.message) ? error.message : "failed");
+    wait = RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)];
+  } finally {
+    clearTimeout(limit);
+  }
+  next = setTimeout(round, Math.max(0, started + wait - Date.now()));
 }
 
 /** Hear every message about one stock until the returned function is called. */
 export function subscribe(symbol: string, listener: Listener): () => void {
-  const others = listeners.get(symbol);
-  const set = others ?? new Set<Listener>();
-  set.add(listener);
-  listeners.set(symbol, set);
-  if (!others && ready) ask("subscribe", names(symbol));
+  const stock = stocks.get(symbol) ?? { listeners: new Set<Listener>(), price: 0, minute: 0 };
+  const idle = !stocks.size;
+  stocks.set(symbol, stock);
+  stock.listeners.add(listener);
   listener({ type: "feed", up });
-  if (!watch) {
-    watch = setInterval(check, 10_000);
-    connect();
-  }
+  if (idle) void round();
   return () => {
-    if (!set.delete(listener) || set.size) return;
-    listeners.delete(symbol);
-    if (listeners.size) {
-      if (ready) ask("unsubscribe", names(symbol).filter((name) => name !== `FMV.${PULSE}`));
-      return;
-    }
+    if (!stock.listeners.delete(listener) || stock.listeners.size) return;
+    stocks.delete(symbol);
+    if (stocks.size) return;
     // At once: a server with nothing left to do may be paused before any timer runs.
-    clearTimeout(retry);
-    clearInterval(watch);
-    watch = undefined;
-    const ws = socket;
-    socket = null;
-    ready = up = false;
-    tries = 0;
-    ws?.close();
+    clearTimeout(next);
+    const request = asking;
+    asking = null;
+    up = false;
+    failures = 0;
+    request?.abort();
   };
 }

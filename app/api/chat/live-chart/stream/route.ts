@@ -13,7 +13,7 @@ const OPEN_MS = 280_000;
 /** Something to hear even when the stock is quiet, so the browser can tell a dead connection. */
 const BEAT_MS = 10_000;
 
-/** A stock's prices (?symbol=) as server-sent events. Anyone but the live chart's users: 404. */
+/** A stock's prices (?symbol=) as server-sent events. Anyone who may not open the live chart: 404. */
 export async function GET(req: NextRequest) {
   const auth = await requireChatUser();
   if (!auth.ok || !canUseLiveChart(auth)) return NextResponse.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "private, no-store" } });

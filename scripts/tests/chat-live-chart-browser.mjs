@@ -2,7 +2,7 @@
 // (localhost:3963, database 127.0.0.1:55163). Made-up prices only: chat-live-chart-preload.mjs
 // stands in for the market data provider inside the Next server.
 //
-// Alice is the chat's owner here (CHAT_OWNER_ACCOUNT_ID, the deskStripOwner preset) and an admin.
+// Alice is an admin here.
 // The clock is 10:30 AM in New York. Checks:
 //  1. the Apps row opens the chart in the chat, with its price, VWAP, 200 SMA and monthly pivot;
 //  2. a price moves the last candle within a second or so, a finished minute corrects it;
@@ -13,9 +13,11 @@
 //  7. a line, a box and a price level are drawn, moved, deleted and undone, and are there again
 //     after a reload, on their own stock only; a text note fits its words and stays where it was
 //     left while the chart moves;
-//  8. Bob, a member: no row, no page from its link, no pane choice, and 404 from both routes.
+//  8. an Inner Circle member has the row and live prices; a club-only member has no row, no page
+//     from its link, and 404 from both routes.
 // CHAT_SHOT_DIR=<dir> also saves pictures there.
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -39,7 +41,6 @@ const sql = async (text, args = []) => {
   assert.equal(r.status, 200, await r.text());
 };
 await sql("update profiles set role='admin' where email='alice@example.test'");
-await sql("update profiles set role='user' where email='bob@example.test'");
 
 const PATHS = ['/api/chat/live-chart', '/api/chat/live-chart?part=today', '/api/chat/live-chart/stream'];
 for (const path of PATHS) assert.equal((await fetch(base + path)).status, 404, `signed out: ${path}`);
@@ -127,9 +128,10 @@ try {
   await shown(page, '4.300');
   await state(page, 'live');
 
-  // 4. The provider's connection drops and comes back.
-  say({ drop: true });
+  // 4. The provider stops answering and comes back.
+  say({ down: true });
   await state(page, 'reconnecting');
+  say({ down: false });
   // Prices go on in the market meanwhile; the first one heard again makes it Live.
   let later = 6_000;
   const market = setInterval(() => price(4.31, minute + MINUTE + (later += 200)), 200);
@@ -293,18 +295,39 @@ try {
   assert.deepEqual(await drawn(), drawn4, 'the others are all still there');
   await context.close();
 
-  // 8. A member.
-  const members = await browser.createBrowserContext();
-  const bob = await members.newPage();
-  watch(bob, 'member');
-  await bob.setViewport({ width: 1280, height: 800 });
-  await signIn(bob, base, 'bob@example.test', { next: '/chat' });
-  await bob.waitForSelector('#chat-room-navigation a[data-chat-app]', { visible: true });
-  assert.equal(await bob.$(ROW), null, 'a member has no Live Chart row');
-  for (const path of PATHS) assert.equal(await bob.evaluate(async (p) => (await fetch(p)).status, path), 404, `a member: ${path}`);
-  await bob.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
-  await bob.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
-  assert.equal(await bob.$(CHART), null, 'its link opens nothing for a member');
+  // 8. Members: with the Inner Circle, and with the club alone.
+  const signedIn = async (n, name, keys) => {
+    const account = `00000000-0000-4000-8000-00000009700${n}`, token = randomBytes(32).toString('base64url');
+    await sql('insert into chat_accounts(id) values($1)', [account]);
+    await sql('insert into member_people(email, name, chat_account_id) values($1, $2, $3)', [`live-chart-${n}@example.test`, name, account]);
+    for (const key of keys) await sql("insert into member_entitlements(person_id, entitlement_key, granted_by) select id, $2, 'admin' from member_people where chat_account_id = $1", [account, key]);
+    await sql('select longboard_chat_link_member($1, $2, null)', [account, name]);
+    await sql("insert into chat_sessions(token_hash, account_id, expires_at) values($1, $2, now() + interval '1 day')", [createHash('sha256').update(token).digest('hex'), account]);
+    const member = await (await browser.createBrowserContext()).newPage();
+    watch(member, name);
+    await member.setViewport({ width: 1280, height: 800 });
+    await member.setCookie({ name: 'lb-chat-session', value: token, url: base, httpOnly: true });
+    return member;
+  };
+  const CLUB = ['club-room', 'gainers', 'reader'];
+  const opens = async () => {
+    const ivy = await signedIn(1, 'Ivy Inner', [...CLUB, 'bsc-inner-circle']);
+    await ivy.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
+    await ivy.waitForSelector(`${CHART} [data-live-price]`);
+    assert(await ivy.$(ROW), 'an Inner Circle member has the row');
+    price(4.6, Date.now() + 4 * MINUTE);
+    await shown(ivy, '4.600');
+  };
+  const staysShut = async () => {
+    const cleo = await signedIn(2, 'Cleo Club', CLUB);
+    await cleo.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
+    await cleo.waitForSelector('#chat-room-navigation a[data-chat-app]', { visible: true });
+    await cleo.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
+    assert.equal(await cleo.$(ROW), null, 'a club-only member has no Live Chart row');
+    assert.equal(await cleo.$(CHART), null, 'its link opens nothing for them');
+    for (const path of PATHS) assert.equal(await cleo.evaluate(async (p) => (await fetch(p)).status, path), 404, `a club-only member: ${path}`);
+  };
+  await Promise.all([opens(), staysShut()]);
   assert.deepEqual(errors, []);
   console.log('chat-live-chart-browser: ok');
 } finally {

@@ -10,7 +10,7 @@ export const maxDuration = 60;
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 
-/** A stock's bars and monthly pivots (?symbol=), or with ?part=today only today's minutes. Anyone else: 404. */
+/** A stock's bars and monthly pivots (?symbol=), or with ?part=today only today's minutes. Anyone who may not open the live chart: 404. */
 export async function GET(req: NextRequest) {
   const auth = await requireChatUser();
   if (!auth.ok || !canUseLiveChart(auth)) return json({ error: "not_found" }, 404);
