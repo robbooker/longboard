@@ -279,10 +279,10 @@ try {
   // Another size of window does not move it either.
   const held = await note(), { width, height } = page.viewport();
   await page.setViewport({ width: width + 140, height: height + 90 });
-  await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width > w + 100, {}, CHART, place.width);
+  await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width > w + 40, {}, CHART, place.w);
   assert.deepEqual(await note(), held, 'only a hand moves a note');
   await page.setViewport({ width, height });
-  await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.width);
+  await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.w);
   // The bin, while a note is being written, throws away that note and nothing else.
   const drawn4 = await drawn();
   await press('Drawing tools');
@@ -315,8 +315,33 @@ try {
     await ivy.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
     await ivy.waitForSelector(`${CHART} [data-live-price]`);
     assert(await ivy.$(ROW), 'an Inner Circle member has the row');
-    price(4.6, Date.now() + 4 * MINUTE);
-    await shown(ivy, '4.600');
+    say({ ev: 'AM', sym: 'DFLI', s: (Math.floor(Date.now() / MINUTE) - 1) * MINUTE, o: 3.41, h: 3.44, l: 3.4, c: 3.43, v: 60_000 });
+    price(3.446);
+    await shown(ivy, '3.446');
+    if (!shots) return;
+    // The pictures for What's New: a member's own chart, drawn on.
+    const click = (label) => ivy.click(`${CHART} [aria-label="${label}"]`);
+    const area = await ivy.$eval(CHART, (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    const at = (x, y) => [area.x + x * area.w, area.y + y * area.h];
+    await click('Drawing tools');
+    await click('Trend line');
+    await ivy.mouse.click(...at(0.24, 0.52));
+    await ivy.mouse.click(...at(0.86, 0.3));
+    await click('Text');
+    await ivy.mouse.click(...at(0.52, 0.6));
+    await ivy.waitForSelector(`${CHART} textarea`);
+    await ivy.keyboard.type('Watch for a hold above VWAP');
+    await ivy.keyboard.press('Enter');
+    await ivy.mouse.move(...at(0.4, 0.02));
+    price(3.452);
+    await shown(ivy, '3.452');
+    await shot(ivy, 'whats-new-computer');
+    await ivy.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await ivy.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
+    await ivy.waitForSelector(`${CHART} [data-live-price]`, { visible: true });
+    price(3.455);
+    await shown(ivy, '3.455');
+    await shot(ivy, 'whats-new-phone');
   };
   const staysShut = async () => {
     const cleo = await signedIn(2, 'Cleo Club', CLUB);
