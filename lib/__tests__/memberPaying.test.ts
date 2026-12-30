@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { otherProducts } from "@/lib/members/otherProducts";
+import { OTHER_PRODUCTS, otherProducts } from "@/lib/members/otherProducts";
 import { payingMembers, type Grant } from "@/lib/members/paying";
 import type { MemberPurchase } from "@/lib/members/types";
 import { GET } from "@/app/api/admin/members/paying/route";
@@ -201,4 +202,11 @@ describe("GET paying members", () => {
     expect(data.members.filter((m: { other: string[] }) => m.other.length)).toMatchObject([{ memberKey: "mp:7", other: ["Longboard"] }]);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(60);
   });
+});
+
+it("gives every product's tag its own color on the paying members page", () => {
+  const css = readFileSync("components/members/PayingMembers.module.css", "utf8");
+  const colors = OTHER_PRODUCTS.map((product) => css.match(new RegExp(`\\.tag\\[data-other-product="${product}"\\] \\{ background: (#[0-9a-f]{6}); color: #[0-9a-f]{6}; \\}`))?.[1]);
+  expect(colors.every(Boolean)).toBe(true);
+  expect(new Set(colors).size).toBe(OTHER_PRODUCTS.length);
 });
