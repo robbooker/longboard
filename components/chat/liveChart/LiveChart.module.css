@@ -94,7 +94,7 @@
 .turn { position: relative; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 14px; pointer-events: auto; touch-action: pan-y; }
 .chart .turn button { min-width: 30px; height: 30px; padding: 0 4px; border: 0; border-radius: 10px; background: none; box-shadow: none; }
 .chart .turn button:hover { background: color-mix(in srgb, var(--chat-text) 10%, transparent); }
-.turn > button:not(.frame) { font-size: calc(19px * var(--chat-text-scale, 1)); }
+.turn > button:not(.frame, :has(svg)) { font-size: calc(19px * var(--chat-text-scale, 1)); }
 /* One width for every name, so the arrows stay under the pointer from one chart to the next. */
 .chart .turn .frame { min-width: 4.9em; font-size: calc(13px * var(--chat-text-scale, 1)); white-space: nowrap; }
 .chart .turn .frame[aria-expanded="true"] { background: color-mix(in srgb, var(--chat-text) 10%, transparent); }
@@ -111,7 +111,7 @@
 .chart .draw button:is([aria-pressed="true"], [aria-pressed="true"]:hover) { background: var(--draw); color: var(--chat-bg); }
 .chart .draw button[aria-expanded="true"] { background: color-mix(in srgb, var(--chat-text) 9%, transparent); }
 .chart .draw button:disabled { opacity: 0.35; cursor: default; background: none; }
-.draw svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chart button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Text notes: each a box around its words, pinned to the chart's window. Only the boxes take the pointer.
    Over the whole chart: held to the room beside the prices, they would move each time a price needs more digits. */
 .texts { position: absolute; inset: 0; z-index: 3; pointer-events: none; }

@@ -21,7 +21,10 @@ function bars(count, span, from, to) {
   if (span === 'hour') {
     // Last month: high 3.4, low 2.6, last 3 → a monthly pivot of 3.000. Half a year before, 3.600, never touched since.
     const t = Date.parse(`${etDay(now).slice(0, 7)}-01T15:00:00Z`) - 10 * 24 * 60 * MINUTE;
-    return [{ t: t - 180 * 24 * 60 * MINUTE, o: 3.6, h: 3.7, l: 3.5, c: 3.6, v: 1 }, { t, o: 3, h: 3.4, l: 2.6, c: 3, v: 1 }, { t: now - 60 * MINUTE, o: 9, h: 9, l: 9, c: 9, v: 1 }];
+    // This month's hours are what the hour and 4-hour charts are made of.
+    const month = [];
+    for (let at = t + 10 * 24 * 60 * MINUTE; at < now - 60 * MINUTE; at += 60 * MINUTE) month.push(bar(at, 2.9));
+    return [{ t: t - 180 * 24 * 60 * MINUTE, o: 3.6, h: 3.7, l: 3.5, c: 3.6, v: 1 }, { t, o: 3, h: 3.4, l: 2.6, c: 3, v: 1 }, ...month, { t: now - 60 * MINUTE, o: 9, h: 9, l: 9, c: 9, v: 1 }];
   }
   const step = count * MINUTE;
   const start = Math.max(Date.parse(`${from}T00:00:00Z`), now - 6 * 24 * 60 * MINUTE);

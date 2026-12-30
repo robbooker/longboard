@@ -341,7 +341,7 @@ Allowed crossings: none.
 
 #### Live chart (`live-chart`)
 
-The live 2-minute chart: who may open it, its bars and studies, and where its prices come from.
+The live chart: who may open it, its bars and studies, and where its prices come from.
 
 Lives in: `lib/liveChart/`, `components/chat/liveChart/`, `app/api/chat/live-chart/`.
 
@@ -349,6 +349,7 @@ Lives in: `lib/liveChart/`, `components/chat/liveChart/`, `app/api/chat/live-cha
 | --- | --- | --- |
 | `components/chat/liveChart/LiveChart.tsx` | The chart, as a page, a card and a pane | Only `PublicChat.tsx` and `cardComponents.tsx` |
 | `lib/liveChart/access.ts` | Who may open the live chart | Only `lib/chatApps.server.ts` |
+| `lib/liveChart/link.ts` | Which chart a link asks for | Only `lib/chatLoginPage.ts` and `PublicChat.tsx` |
 
 Allowed crossings: none.
 

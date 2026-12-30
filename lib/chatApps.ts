@@ -42,7 +42,7 @@ export const CHAT_APPS = [
     site: { title: "Rob's Week" },
   },
   {
-    // Any stock's live 2-minute chart. Who has it: canUseLiveChart (lib/liveChart/access.ts).
+    // Any stock's live chart, from 1-minute to 4-hour candles. Who has it: canUseLiveChart (lib/liveChart/access.ts).
     id: "live-chart",
     label: "Live Chart",
     initials: "LC",

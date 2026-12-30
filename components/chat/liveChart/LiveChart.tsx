@@ -4,10 +4,12 @@ import type { AutoscaleInfo, CustomSeriesOptions, Logical, LogicalRange, MouseEv
 import { easternClock, easternDay, FIRST_FRAMES, frameName, frameOf, FRAMES, SYMBOL, symbolOf, todayWithStudies, type Candle, type Frame } from "@/lib/liveChart/bars";
 import { watchChart, type Chart, type Status, type Watch } from "@/lib/liveChart/watch";
 import type { Kind, Point } from "@/lib/liveChart/drawings";
+import { chartPage, linkedChart } from "@/lib/liveChart/link";
 import { CardPlace } from "../cards/cardPlace";
 import { attachCardSwipe } from "../cards/cardStackExtras";
 import { handDrawings, type Drawn } from "./draw";
 import Notes, { type Pen } from "./Notes";
+import { pictureOf, pngOf, type Named } from "./picture";
 import { long, MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
 import s from "./LiveChart.module.css";
 
@@ -88,6 +90,13 @@ function keepTurn(place: string, turn: Turn) {
   try {
     localStorage.setItem(TURNS, JSON.stringify({ ...JSON.parse(localStorage.getItem(TURNS) ?? "{}"), [place]: turn }));
   } catch { /* the choice lasts until the page is closed */ }
+}
+/** The chart a link asked for, on the page the link opened. A card in a view with several keeps its own. */
+const asked = (place: string) => (place !== "page" || typeof window === "undefined" ? null : linkedChart(new URL(window.location.href).searchParams.get("page")));
+/** A linked time frame: one of the two charts when it is there already, or else in place of the first. */
+function turnTo({ frames }: Turn, frame: Frame): Turn {
+  if (frames.includes(frame)) return { frames, at: frames[0] === frame ? 0 : 1 };
+  return { frames: [frame, frames[1]], at: 0 };
 }
 const clamp = (n: number, low: number, high: number) => Math.min(Math.max(n, low), high);
 
@@ -386,6 +395,12 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
       tell();
     },
     hand,
+    /** The chart's own canvas and the shapes drawn on it, which the library leaves out. What floats over it is not here. */
+    shot() {
+      const drawing = chart.takeScreenshot(), ratio = drawing.width / box.clientWidth;
+      hand.paint(drawing.getContext("2d")!, ratio, ratio, true);
+      return { drawing, scene };
+    },
     now() {
       this.release();
       home();
@@ -409,6 +424,7 @@ const ICONS = {
   box: "M5 6.5h14v11H5z",
   text: "M5 8V5h14v3M12 5v14M9 19h6",
   undo: "M9 14L4.5 9.5 9 5M5 9.5h9a5.5 5.5 0 0 1 0 11h-3",
+  camera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z",
   bin: "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 11v5M13.7 11v5",
 } as const;
 const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
@@ -456,8 +472,8 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
   );
 }
 
-/** Which of the two charts is on show, with an arrow either side. Its name opens the list of the other lengths. */
-function FramePicker({ all, turn, flip, pick }: { all: RefObject<HTMLDivElement | null>; turn: Turn; flip: (by: 1 | -1) => void; pick: (frame: Frame) => void }) {
+/** A list that a button in `all` opens. A press elsewhere, or Escape, closes it. */
+function useList(all: RefObject<HTMLElement | null>) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -465,14 +481,73 @@ function FramePicker({ all, turn, flip, pick }: { all: RefObject<HTMLDivElement 
     document.addEventListener("pointerdown", elsewhere, true);
     return () => document.removeEventListener("pointerdown", elsewhere, true);
   }, [open, all]);
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !open) return;
+    event.preventDefault();
+    setOpen(false);
+    all.current?.querySelector<HTMLElement>("[aria-expanded]")?.focus();
+  };
+  return { open, setOpen, escape };
+}
+
+/** A phone hands the picture to its own share sheet, which also saves it. A computer saves the file. */
+const canShare = () => matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [new File([], "chart.png", { type: "image/png" })] });
+const isAbort = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
+
+/** The camera: a picture of this chart to copy, save or share, or a link to it. */
+function Camera({ take, link }: { take: () => { picture: Promise<Blob>; name: string }; link: () => string }) {
+  const all = useRef<HTMLDivElement>(null);
+  const { open, setOpen, escape } = useList(all);
+  const [did, setDid] = useState<{ what: string; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!did) return;
+    const later = setTimeout(() => { setDid(null); if (did.ok) setOpen(false); }, did.ok ? 1_100 : 3_000);
+    return () => clearTimeout(later);
+  }, [did, setOpen]);
+  const run = (what: string, act: () => Promise<unknown>) => async () => {
+    try {
+      await act();
+      setDid({ what, ok: true });
+    } catch (error) {
+      if (!isAbort(error)) setDid({ what, ok: false });
+    }
+  };
+  const save = async (share: boolean) => {
+    const { picture, name } = take(), file = new File([await picture], name, { type: "image/png" });
+    if (share) return navigator.share({ files: [file] });
+    const url = URL.createObjectURL(file), a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+  // The browser wants the promise itself, inside the press: waiting for the picture first would lose the right to copy.
+  const copy = async () => navigator.clipboard.write([new ClipboardItem({ "image/png": take().picture })]);
+  const shares = open && canShare();
+  const items: [string, string, () => Promise<unknown>][] = [
+    ["Copy picture", "Copied", copy],
+    shares ? ["Share picture", "Shared", () => save(true)] : ["Save picture", "Saved", () => save(false)],
+    ["Copy link", "Copied", async () => navigator.clipboard.writeText(link())],
+  ];
+  return (
+    <div ref={all} className={s.turn} role="group" aria-label="Picture or link" onKeyDown={escape}>
+      <button type="button" aria-expanded={open} aria-label="Picture or link" title="Picture or link" onClick={() => { setDid(null); setOpen(!open); }}><Icon name="camera" /></button>
+      {open && (
+        <div className={s.frames}>
+          {items.map(([name, done, act]) => <button key={name} type="button" onClick={run(name, act)}>{did?.what === name ? (did.ok ? done : "Not possible here") : name}</button>)}
+          <span className={s.spoken} role="status">{did ? (did.ok ? "Done" : "Not possible here") : ""}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Which of the two charts is on show, with an arrow either side. Its name opens the list of the other lengths. */
+function FramePicker({ all, turn, flip, pick }: { all: RefObject<HTMLDivElement | null>; turn: Turn; flip: (by: 1 | -1) => void; pick: (frame: Frame) => void }) {
+  const { open, setOpen, escape } = useList(all);
   const frame = turn.frames[turn.at], other = frameName(turn.frames[turn.at ? 0 : 1]);
   return (
-    <div ref={all} className={s.turn} role="group" aria-label="Time frame" data-frame={frame} onKeyDown={(event) => {
-      if (event.key !== "Escape" || !open) return;
-      event.preventDefault();
-      setOpen(false);
-      all.current?.querySelector<HTMLElement>("[aria-expanded]")?.focus();
-    }}>
+    <div ref={all} className={s.turn} role="group" aria-label="Time frame" data-frame={frame} onKeyDown={escape}>
       <button type="button" aria-label={`Chart before: ${other}`} title={other} onClick={() => flip(-1)}>‹</button>
       <button type="button" className={s.frame} aria-expanded={open} aria-label={`${frameName(frame)} candles, change the time frame`} title="Change the time frame" onClick={() => setOpen(!open)}>{frameName(frame)}</button>
       <button type="button" aria-label={`Next chart: ${other}`} title={other} onClick={() => flip(1)}>›</button>
@@ -492,9 +567,16 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const made = useRef<ReturnType<typeof makeChart> | null>(null);
   const place = useContext(CardPlace);
-  const [symbol, setSymbol] = useState(() => firstSymbol(place));
+  const [symbol, setSymbol] = useState(() => asked(place)?.symbol ?? firstSymbol(place));
   /** Two charts of the stock, each with its own candle length: the arrows, or a swipe on them, go from one to the other. */
-  const [turn, setTurn] = useState(() => turnOf(place));
+  const [turn, setTurn] = useState(() => { const link = asked(place); return link ? turnTo(turnOf(place), link.frame) : turnOf(place); });
+  // The link has done its work: from here on the address is the page's own, and a reload keeps what is chosen now.
+  useEffect(() => {
+    if (!asked(place)) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("page", "live-chart");
+    window.history.replaceState(window.history.state, "", url);
+  }, [place]);
   const frame = turn.frames[turn.at];
   /** The candle length that is drawn: the one before stays until the next one's bars are here. */
   const [drawnFrame, setDrawnFrame] = useState<Frame | null>(null);
@@ -530,18 +612,18 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   };
 
   const from = useRef<1 | -1>(1);
-  const turnTo = (next: Turn, by: 1 | -1) => {
+  const change = (next: Turn, by: 1 | -1) => {
     from.current = by;
     setTurn(next);
     keepTurn(place, next);
   };
-  const turnBy = (by: 1 | -1) => turnTo({ ...turn, at: turn.at ? 0 : 1 }, by);
+  const turnBy = (by: 1 | -1) => change({ ...turn, at: turn.at ? 0 : 1 }, by);
   /** Another candle length for the chart on show. The other chart has it already: go there instead. */
   const pickFrame = (next: Frame) => {
     if (next === frame) return;
     const other = turn.at ? 0 : 1;
     if (turn.frames[other] === next) return turnBy(1);
-    turnTo({ at: turn.at, frames: turn.at ? [turn.frames[0], next] : [next, turn.frames[1]] }, 1);
+    change({ at: turn.at, frames: turn.at ? [turn.frames[0], next] : [next, turn.frames[1]] }, 1);
   };
   const wanted = useRef(frame);
   useEffect(() => {
@@ -628,11 +710,29 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const counted = !now ? null : read ? read.t : now.counted !== now.at ? now.counted : null;
   /** One drawing is picked, or a note is being written: the bin is for that one. */
   const one = writing || drawn.picked !== null;
-  const chip = (id: Study, name: string, value?: string | null, more?: string | null) => (
-    <button type="button" className={s.chip} data-study={id} aria-pressed={on[id]} onClick={() => flip(id)}>
+  const isLong = long(drawnFrame ?? frame);
+  const lines: Named[] = !at ? [] : [
+    ...(isLong ? [] : [{ id: "vwap", name: "VWAP", value: money(at.vwap) }]),
+    { id: "sma", name: "200 SMA", value: money(at.sma) },
+    { id: "ema", name: "9 EMA", value: money(at.ema) },
+    { id: "pivot", name: "Monthly pivot", value: money(now!.pivot) },
+    { id: "missed", name: "Missed pivots" },
+  ];
+  const parts: Named[] = !at ? [] : [
+    { id: "volume", name: "Volume", value: compact.format(at.volume), more: [times(at.rvol) && `${times(at.rvol)} average`, counted !== null && clock.format(counted)].filter(Boolean).join(", ") },
+    { id: "willy", name: "Free Willy", value: depth(at.willy), more: isLong ? null : `day ${depth(at.dayWilly)}` },
+  ];
+  const chip = ({ id, name, value, more }: Named) => (
+    <button type="button" className={s.chip} data-study={id} aria-pressed={on[id as Study]} onClick={() => flip(id as Study)}>
       <i aria-hidden="true" />{name}{value && <b>{value}</b>}{more && <span className={s.extra}>{more}</span>}
     </button>
   );
+  const take = () => {
+    const { drawing, scene } = made.current!.shot(), length = frameName(drawnFrame ?? frame), time = Date.now();
+    const seen = ({ id }: Named) => on[id as Study];
+    const title = { symbol, frame: length, price: money(now!.price), when: `${dated.format(time)}, ${clock.format(time)} ET` };
+    return { picture: pngOf(pictureOf(plot.current!.closest("section")!, drawing, scene, title, lines.filter(seen), parts.filter(seen))), name: `${symbol} ${length} ${dated.format(time)}.png` };
+  };
   return (
     <section className={s.chart} aria-label="Live chart" data-live-chart data-state={now ? status.state : "loading"}>
       {peek && <div className={s.peek} data-side={peek} aria-hidden="true">{frameName(turn.frames[turn.at ? 0 : 1])}</div>}
@@ -660,6 +760,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
           {now && <span className={s.state} data-live-state={status.state}>{said(status)}</span>}
         </header>
         <FramePicker all={arrows} turn={turn} flip={turnBy} pick={pickFrame} />
+        {now && <Camera take={take} link={() => `${window.location.origin}/chat?page=${chartPage(symbol, frame)}`} />}
         {now && (
           <div className={s.draw} role="group" aria-label="Drawing">
             <button type="button" aria-label="Drawing tools" title="Drawing tools" aria-expanded={drawing} onClick={() => { if (drawing) made.current?.hand.take(null); setDrawing(!drawing); }}><Icon name="pencil" /></button>
@@ -676,11 +777,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         )}
         {now && (
           <ul className={s.values}>
-            {!long(drawnFrame ?? frame) && <li data-line="vwap">{chip("vwap", "VWAP", money(at!.vwap))}</li>}
-            <li data-line="sma">{chip("sma", "200 SMA", money(at!.sma))}</li>
-            <li data-line="ema">{chip("ema", "9 EMA", money(at!.ema))}</li>
-            <li data-line="pivot">{chip("pivot", "Monthly pivot", money(now.pivot))}</li>
-            <li data-line="missed">{chip("missed", "Missed pivots")}</li>
+            {lines.map((line) => <li key={line.id} data-line={line.id}>{chip(line)}</li>)}
           </ul>
         )}
       </div>
@@ -705,8 +802,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
       )}
       {now && (
         <div className={s.low}>
-          <div>{chip("volume", "Volume", compact.format(at!.volume), [times(at!.rvol) && `${times(at!.rvol)} average`, counted !== null && clock.format(counted)].filter(Boolean).join(", "))}</div>
-          <div>{chip("willy", "Free Willy", depth(at!.willy), long(drawnFrame ?? frame) ? null : `day ${depth(at!.dayWilly)}`)}</div>
+          {parts.map((one) => <div key={one.id}>{chip(one)}</div>)}
         </div>
       )}
       {now && (

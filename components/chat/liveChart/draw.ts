@@ -215,50 +215,52 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     changeDrawings(symbol, gone ? list.filter(({ id }) => id !== gone) : []);
   }
 
+  /** Draws them all. A picture of the chart shows none as picked. */
+  function paint(ctx: CanvasRenderingContext2D, rx: number, ry: number, picture = false) {
+    const { line, back: behind } = place.colors();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, scale.width() * rx, place.floor() * ry);
+    ctx.clip();
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (const drawing of all().filter(isShape)) {
+      const at = corners(drawing);
+      if (!at) continue;
+      const chosen = !picture && drawing.id === picked;
+      const [a, b] = at.map((p) => ({ x: p.x * rx, y: p.y * ry }));
+      ctx.strokeStyle = css(line);
+      ctx.lineWidth = (chosen ? 2.5 : 2) * rx;
+      ctx.beginPath();
+      if (drawing.kind === "level") {
+        ctx.moveTo(0, a.y);
+        ctx.lineTo(scale.width() * rx, a.y);
+      } else if (drawing.kind === "line") {
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      } else {
+        ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+        ctx.fillStyle = css(line, 0.13);
+        ctx.fill();
+      }
+      ctx.stroke();
+      if (!chosen) continue;
+      ctx.fillStyle = css(behind);
+      for (const p of drawing.kind === "level" ? [{ x: (scale.width() * rx) / 2, y: a.y }] : [a, b]) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5 * rx, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
   const lines: ISeriesPrimitive<Time> = {
     attached: ({ requestUpdate }: SeriesAttachedParameter<Time>) => { redraw = requestUpdate; },
     hitTest: (px, py) => (!tool && !action && under({ x: px, y: py }, REACH) ? { cursorStyle: "pointer", externalId: "drawing", zOrder: "top" } : null),
     paneViews: () => [{
       zOrder: () => "top",
       renderer: () => ({
-        draw: (target) => target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: rx, verticalPixelRatio: ry }) => {
-          const { line, back: behind } = place.colors();
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(0, 0, scale.width() * rx, place.floor() * ry);
-          ctx.clip();
-          ctx.lineCap = ctx.lineJoin = "round";
-          for (const drawing of all().filter(isShape)) {
-            const at = corners(drawing);
-            if (!at) continue;
-            const chosen = drawing.id === picked;
-            const [a, b] = at.map((p) => ({ x: p.x * rx, y: p.y * ry }));
-            ctx.strokeStyle = css(line);
-            ctx.lineWidth = (chosen ? 2.5 : 2) * rx;
-            ctx.beginPath();
-            if (drawing.kind === "level") {
-              ctx.moveTo(0, a.y);
-              ctx.lineTo(scale.width() * rx, a.y);
-            } else if (drawing.kind === "line") {
-              ctx.moveTo(a.x, a.y);
-              ctx.lineTo(b.x, b.y);
-            } else {
-              ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-              ctx.fillStyle = css(line, 0.13);
-              ctx.fill();
-            }
-            ctx.stroke();
-            if (!chosen) continue;
-            ctx.fillStyle = css(behind);
-            for (const p of drawing.kind === "level" ? [{ x: (scale.width() * rx) / 2, y: a.y }] : [a, b]) {
-              ctx.beginPath();
-              ctx.arc(p.x, p.y, 5 * rx, 0, 2 * Math.PI);
-              ctx.fill();
-              ctx.stroke();
-            }
-          }
-          ctx.restore();
-        }),
+        draw: (target) => target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => paint(context, horizontalPixelRatio, verticalPixelRatio)),
       }),
     }],
     // A level says its price on the price scale.
@@ -293,6 +295,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
       picked = null;
       undoDrawings(symbol);
     },
+    paint,
     /** Whether the last press was for a drawing, so a tap there reads no candle. */
     took: () => mine,
     end() {

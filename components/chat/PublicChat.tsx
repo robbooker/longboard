@@ -31,6 +31,7 @@ import {
 } from "@/lib/chatScrollFollow";
 import { chatPagePath, chatPopoutTitle, openChatPopout, type ChatPopoutTarget } from "@/lib/chatPopout";
 import { chatPageId, chatPageName } from "@/lib/chatPageUrl";
+import { linkedChart } from "@/lib/liveChart/link";
 import { CHAT_APPS, GOAL_GRID_ROW, isChatAppId, isPageApp } from "@/lib/chatApps";
 import { beginMobileSend, watchChatViewport } from "@/lib/chatMobileSend";
 import { waitForAttachments } from "@/lib/chatAttachmentWaits";
@@ -172,6 +173,8 @@ import { saveToastPreference } from "@/lib/chatToastsSwitches";
 /** A reply reached from search or a message link: its thread opens at it. */
 type ThreadJump = { parentId: string; messageId: string; request: number };
 /** #441: the pages built into the chat, whose ?page= name is their own id (made pages use their slug). */
+/** The page an address asks for. A link to one chart (live-chart:DFLI:240) asks for the Live Chart page, which reads the rest itself. */
+const chatPageParam = (params: URLSearchParams) => (linkedChart(params.get("page")) ? LIVE_CHART_PAGE : params.get("page"));
 const CHAT_PAGE_NAMES: readonly string[] = [
   YOUR_AI_PAGE,
   GROK_BOT_GUIDE_PAGE,
@@ -4293,7 +4296,7 @@ export default function PublicChat(props: PublicChatProps) {
   // A /chat?page=<name> link (a page row opened in a new tab) opens that page once it is known.
   const pageLink = useRef(
     !props.pane && typeof window !== "undefined"
-      ? (new URL(window.location.href).searchParams.get("page") ??
+      ? (chatPageParam(new URL(window.location.href).searchParams) ??
         // #411: a link to one FAQ question opens the FAQ even without ?page=faq.
         (window.location.hash.startsWith("#faq-") ? FAQ_CHAT_PAGE : null))
       : null,
@@ -4542,7 +4545,7 @@ export default function PublicChat(props: PublicChatProps) {
       // A link to one FAQ question (#faq-<id>, #411) names the FAQ even without ?page=faq.
       const wanted = props.popout
         ? null
-        : (params.get("page") ?? (window.location.hash.startsWith("#faq-") ? FAQ_CHAT_PAGE : null));
+        : (chatPageParam(params) ?? (window.location.hash.startsWith("#faq-") ? FAQ_CHAT_PAGE : null));
       const pageId = wanted
         ? chatPageId(
             wanted === WAITING_CHAT_PAGES && !canManagePagesNow.current ? "" : wanted,

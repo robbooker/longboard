@@ -10,10 +10,12 @@
 //  4. a lost stream says Reconnecting and comes back by itself; a failed first load is retried;
 //  5. a Dual pane, a light and a dark look and a phone (no sideways scrolling) draw it;
 //  6. another symbol is typed in, one that does not exist says so, and each pane keeps its own;
-//  7. a line, a box and a price level are drawn, moved, deleted and undone, and are there again
+//  7. the arrows, a swipe and the list change the time frame, which is kept; the camera saves and
+//     copies a picture, and its link opens the same stock and time frame;
+//  8. a line, a box and a price level are drawn, moved, deleted and undone, and are there again
 //     after a reload, on their own stock only; a text note fits its words and stays where it was
 //     left while the chart moves;
-//  8. an Inner Circle member has the row and live prices; a club-only member has no row, no page
+//  9. an Inner Circle member has the row and live prices; a club-only member has no row, no page
 //     from its link, and 404 from both routes.
 // CHAT_SHOT_DIR=<dir> also saves pictures there.
 import assert from 'node:assert/strict';
@@ -76,10 +78,13 @@ const painted = (page, name) => page.evaluate((s, n) => {
   }
   return found;
 }, CHART, name);
+/** The chart of this candle length is asked for and drawn. */
+const frame = (page, minutes) => page.waitForFunction((s, m) => document.querySelector(`${s} [data-frame]`)?.dataset.frame === m && !document.querySelector(`${s} [data-waiting]`), {}, CHART, minutes);
 const allDrawn = async (page, where) => { for (const name of ['up', 'down', 'sma', 'vwap']) await page.waitForFunction((n) => n > 20, {}, await painted(page, name)).catch(() => { throw Error(`${where}: nothing drawn in the ${name} color`); }); };
 
 try {
   const context = await browser.createBrowserContext();
+  await context.overridePermissions(base, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
   const page = await context.newPage();
   watch(page, 'owner');
   await page.setViewport({ width: 1280, height: 800 });
@@ -161,6 +166,16 @@ try {
   await allDrawn(phone, 'phone');
   assert.deepEqual(await phone.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [document.documentElement.scrollWidth <= 390, r.left >= 0, r.right <= 390, r.bottom <= innerHeight + 1, document.querySelector(`${s} canvas`).getBoundingClientRect().height > 200]; }, CHART), [true, true, true, true, true], 'it fits the phone');
   await shot(phone, 'live-chart-phone');
+  // A thumb on the arrows brings the other chart.
+  const arrows = await phone.$eval(`${CHART} [data-frame]`, (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  const thumb = await phone.createCDPSession();
+  const touch = (type, x) => thumb.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: arrows.y }] });
+  await touch('touchStart', arrows.x);
+  for (let x = arrows.x - 10; x > arrows.x - 90; x -= 10) await touch('touchMove', x);
+  await touch('touchEnd');
+  await frame(phone, '240');
+  await shot(phone, 'live-chart-phone-4-hour');
+  await phone.evaluate(() => localStorage.removeItem('liveChart.frames'));
   await phone.close();
 
   await page.goto(`${base}/chat/dual`, { waitUntil: 'domcontentloaded' });
@@ -203,9 +218,87 @@ try {
   await page.waitForSelector(`${CHART} [data-live-price]`);
   await title('DFLI');
 
-  // 7. Drawings.
-  const drawn = () => page.evaluate(() => JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}'));
+  // 7. Time frames, the picture and the link.
   const press = (name) => page.click(`${CHART} [aria-label="${name}"]`);
+  const choose = (group, name) => page.evaluate((s, g, n) => [...document.querySelectorAll(`${s} [aria-label="${g}"] button`)].find((b) => b.textContent === n).click(), CHART, group, name);
+  const camera = () => page.click(`${CHART} button[aria-label="Picture or link"]`);
+  /** Saves a picture: its name, its shape, how many colors it has, and how much of it is in the color of the drawings. */
+  const picture = async () => {
+    await page.evaluate(() => {
+      window.__saved = null;
+      HTMLAnchorElement.prototype.click = async function () { const name = this.download; window.__saved = { name, picture: await (await fetch(this.href)).blob() }; };
+    });
+    await camera();
+    await choose('Picture or link', 'Save picture');
+    await page.waitForFunction(() => window.__saved);
+    const found = await page.evaluate(async (s) => {
+      const image = await createImageBitmap(window.__saved.picture), canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = getComputedStyle(document.querySelector(`${s} [data-color="draw"]`)).color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      [canvas.width, canvas.height] = [image.width, image.height];
+      ctx.drawImage(image, 0, 0);
+      const colors = new Set(), d = ctx.getImageData(0, 0, image.width, image.height).data;
+      let drawings = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        colors.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+        if (Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) < 12) drawings++;
+      }
+      const { width, height } = document.querySelector(s).getBoundingClientRect();
+      return { name: window.__saved.name, whole: Math.abs(image.width / width - image.height / height) < 0.02, colors: colors.size, drawings, data: canvas.toDataURL().split(',')[1] };
+    }, CHART);
+    await page.waitForFunction((s) => !document.querySelector(`${s} button[aria-label="Picture or link"][aria-expanded="true"]`), {}, CHART);
+    return found;
+  };
+  await frame(page, '2');
+  await press('Next chart: 4 hour');
+  await frame(page, '240');
+  assert.equal(await page.$(`${CHART} [data-line="vwap"]`), null, 'no VWAP on 4-hour candles');
+  assert(await painted(page, 'up') > 20, 'the 4-hour candles are drawn');
+  await shot(page, 'live-chart-4-hour');
+  await press('4 hour candles, change the time frame');
+  await choose('Time frame', '15 min');
+  await frame(page, '15');
+  await press('Chart before: 2 min');
+  await frame(page, '2');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  await press('Next chart: 15 min'); // the second chart was kept
+  await frame(page, '15');
+  await camera();
+  await shot(page, 'live-chart-camera');
+  await camera();
+  const saved = await picture();
+  if (shots) writeFileSync(`${shots}/live-chart-picture.png`, Buffer.from(saved.data, 'base64'));
+  assert.match(saved.name, /^DFLI 15 min \w{3} \d+, \d{4}\.png$/);
+  assert(saved.whole && saved.colors > 50, `a picture of the whole chart: ${saved.colors} colors`);
+  assert.equal(saved.drawings, 0, 'nothing is drawn yet');
+  await page.bringToFront();
+  await camera();
+  await choose('Picture or link', 'Copy picture');
+  await page.waitForFunction((s) => /Copied/.test(document.querySelector(`${s} [role="group"][aria-label="Picture or link"]`).textContent), {}, CHART);
+  assert.deepEqual(await page.evaluate(async () => (await navigator.clipboard.read())[0].types), ['image/png']);
+  await page.waitForFunction((s) => !document.querySelector(`${s} button[aria-label="Picture or link"][aria-expanded="true"]`), {}, CHART);
+  await camera();
+  await choose('Picture or link', 'Copy link');
+  await page.waitForFunction((s) => /Copied/.test(document.querySelector(`${s} [role="group"][aria-label="Picture or link"]`).textContent), {}, CHART);
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(link, `${base}/chat?page=live-chart:DFLI:15`);
+  await page.goto(link.replace('DFLI:15', 'ABCD:240'), { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  await title('ABCD');
+  await frame(page, '240');
+  assert.equal(new URL(page.url()).searchParams.get('page'), 'live-chart', "from here on it is the page's own address");
+  await page.evaluate(() => localStorage.removeItem('liveChart.frames'));
+  await change('dfli');
+  await title('DFLI');
+  await page.waitForFunction((s) => Number(document.querySelector(`${s} [data-live-price]`)?.textContent) < 200, {}, CHART);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  await frame(page, '2');
+
+  // 8. Drawings.
+  const drawn = () => page.evaluate(() => JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}'));
   const place = await page.$eval(`${CHART} canvas`, (e) => { const r = e.closest('[data-live-chart]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   const spot = (x, y) => [place.x + x * place.w, place.y + y * place.h];
   const drag = async (from, to) => {
@@ -238,6 +331,7 @@ try {
   await press('Undo');
   assert.equal((await drawn()).DFLI.length, 3);
   await shot(page, 'live-chart-drawings');
+  assert((await picture()).drawings > 1000, 'the drawings are in the picture');
   await change('abcd');
   await page.waitForFunction((s) => Number(document.querySelector(`${s} [data-live-price]`)?.textContent) > 200, {}, CHART);
   await page.waitForFunction((s) => document.querySelector(`${s} [aria-label="Delete all drawings"]`)?.disabled, {}, CHART);
@@ -296,7 +390,7 @@ try {
   assert.deepEqual(await drawn(), drawn4, 'the others are all still there');
   await context.close();
 
-  // 8. Members: with the Inner Circle, and with the club alone.
+  // 9. Members: with the Inner Circle, and with the club alone.
   const signedIn = async (n, name, keys) => {
     const account = `00000000-0000-4000-8000-00000009700${n}`, token = randomBytes(32).toString('base64url');
     await sql('insert into chat_accounts(id) values($1)', [account]);
