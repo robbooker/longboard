@@ -1946,13 +1946,17 @@ export default function WebinarWatch({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       keepalive: true,
-    }).catch(() => {});
-    const timeout = new Promise<void>((resolve) => {
-      window.setTimeout(resolve, OFFER_CLICK_TIMEOUT_MS);
+    })
+      .then((response) => response.json() as Promise<{ offerEnded?: boolean }>)
+      .catch(() => null);
+    const timeout = new Promise<null>((resolve) => {
+      window.setTimeout(() => resolve(null), OFFER_CLICK_TIMEOUT_MS);
     });
 
-    await Promise.race([postClick, timeout]);
-    window.location.assign(media.offerUrl);
+    const reply = await Promise.race([postClick, timeout]);
+    // This page was opened before the price ended: load it again, with today's price and note.
+    if (reply?.offerEnded && !media.offerNotice) window.location.reload();
+    else window.location.assign(media.offerUrl);
   }, [media, offerBusy, googleTagId]);
 
   // State 1: No access

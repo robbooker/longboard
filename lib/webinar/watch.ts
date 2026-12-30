@@ -655,8 +655,9 @@ export async function postWatchProgressReply(
 
 export type WatchOfferClickReply =
   | { status: 401 | 409 | 503; body: { ok: false; error?: string } }
-  | { status: 200; body: { ok: true } };
+  | { status: 200; body: { ok: true; offerEnded?: true } };
 
+/** offerEnded: the price in the video has ended, so a page opened before then reloads instead of selling it. */
 export async function postWatchOfferClickReply(
   token: string | undefined,
   deps: { config?: WebinarConfig; store: WebinarWatchStore; now?: () => Date },
@@ -679,7 +680,7 @@ export async function postWatchOfferClickReply(
 
   try {
     await deps.store.recordOfferClick(record.id, now.toISOString());
-    return { status: 200, body: { ok: true } };
+    return { status: 200, body: { ok: true, ...(hasOfferEnded(now, config) ? { offerEnded: true as const } : {}) } };
   } catch {
     return { status: 503, body: { ok: false } };
   }
