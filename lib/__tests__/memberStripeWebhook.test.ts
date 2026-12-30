@@ -809,6 +809,95 @@ describe("yearly club and Inner Circle", () => {
     expect(m.mem.purchases.map((p) => p.amount)).toEqual([9900]);
   });
 
+  it("losing several races in a row still finishes in one request", async () => {
+    let lost = 0;
+    const insert = m.mem.store.insertEntitlement;
+    m.mem.store.insertEntitlement = async (row) => {
+      if (lost++ < 3) throw new Error("entitlement_insert: duplicate key value violates unique constraint");
+      return insert(row);
+    };
+    expect((await deliver(event("checkout.session.completed", session()))).status).toBe(200);
+    expect(keys()).toEqual(["bsc-inner-circle", "club-room", "gainers", "reader"]);
+    expect(versions).toEqual(["inner-circle"]);
+  });
+
+  it("an upgrade that moves to the member while another event is being handled stays with the member", async () => {
+    m.api = api([ic]);
+    const member = await m.mem.store.upsertPerson("member@example.test", { name: "Member", stripe_customer_id: null });
+    await deliver(event("customer.subscription.created", sub([ic])));
+    const read = m.mem.store.purchaseEntitlements;
+    let moved = false;
+    m.mem.store.purchaseEntitlements = async (id) => {
+      if (!moved) {
+        moved = true;
+        await deliver(event("checkout.session.completed", session({ amount_total: 29900, client_reference_id: `icup_${member.id}_app` })));
+      }
+      return read(id);
+    };
+    await deliver(event("customer.subscription.updated", sub([ic], { current_period_end: end + DAY })));
+    expect(m.mem.activeKeys("member@example.test")).toEqual(["bsc-inner-circle"]);
+    expect(keys()).toEqual([]);
+    expect(upgrades).toEqual([m.mem.purchases[0].id]);
+  });
+
+  it("the invoice for an item added mid-year waits for the item, and its refund ends that item only", async () => {
+    m.api = api([club]);
+    await deliver(event("checkout.session.completed", session({ amount_total: 9900 })));
+    const lines = { data: [{ pricing: { price_details: { price: ic.priceId, product: ic.productId } }, amount: 15000, period: { start: nowS(), end } }] };
+    const paid = event("invoice.paid", { ...invoice, amount_paid: 15000, lines, payment_intent: "pi_added" });
+    expect((await deliver(paid)).status).toBe(500);
+    expect(m.mem.purchases.map((p) => p.amount)).toEqual([9900]);
+    await deliver(event("customer.subscription.updated", sub()));
+    expect((await deliver(paid)).status).toBe(200);
+    expect(m.mem.purchases.map((p) => p.amount)).toEqual([9900, 15000]);
+    await deliver(event("charge.refunded", { id: "ch_added", object: "charge", payment_intent: "pi_added", amount: 15000, amount_refunded: 15000, refunded: true }));
+    expect(keys()).toEqual(["club-room", "gainers", "reader"]);
+  });
+
+  it("a late invoice for an item that is already gone again never becomes the club's amount", async () => {
+    m.api = api([club]);
+    await deliver(event("checkout.session.completed", session({ amount_total: 9900 })));
+    const lines = { data: [{ price: { id: ic.priceId, product: ic.productId }, amount: 15000, period: { start: nowS(), end } }] };
+    const paid = event("invoice.paid", { ...invoice, amount_paid: 15000, lines });
+    await deliver(event("customer.subscription.updated", sub()));
+    await deliver(event("customer.subscription.updated", sub([club])));
+    expect((await deliver(paid)).status).toBe(200);
+    expect(m.mem.purchases[0].amount).toBe(9900);
+    expect(keys()).toEqual(["club-room", "gainers", "reader"]);
+  });
+
+  const orders = (list: number[]): number[][] => (list.length < 2 ? [list] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest])));
+  for (const link of ["both", "upgrade"]) {
+    for (const spread of [0, 1]) {
+      it(`${link}: the four events of one purchase end in the same place in all 24 orders, ${spread ? "seconds apart" : "in one second"}`, async () => {
+        const items = link === "both" ? [club, ic] : [ic];
+        const total = items.reduce((sum, item) => sum + item.amount, 0);
+        const lines = { data: items.map((item) => ({ price: { id: item.priceId, product: item.productId }, amount: item.amount, period: { start: end - 365 * DAY, end } })) };
+        for (const order of orders([0, 1, 2, 3])) {
+          m.mem = memoryMemberStore();
+          m.mem.stripeIds.set(club.productId, "booker-stock-club");
+          m.mem.stripeIds.set(ic.productId, "bsc-inner-circle");
+          m.api = api(items);
+          versions.length = upgrades.length = 0;
+          const member = await m.mem.store.upsertPerson("member@example.test", { name: "Member", stripe_customer_id: null });
+          const at = nowS();
+          const events = [
+            event("customer.subscription.created", sub(items, { status: "incomplete" })),
+            event("customer.subscription.updated", sub(items)),
+            event("invoice.paid", { ...invoice, id: "in_year", amount_paid: total, lines }),
+            event("checkout.session.completed", session({ amount_total: total, ...(link === "upgrade" ? { client_reference_id: `icup_${member.id}_app` } : {}) })),
+          ].map((e, i) => ({ ...e, created: at + i * spread }));
+          for (const i of order) expect((await deliver(events[i])).status).toBe(200);
+          const label = order.join("");
+          expect([label, m.mem.purchases.map((p) => [p.product_key, p.status, p.amount])]).toEqual([label, items.map((item) => [item === club ? "booker-stock-club" : "bsc-inner-circle", "active", item.amount])]);
+          expect([label, m.mem.activeKeys(link === "both" ? "buyer@example.test" : "member@example.test")]).toEqual([label, link === "both" ? ["bsc-inner-circle", "club-room", "gainers", "reader"] : ["bsc-inner-circle"]]);
+          if (link === "both") expect([label, versions]).toEqual([label, ["inner-circle"]]);
+          else expect([label, versions, [...new Set(upgrades)]]).toEqual([label, [], [m.mem.purchases[0].id]]);
+        }
+      });
+    }
+  }
+
   it("a discount is taken off each share", async () => {
     await deliver(event("checkout.session.completed", session({ amount_total: 19900 })));
     const lines = { data: [club, ic].map((item) => ({ price: { id: item.priceId }, amount: item.amount, discount_amounts: [{ amount: item.amount / 2, discount: "di_half" }], period: { start: end - 365 * DAY, end } })) };
