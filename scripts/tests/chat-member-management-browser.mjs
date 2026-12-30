@@ -668,6 +668,17 @@ try {
   assert.match(await page.$eval(peopleLink, el => el.innerText), /Claire Buyer/);
   await page.click('[data-count="club"]');
   await page.waitForFunction(sel => document.querySelectorAll(sel).length === 2, {}, peopleLink);
+  // Nora also has IC Short Sellers: a tag beside the name, and a filter for each side.
+  const buttonNamed = (name) => page.evaluateHandle((n) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === n), name);
+  const shown = () => page.$$eval(peopleLink, els => els.map(el => [el.querySelector('strong').textContent, ...[...el.querySelectorAll('[data-other-product]')].map(t => t.textContent)]));
+  await (await buttonNamed('Has other products')).click();
+  await page.waitForFunction(sel => document.querySelectorAll(sel).length === 1, {}, peopleLink);
+  assert.deepEqual(await shown(), [['Nora Moss', 'IC Short Sellers']]);
+  await (await buttonNamed('Only Booker Stock Club')).click();
+  await page.waitForFunction(sel => document.querySelector(sel)?.innerText.includes('Claire Buyer'), {}, peopleLink);
+  assert.deepEqual(await shown(), [['Claire Buyer']]);
+  await (await buttonNamed('All')).click();
+  await page.waitForFunction(sel => document.querySelectorAll(sel).length === 2, {}, peopleLink);
   await page.type('input[type="search"]', 'nora@example.test');
   await page.waitForFunction(sel => document.querySelectorAll(sel).length === 1, {}, peopleLink);
   assert.match(await page.$eval(peopleLink, el => el.innerText), /Nora Moss/);

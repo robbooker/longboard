@@ -46,6 +46,7 @@ await db.query(
   "insert into public.member_purchases(person_id, product_key, kind, status, amount, currency, livemode) values($1, 'booker-stock-club', 'one_time', 'paid', 100, 'usd', true)",
   [noraId],
 );
+await db.query("insert into public.member_entitlements(person_id, entitlement_key, granted_by) values($1, 'ic', 'admin')", [noraId]);
 
 // #583: Seed a ShortScout-only sign-in member with a distinct ShortScout user ID (subject != account_id),
 // a bot with a matching name prefix (must never appear in search), and a Rob Booker account with a bridged ShortScout link.
