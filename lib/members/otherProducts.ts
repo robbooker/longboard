@@ -7,9 +7,10 @@ import { BOARDROOM_COHORT_TAGS } from "./labels";
  * members list. Read only.
  *
  * Longboard: a Boardroom cohort tag on the Rob Booker account with the buyer's email, or on the one
- * their chat account belongs to. Mastermind: given by hand, or a ShortScout login connected to that
- * account, which is the only way we learn whose it is: ShortScout tells us a member number, never an
- * email. So a Mastermind member who bought with a separate login has no tag here.
+ * their chat account belongs to. Mastermind: given by hand, on the team's own list of Mastermind emails
+ * (member_product_lists, for tags only: it gives no access), or a ShortScout login connected to that
+ * account. ShortScout tells us a member number, never an email, so someone who bought with an email that
+ * is not on the list and never connected ShortScout has no tag here.
  */
 export const OTHER_PRODUCTS = ["Longboard", "Mastermind", "IC Short Sellers", "Rockwell"] as const;
 export type OtherProduct = (typeof OTHER_PRODUCTS)[number];
@@ -32,7 +33,8 @@ export async function otherProducts(db: SupabaseClient, people: readonly Person[
   }
 
   const accountIds = people.flatMap((person) => person.chat_account_id ?? []);
-  const [byEmail, byAccount] = await Promise.all([
+  const [listed, byEmail, byAccount] = await Promise.all([
+    selectIn(db, "member_product_lists", "email", "email", people.map((person) => person.email), (query) => query.eq("product", "ss-mastermind")).then(rows<{ email: string }>),
     selectIn(db, "profiles", "id,email", "email", people.map((person) => person.email)).then(rows<{ id: string; email: string }>),
     selectIn(db, "chat_accounts", "id,longboard_user_id", "id", accountIds).then(rows<{ id: string; longboard_user_id: string | null }>),
   ]);
@@ -51,11 +53,13 @@ export async function otherProducts(db: SupabaseClient, people: readonly Person[
   const subjects = new Map([...links.map((row) => [row.lb_account_id, row.subject] as const), ...direct.map((row) => [row.account_id, row.subject] as const)]);
   const allowed = await selectIn(db, "chat_shortscout_authorization", "subject", "subject", [...subjects.values()], (query) => query.eq("decision", "allow").eq("membership_level", "mastermind")).then(rows<{ subject: string }>);
   const inLongboard = new Set(cohorts.map((row) => row.user_id));
+  const onMastermindList = new Set(listed.map((row) => row.email));
   const inMastermind = new Set(allowed.map((row) => row.subject));
 
   return new Map(
     people.map((person) => {
       const has = found.get(person.id)!;
+      if (onMastermindList.has(person.email)) has.add("Mastermind");
       for (const id of idsOf(person)) {
         if (inLongboard.has(id)) has.add("Longboard");
         if (inMastermind.has(subjects.get(id) ?? "")) has.add("Mastermind");

@@ -47,6 +47,7 @@ await db.query(
   [noraId],
 );
 await db.query("insert into public.member_entitlements(person_id, entitlement_key, granted_by) values($1, 'ic', 'admin')", [noraId]);
+await db.query("insert into public.member_product_lists(product, email) values('ss-mastermind', 'nora@example.test')");
 
 // #583: Seed a ShortScout-only sign-in member with a distinct ShortScout user ID (subject != account_id),
 // a bot with a matching name prefix (must never appear in search), and a Rob Booker account with a bridged ShortScout link.
