@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CANDLE } from "@/lib/liveChart/bars";
-import { gripAt, indexAt, timeAt, type Drawing } from "@/lib/liveChart/drawings";
+import { gripAt, indexAt, timeAt, type Drawing, type Note } from "@/lib/liveChart/drawings";
 
 const OPEN = Date.parse("2026-12-30T14:30:00Z");
 // Three candles, a halt of ten candles, then two more.
@@ -79,6 +79,14 @@ describe("live chart drawings kept on the device", () => {
     expect(store.drawingsOf("DFLI")[0].id).toBe("mine");
     other({ key: "liveChart.drawings" });
     expect([store.drawingsOf("DFLI")[0].id, store.canUndo("DFLI"), heard]).toEqual(["theirs", false, ["DFLI", null]]);
+  });
+
+  it("keeps notes beside the shapes, and only ones that stand inside the chart", async () => {
+    const note = (id: string, x: number, y: number): Note => ({ id, kind: "text", text: "Watch VWAP", x, y });
+    kept.set("liveChart.drawings", JSON.stringify({ DFLI: [level("one"), note("two", 0, 1), note("out", 1.2, 0.5), { ...note("none", 0, 0), y: null }, { ...note("wordless", 0, 0), text: 4 }] }));
+    const store = await load();
+    expect(store.drawingsOf("DFLI").map(({ id }) => id)).toEqual(["one", "two"]);
+    expect([store.drawingsOf("DFLI").filter(store.isShape).length, store.drawingsOf("DFLI").filter(store.isNote)]).toEqual([1, [note("two", 0, 1)]]);
   });
 
   it("leaves out what is not a drawing, and goes on without storage", async () => {
