@@ -321,8 +321,8 @@ export function SalesOverTime({ timeline, totalCents }: { timeline: SalesTimelin
             <span className={styles.crosshair} style={{ left: `${((hover + 0.5) / n) * 100}%` }} aria-hidden="true" />
             <Tip at={(hover + 0.5) / n} testId="sales-readout" title={`${bucketLabel(shown.startIso, bucketMinutes, multiDay)} ET`}>
               {[
-                ["$1 club", num(shown.club)],
-                ["$99 Inner Circle", num(shown.innerCircle)],
+                ["Club", num(shown.club)],
+                ["Inner Circle", num(shown.innerCircle)],
                 ["Sales", formatSalesDollars(shown.cents)],
                 ["Total so far", formatSalesDollars(shown.cumulativeCents)],
               ]}
@@ -345,8 +345,8 @@ export function SalesOverTime({ timeline, totalCents }: { timeline: SalesTimelin
           </svg>
           <span className={styles.endDot} style={{ top: `${100 - (last / top) * 100}%` }} aria-hidden="true" />
         </div>
-        <Columns values={buckets.map((b) => b.club)} max={countMax} hover={hover} label="$1 Booker Stock Club purchases" />
-        <Columns values={buckets.map((b) => b.innerCircle)} max={countMax} hover={hover} label="$99 Inner Circle purchases" />
+        <Columns values={buckets.map((b) => b.club)} max={countMax} hover={hover} label="Booker Stock Club purchases" />
+        <Columns values={buckets.map((b) => b.innerCircle)} max={countMax} hover={hover} label="Inner Circle purchases" />
         <div className={styles.xAxis} aria-hidden="true">
           {ticks.map((i) => (
             <span key={i} className={styles.xTick} style={{ left: `${(i / n) * 100}%` }}>
@@ -357,7 +357,7 @@ export function SalesOverTime({ timeline, totalCents }: { timeline: SalesTimelin
       </div>
       <Numbers
         label="Sales by time"
-        head={["Starting (Eastern)", "$1 club", "$99 Inner Circle", "Sales", "Total so far"]}
+        head={["Starting (Eastern)", "Club", "Inner Circle", "Sales", "Total so far"]}
         rows={buckets
           .filter((b) => b.club + b.innerCircle > 0)
           .map((b) => [bucketLabel(b.startIso, bucketMinutes, true), num(b.club), num(b.innerCircle), formatSalesDollars(b.cents), formatSalesDollars(b.cumulativeCents)])}

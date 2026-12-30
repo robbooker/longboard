@@ -267,8 +267,8 @@ try {
     tiles: [...el.querySelectorAll('[data-testid^="sales-"]')].map((t) => [...t.children].map((c) => c.innerText.trim().replace(/\s+/g, ' '))),
   }));
   assert.deepEqual(sales.tiles, [
-    ['$1 Booker Stock Club', '4 Total payments 3 Unique buyers 2 New members', '$4 from all payments'],
-    ['$99 Inner Circle', '2', '$198', 'With the club at checkout 1 · $99 From the welcome email 1 · $99 From inside the app 0 · $0'],
+    ['Booker Stock Club', '4 Total payments 3 Unique buyers 2 New members', '$4 from all payments'],
+    ['Inner Circle', '2', '$198', 'With the club at checkout 1 · $99 From the welcome email 1 · $99 From inside the app 0 · $0'],
     ['Total', '$202', '6 purchases'],
   ], 'sales since the premiere, without test-mode, refunded or earlier purchases');
   const clubNumber = (id) => salesBox.$eval(`[data-testid="${id}"]`, (el) => el.firstElementChild.innerText.trim());
@@ -282,7 +282,7 @@ try {
     ['Clicked to bought', '100.0%'],
     ['Bought, of everyone registered', '14.3%'],
     ['Bought, of everyone who watched', '50.0%'],
-    ['Added the $99 Inner Circle, of unique club buyers', '66.7%'],
+    ['Added the Inner Circle, of unique club buyers', '66.7%'],
   ], 'conversion percentages, to one decimal');
   assert.deepEqual(await rateLines('rates-revenue'), [
     ['Per registrant', '$29'],
@@ -537,7 +537,7 @@ try {
   const salesPlotBox = await salesPlot.boundingBox();
   await admin.mouse.move(salesPlotBox.x + 3, salesPlotBox.y + salesPlotBox.height / 2);
   await admin.waitForSelector('[data-testid="sales-readout"]');
-  assert.match((await chartText('sales-readout')).replace(/\s+/g, ' '), /^\S.* ET \$1 club \d+ \$99 Inner Circle \d+ Sales \$[\d,]+ Total so far \$[\d,]+$/);
+  assert.match((await chartText('sales-readout')).replace(/\s+/g, ' '), /^\S.* ET Club \d+ Inner Circle \d+ Sales \$[\d,]+ Total so far \$[\d,]+$/);
   await admin.mouse.move(2, 2);
   // The 3D funnel loads only where WebGL works; either way there is at most one and no page error.
   await new Promise((r) => setTimeout(r, 1500));
