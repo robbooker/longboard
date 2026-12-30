@@ -31,3 +31,6 @@ export function clubPricing(now: Date = new Date()): ClubPricing {
 
 /** Said next to every yearly price, before anyone pays. */
 export const YEARLY_RENEWAL_LINE = "Renews automatically each year. Cancel anytime by emailing support@robbooker.com.";
+/** Said wherever the yearly Inner Circle is offered (Liz, 12-30): it comes on top of the club, and needs it. */
+export const INNER_CIRCLE_ON_TOP_LINE = "The Inner Circle is an upgrade to the Booker Stock Club. The price is in addition to your club membership, and you need an active club membership to keep it.";
+export const BOTH_YEARLY_PRICES_LINE = "The Booker Stock Club is $99 a year. The Inner Circle is $299 a year, in addition to that.";

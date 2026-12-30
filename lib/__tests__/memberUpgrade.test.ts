@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ChatUpgrade from "@/components/members/ChatUpgrade";
 import { parseJoinNext } from "@/lib/members/doors";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatEntitlements } from "@/lib/chatAccess";
 import { CHAT_APPS, INNER_CIRCLE_UPGRADE_ROW } from "@/lib/chatApps";
-import { clubPricing } from "@/lib/members/clubPricing";
+import { BOTH_YEARLY_PRICES_LINE, INNER_CIRCLE_ON_TOP_LINE, clubPricing } from "@/lib/members/clubPricing";
 import { UPGRADE_LINK_FROM_APP } from "@/lib/members/welcome";
 import { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK, canSeeUpgradeRow, parseUpgradeRef, parseUpgradeSource, upgradeReference, upgradeView, upgradeViewForChatUser, memberPersonIdForChatUser } from "@/lib/members/upgrade";
 
@@ -42,6 +45,13 @@ describe("the upgrade page's decision", () => {
     expect(at(now.toISOString())).toEqual(upgradeLink ? { state: "buy", buyUrl: `${upgradeLink}?client_reference_id=icup_${PERSON}_app`, price: "$299 a year", yearly: true } : { state: "soon" });
     expect(at(now.toISOString(), ["gainers"])).toEqual(clubLink ? { state: "join_first", joinUrl: clubLink, price: "$99 a year", yearly: true } : { state: "soon" });
     expect(at(now.toISOString(), [...CLUB, "bsc-inner-circle"])).toEqual({ state: "already" });
+  });
+  it("says beside the yearly price that the Inner Circle comes on top of the club, and says nothing of it before", () => {
+    const page = (view: ReturnType<typeof upgradeView>) => renderToStaticMarkup(createElement(ChatUpgrade, { view, initialTheme: null, accountId: PERSON, items: [] }));
+    const buy = { state: "buy", buyUrl: "https://example.test/upgrade" } as const, join = { state: "join_first", joinUrl: "https://example.test/club" } as const;
+    expect(page({ ...buy, price: "$299 a year", yearly: true })).toContain(INNER_CIRCLE_ON_TOP_LINE);
+    expect(page({ ...join, price: "$99 a year", yearly: true })).toContain(BOTH_YEARLY_PRICES_LINE);
+    for (const html of [page({ ...buy, ...ONCE }), page({ ...join, price: "$1", yearly: false })]) expect(html).not.toMatch(/a year|in addition|active club membership/);
   });
   it("signed out: sign in, and both an email-code sign-in and a Rob Booker account come back to the page with its source", () => {
     expect(upgradeView({ signedIn: false, keys: [], personId: null, source: "email" })).toEqual({

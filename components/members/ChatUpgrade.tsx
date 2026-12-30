@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { ChatLook } from "@/lib/chatTheme";
-import { YEARLY_RENEWAL_LINE } from "@/lib/members/clubPricing";
+import { BOTH_YEARLY_PRICES_LINE, INNER_CIRCLE_ON_TOP_LINE, YEARLY_RENEWAL_LINE } from "@/lib/members/clubPricing";
 import type { UpgradeView } from "@/lib/members/upgrade";
 import ChatIcon from "@/components/chat/ChatIcon";
 import { useChatTheme } from "@/components/chat/room/useChatTheme";
@@ -63,6 +63,7 @@ export default function ChatUpgrade({
             <p className={styles.copy}>
               The Inner Circle is an upgrade for Booker Stock Club members. Join the Booker Stock Club, then come back here to upgrade.
             </p>
+            {view.yearly && <p className={styles.copy}>{BOTH_YEARLY_PRICES_LINE}</p>}
             <div className={styles.actions}>
               <a className={styles.primaryLink} href={view.joinUrl}>
                 Join the Booker Stock Club for {view.price}
@@ -99,6 +100,7 @@ export default function ChatUpgrade({
                 </>
               )}
             </p>
+            {view.yearly && <p className={styles.copy}>{INNER_CIRCLE_ON_TOP_LINE}</p>}
             <div className={styles.actions}>
               <a className={styles.primaryLink} href={view.buyUrl} data-upgrade-buy>
                 Join the Inner Circle for {view.price} <span aria-hidden="true">&rarr;</span>
