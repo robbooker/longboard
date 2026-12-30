@@ -1,10 +1,10 @@
 "use client";
 import StyledText from "./StyledText";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState, type ComponentProps, type ReactNode } from "react";
 import { rawChatTokens } from "@/lib/chatLinkTokens";
 import { tradingViewSnapshotFromText, type TradingViewSnapshot } from "@/lib/publicChat";
 import { renderMentions, useMentionMembers } from "./MemberMention";
-import { chatGifFromText, chatGifFromUrl } from "@/lib/chatGifs";
+import { chatGifFromText, chatGifFromUrl, type ChatGif as Gif } from "@/lib/chatGifs";
 import { ChatGif } from "./ChatGif";
 import MessageFold from "./MessageFold";
 import { runnerWatchPostLink } from "@/lib/chatRunnerWatchText";
@@ -96,6 +96,24 @@ export function LinkedText({
   return insights ? <>{draw(text)}</> : <StyledText text={text}>{draw}</StyledText>;
 }
 
+/** The link of the GIF shown under a message reads "GIF ↗"; every other link keeps its address. */
+function gifLinkLabel(gif: Gif | null) {
+  return gif ? (href: string) => (chatGifFromUrl(href)?.id === gif.id ? "GIF ↗" : null) : undefined;
+}
+
+/** A reply's words and, under them, the GIF they link to, as in a room or private message. */
+export function LinkedMessage(props: Omit<ComponentProps<typeof LinkedText>, "linkLabel" | "insights">) {
+  const gif = chatGifFromText(props.text);
+  return (
+    <>
+      <p>
+        <LinkedText {...props} linkLabel={gifLinkLabel(gif)} />
+      </p>
+      {gif ? <ChatGif key={gif.id} gif={gif} /> : null}
+    </>
+  );
+}
+
 /** #482: the AI's words with their **bold** and *italic*; links and tags as everywhere else. */
 export function AiInsightsText({ text, messageId }: { text: string; messageId?: string }) {
   return (
@@ -146,9 +164,7 @@ export default function ChatMessageBody({
   // #419: the note goes at the end of the first line. Floated there, it sits beside that line when
   // there is room and beside the next line when there is not, so the first line is never squeezed.
   const firstLineEnd = lead ? body.indexOf("\n") : -1;
-  const linkLabel = gif
-    ? (href: string) => (chatGifFromUrl(href)?.id === gif.id ? "GIF ↗" : null)
-    : undefined;
+  const linkLabel = gifLinkLabel(gif);
   // #352: words a member sent through a form: no links, tags, charts or GIFs.
   if (plain)
     return (

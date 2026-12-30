@@ -55,7 +55,7 @@ import {
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState, useId } from "react";
 import { AttachmentPicker, ChatAttachments } from "./ChatAttachments";
 import MentionTextarea from "./MentionTextarea";
-import { AiInsightsText, LinkedText } from "./ChatMessageBody";
+import { AiInsightsText, LinkedMessage, LinkedText } from "./ChatMessageBody";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { AI_INSIGHTS_BOT } from "@/lib/chatAiInsightsText";
 import { ChatPollCard, ChatPollComposer } from "./ChatPoll";
@@ -1187,18 +1187,16 @@ export default function ChatReplyPanel({
                   </p>
                 }
               />
-            ) : (
-              <p className={parent.deleted_at ? styles.deletedMessage : undefined}>
-                {parent.deleted_at ? (
-                  "Message deleted"
-                ) : parent.bot_slug === CHAT_IMPROVEMENTS_BOT || parent.bot_slug === REQUEST_UPDATES_BOT ? (
-                  parent.body
-                ) : parent.bot_slug === AI_INSIGHTS_BOT ? (
-                  <AiInsightsText text={parent.body} messageId={parent.id} />
-                ) : (
-                  <LinkedText text={parent.body} highlight={BUDDY} messageId={parent.id} noMentions={parent.agent?.kind === "personal"} />
-                )}
+            ) : parent.deleted_at ? (
+              <p className={styles.deletedMessage}>Message deleted</p>
+            ) : parent.bot_slug === CHAT_IMPROVEMENTS_BOT || parent.bot_slug === REQUEST_UPDATES_BOT ? (
+              <p>{parent.body}</p>
+            ) : parent.bot_slug === AI_INSIGHTS_BOT ? (
+              <p>
+                <AiInsightsText text={parent.body} messageId={parent.id} />
               </p>
+            ) : (
+              <LinkedMessage text={parent.body} highlight={BUDDY} messageId={parent.id} noMentions={parent.agent?.kind === "personal"} />
             )}
             </PanelErrorBoundary>
             {!parent.deleted_at && (
@@ -1302,18 +1300,16 @@ export default function ChatReplyPanel({
                             </p>
                           }
                         />
-                      ) : (
-                        <p className={reply.deleted_at ? styles.deletedMessage : undefined}>
-                          {reply.deleted_at ? (
-                            "Message deleted"
-                          ) : reply.bot_slug === REQUEST_UPDATES_BOT ? (
-                            reply.body
-                          ) : reply.bot_slug === AI_INSIGHTS_BOT ? (
-                            <AiInsightsText text={reply.body} messageId={reply.id} />
-                          ) : (
-                            <LinkedText text={reply.body} highlight={BUDDY} messageId={reply.id} noMentions={reply.agent?.kind === "personal"} />
-                          )}
+                      ) : reply.deleted_at ? (
+                        <p className={styles.deletedMessage}>Message deleted</p>
+                      ) : reply.bot_slug === REQUEST_UPDATES_BOT ? (
+                        <p>{reply.body}</p>
+                      ) : reply.bot_slug === AI_INSIGHTS_BOT ? (
+                        <p>
+                          <AiInsightsText text={reply.body} messageId={reply.id} />
                         </p>
+                      ) : (
+                        <LinkedMessage text={reply.body} highlight={BUDDY} messageId={reply.id} noMentions={reply.agent?.kind === "personal"} />
                       )}
                       </PanelErrorBoundary>
                       {!reply.deleted_at && (
@@ -1368,9 +1364,7 @@ export default function ChatReplyPanel({
                   ↳ {replyingTo({ answered_id: item.answering })}
                 </div>
               )}
-              <p>
-                <LinkedText text={item.body} highlight={BUDDY} />
-              </p>
+              <LinkedMessage text={item.body} highlight={BUDDY} />
               {item.names.length > 0 && <p>{item.names.join(", ")}</p>}
               {item.state === "failed" && (
                 <>
