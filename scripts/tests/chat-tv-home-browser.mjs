@@ -63,6 +63,8 @@ const realStream = process.env.TV_TEST_REAL_STREAM === '1';
 const step = (name) => console.log(`STEP ${name}`);
 const SLUGS = ['isaac-le-maire', 'jacob-little', 'jesse-livermore', 'enron', 'herbalife'];
 const DIVE_PATH = '/deep-dives/power-solutions-vs-broadwind';
+const BELL_PATH = '/closing-bell/2026-12-30';
+const BELL_TITLE = 'Since when?';
 const DIVE_TITLE = 'Who keeps the lights on?';
 const DIVE_MANIFEST = '28c3b15ecf54a8a419f8f6c3792f5fd0/manifest/video.m3u8';
 const SERIES_TITLE = 'A Brief History of Financial Tomfoolery';
@@ -122,13 +124,14 @@ const hostGet = (path) =>
   assert.match(series.body, /<title>A Brief History of Financial Tomfoolery: Season 1, Short Selling \| Rob Booker TV<\/title>/, 'tv host: series title tag');
   assert.match(series.body, /<link rel="canonical" href="https:\/\/tv\.robbooker\.com\/series"/, 'tv host: series canonical address');
   assert.match(series.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/f2c15746a89053935b7f384e3ea50e99\/thumbnails\/thumbnail\.jpg\?time=281s&amp;width=1280"/, 'tv host: series share picture is the series picture (Episode 2, 281 s)');
-  for (const path of ['/deep-dives', DIVE_PATH]) {
+  for (const path of ['/deep-dives', DIVE_PATH, '/closing-bell', BELL_PATH]) {
     const dive = await hostGet(path);
     assert.equal(dive.status, 200, path);
     assert(dive.body.includes(`<link rel="canonical" href="https://tv.robbooker.com${path}"`), path);
     assert.equal((await hostGet('/tv' + path)).location, path);
   }
   assert.equal((await hostGet('/deep-dives/no-such-video')).status, 404);
+  assert.equal((await hostGet('/closing-bell/2026-12-27')).status, 404);
   const longSeries = await hostGet('/tv/series');
   assert.equal(longSeries.location, '/series', 'tv host: the long series address moves to the short one');
   const chat = await hostGet('/chat?room=main');
@@ -872,6 +875,33 @@ step('Deep Dives at 360px');
   await dp.goto(base + '/tv', { waitUntil: 'domcontentloaded' });
   await dp.$eval('section[aria-label="Deep Dives"]', (el) => el.scrollIntoView({ block: 'center' }));
   await shot(dp, 'tv-home-deep-dives-1280');
+
+  // The Closing Bell: the daily show's row comes before Deep Dives, with its own list and a page per day.
+  assert.equal(await dp.$eval('section[aria-label="The Closing Bell"] + section', (s) => s.getAttribute('aria-label')), 'Deep Dives');
+  assert.deepEqual(await dp.$eval('[data-tv-nav-deep-dives] + a[data-tv-nav-closing-bell]', (a) => [a.textContent, a.getAttribute('href')]), ['The Closing Bell', '/tv/closing-bell']);
+  for (const [width, height] of [[1280, 860], [360, 800]]) {
+    await dp.setViewport({ width, height });
+    await dp.goto(base + '/tv', { waitUntil: 'domcontentloaded' });
+    await noSideways(dp, width + ' home with The Closing Bell');
+    const card = `section[aria-label="The Closing Bell"] a[href="/tv${BELL_PATH}"]`;
+    assert.deepEqual(await dp.$eval(card, (a) => [a.querySelector('h3').textContent, a.querySelector('p').textContent]), [BELL_TITLE, 'Wednesday, December 30, 2026']);
+    await dp.$eval('section[aria-label="The Closing Bell"]', (el) => el.scrollIntoView({ block: 'center' }));
+    await shot(dp, `tv-home-closing-bell-${width}`);
+    await dp.goto(base + '/tv/closing-bell', { waitUntil: 'domcontentloaded' });
+    await noSideways(dp, width + ' Closing Bell list');
+    assert.equal(await dp.$eval('h1', (h) => h.textContent), 'The Closing Bell');
+    await shot(dp, `tv-closing-bell-${width}`);
+    await follow(`ol a[href="/tv${BELL_PATH}"]`);
+    await noSideways(dp, width + ' Closing Bell video');
+    assert.equal(await dp.$eval('h1', (h) => h.textContent), BELL_TITLE);
+    assert.equal(await dp.$eval('header nav a[aria-current="page"]', (a) => a.textContent), 'The Closing Bell');
+    const words = await dp.$eval('article', (el) => el.innerText);
+    for (const line of ['Wednesday, December 30, 2026', '1:17', 'AKAN', 'For education only, not investment advice. Narrated by an AI version of Rob Booker’s voice.'])
+      assert(words.includes(line), line);
+    assert(await dp.$(`button[aria-label="Play ${BELL_TITLE}"]`));
+    assert.equal(await dp.$eval('article a', (a) => [a.textContent, a.getAttribute('href')].join(' ')), '← All days /tv/closing-bell');
+    await shot(dp, `tv-closing-bell-day-${width}`);
+  }
   await dp.close();
 }
 
@@ -1022,4 +1052,4 @@ await tv.close();
 
 await browser.close();
 assert.deepEqual(errors, [], 'no page errors');
-console.log('PASS chat tv home: Deep Dives (360px, captions, report, routes), up next card (countdown, cancel, auto-advance, play now, last episode, reduced motion, phone), series hero (new viewer, returning viewer, sound button, reduced motion), rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
+console.log('PASS chat tv home: Deep Dives (360px, captions, report, routes), The Closing Bell (row, list, day page), up next card (countdown, cancel, auto-advance, play now, last episode, reduced motion, phone), series hero (new viewer, returning viewer, sound button, reduced motion), rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');

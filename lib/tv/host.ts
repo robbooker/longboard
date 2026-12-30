@@ -1,6 +1,8 @@
 // Rob Booker TV on its own domain. The site lives at /tv in this app; on tv.robbooker.com the
-// middleware turns the short addresses ("/", "/series", "/deep-dives", "/deep-dives/<slug>", "/e/<slug>", "/confirm", "/unsubscribe") into those paths, and nothing else of the
+// middleware turns the short addresses ("/", "/series", "/deep-dives", "/closing-bell", either with "/<slug>", "/e/<slug>", "/confirm", "/unsubscribe") into those paths, and nothing else of the
 // app (the chat, sign-in, admin pages or other APIs) is reachable on that host.
+
+import type { TvVideoShowPath } from "@/content/tv/videoShows";
 
 export const TV_HOST = "tv.robbooker.com";
 export const TV_ORIGIN = `https://${TV_HOST}`;
@@ -53,12 +55,13 @@ export function tvHostRoute(pathname: string, search = "", audience: TvAudience 
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   // Next's own files, the site icon, the TV's API and the watch-only CSP reports.
   if (path.startsWith("/_next/") || path === "/favicon.ico" || path === "/icon.svg") return { kind: "pass" };
-  const dive = /^(\/tv)?\/deep-dives(?:\/(.*))?$/.exec(path);
-  if (dive) {
-    if (dive[2] !== undefined && !SLUG_RE.test(dive[2])) return { kind: "not_found" };
-    const pathname = tvDeepDivesHref(false, dive[2]);
+  const video = /^(\/tv)?\/(deep-dives|closing-bell)(?:\/(.*))?$/.exec(path);
+  if (video) {
+    const show = video[2] as TvVideoShowPath, slug = video[3];
+    if (slug !== undefined && !SLUG_RE.test(slug)) return { kind: "not_found" };
+    const pathname = tvVideoShowHref(false, show, slug);
     if (audience === "members") return { kind: "redirect", location: `${TV_CHAT_ORIGIN}${pathname}${search}` };
-    if (dive[1]) return { kind: "redirect", location: tvDeepDivesHref(true, dive[2]) + search };
+    if (video[1]) return { kind: "redirect", location: tvVideoShowHref(true, show, slug) + search };
     return { kind: "rewrite", pathname };
   }
   if (audience === "members") {
@@ -103,6 +106,7 @@ export function tvSeriesHref(onTvHost: boolean): string {
   return onTvHost ? "/series" : `${TV_BASE_PATH}/series`;
 }
 
-export function tvDeepDivesHref(onTvHost: boolean, slug?: string): string {
-  return `${onTvHost ? "" : TV_BASE_PATH}/deep-dives${slug ? `/${slug}` : ""}`;
+/** The address of a video show's list (Deep Dives, The Closing Bell), or of one of its videos. */
+export function tvVideoShowHref(onTvHost: boolean, show: TvVideoShowPath, slug?: string): string {
+  return `${onTvHost ? "" : TV_BASE_PATH}/${show}${slug ? `/${slug}` : ""}`;
 }

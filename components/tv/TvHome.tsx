@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import styles from "@/app/tv/tv.module.css";
-import { DEEP_DIVES } from "@/content/tv/deepDives";
+import { CLOSING_BELL_SHOW, DEEP_DIVES_SHOW } from "@/content/tv/videoShows";
 import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE, type TvEpisode } from "@/content/tv/financialTomfoolery";
 import { attachStream, preloadStreamPlayer, type StreamHandle } from "@/components/tv/attachStream";
 import { TvFooter, TvHeader } from "@/components/tv/TvChrome";
@@ -20,7 +20,7 @@ import {
 } from "@/lib/tv/engagement";
 import { TV_EPISODE_SLUGS, tvChapterIndexAt, tvClock, tvEpisodeBySlug, tvNewestEpisode } from "@/lib/tv/episodes";
 import { tvHeroAction, tvHeroActionLabel, tvSeriesTrailerStill, TV_SERIES_TRAILER } from "@/lib/tv/hero";
-import { isTvHost, tvDeepDivesHref, tvHref, tvSeriesHref } from "@/lib/tv/host";
+import { isTvHost, tvHref, tvSeriesHref, tvVideoShowHref } from "@/lib/tv/host";
 import {
   clearTvFinished,
   readTvFinished,
@@ -68,6 +68,9 @@ const readProgress = (): Progress => ({ ...readTvPositions(TV_EPISODES), finishe
 /** The video's real length once the player knows it, else the episode's listed length. */
 const lengthOf = (video: HTMLVideoElement, target: TvEpisode) =>
   Number.isFinite(video.duration) && video.duration > 0 ? video.duration : target.durationSeconds;
+
+/** A daily show would fill the page: its row holds the newest, and its own page has them all. */
+const VIDEOS_IN_A_ROW = 12;
 
 function Row({ title, note, children, label }: { title: string; note?: string; label: string; children: ReactNode }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -797,18 +800,20 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
           </Row>
         ))}
 
-        <Row title="Deep Dives" label="Deep Dives">
-          {DEEP_DIVES.map((dive) => (
-            <a key={dive.slug} className={styles.card} href={tvDeepDivesHref(onTvHost, dive.slug)}>
-              <div className={styles.thumb}>
-                <img src={tvThumbnailUrl(dive.streamUid, dive.posterTime, 480)} width={480} height={270} alt="" loading="lazy" />
-                <span className={styles.badge}>{dive.runtime}</span>
-              </div>
-              <h3>{dive.title}</h3>
-              <p>{dive.tickers.join(" · ")}</p>
-            </a>
-          ))}
-        </Row>
+        {[CLOSING_BELL_SHOW, DEEP_DIVES_SHOW].map((show) => (
+          <Row key={show.path} title={show.name} note={show.tagline} label={show.name}>
+            {show.videos.slice(0, VIDEOS_IN_A_ROW).map((video) => (
+              <a key={video.slug} className={styles.card} href={tvVideoShowHref(onTvHost, show.path, video.slug)}>
+                <div className={styles.thumb}>
+                  <img src={tvThumbnailUrl(video.streamUid, video.posterTime, 480)} width={480} height={270} alt="" loading="lazy" />
+                  <span className={styles.badge}>{video.runtime}</span>
+                </div>
+                <h3>{video.title}</h3>
+                <p>{show.path === "closing-bell" ? video.date : video.tickers.join(" · ")}</p>
+              </a>
+            ))}
+          </Row>
+        ))}
 
         <section className={`${styles.series} ${styles.pad}`} id="series" aria-label="About the series">
           <img
