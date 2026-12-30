@@ -11,6 +11,7 @@ export const PAID_PURCHASE_STATUSES = [
   "trialing",
   "past_due",
   "canceled",
+  "removed", // An add-on taken off a subscription was still a sale.
 ] as const;
 
 const PAGE_SIZE = 1000;

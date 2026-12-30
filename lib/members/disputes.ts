@@ -217,3 +217,38 @@ export async function sendDisputeAlerts(notices: DisputeNotice[], mailer: Mailer
   }
   return sent;
 }
+
+export type RefundNotice = {
+  eventId: string;
+  subscriptionId: string;
+  livemode: boolean;
+  buyer: string;
+  products: string[];
+  renews: string | null;
+  removeItem: boolean;
+  key: string;
+};
+
+/** Refunds do not stop billing. Only the team can change the subscription in Stripe. */
+export async function sendRefundAlerts(notices: RefundNotice[], mailer: Mailer, to = disputeAlertTo()) {
+  for (const notice of notices) {
+    try {
+      const url = dashboard(notice.livemode, `subscriptions/${notice.subscriptionId}`);
+      const when = notice.renews ? `on ${easternTime(notice.renews)}` : "at renewal";
+      const action = notice.removeItem ? "remove the refunded item from the subscription" : "cancel the subscription";
+      const message = `You refunded ${notice.products.join(" and ")} for ${notice.buyer}. Stripe will charge them again ${when} unless you ${action}.`;
+      const result = await mailer({
+        to,
+        subject: `${notice.livemode ? "" : "[TEST] "}Stop the next charge after a refund`,
+        text: `${message}\n\nOpen the subscription in Stripe. ${url}`,
+        html: `<p>${escapeHtml(message)}</p><p><a href="${escapeHtml(url)}">Open the subscription in Stripe.</a></p>`,
+        tag: "member-refund",
+        idempotencyKey: `member-refund-${notice.key}`,
+      });
+      if (result.ok) continue;
+    } catch {
+      // A mail provider error can include personal details.
+    }
+    console.error(`stripe webhook ${notice.eventId}: refund alert failed`);
+  }
+}
