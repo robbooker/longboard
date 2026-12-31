@@ -76,7 +76,7 @@
 /* The symbol is a button with a small arrow, and turns into a box to type in. */
 .chart .symbol { height: 30px; padding: 0 9px; border-color: transparent; border-radius: 10px; background: none; box-shadow: none; font-size: calc(16px * var(--chat-text-scale, 1)); font-weight: 700; letter-spacing: 0.02em; }
 .symbol::after { content: ""; width: 7px; height: 7px; margin: -4px 1px 0 2px; border: solid var(--chat-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); box-sizing: border-box; }
-.pick { display: flex; margin: 0; }
+.pick { position: relative; display: flex; margin: 0; }
 .pick input {
   width: 7.5em; height: 30px; box-sizing: border-box; margin: 0; padding: 0 8px; border: 1px solid var(--edge); border-radius: 10px; background: var(--chat-bg); color: var(--chat-text);
   font: inherit; font-size: calc(16px * max(1, var(--chat-text-scale, 1))); font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase;
@@ -84,6 +84,15 @@
 .pick input::placeholder { color: var(--chat-muted); font-weight: 400; text-transform: none; }
 .pick input:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 0; }
 .pick input[aria-invalid="true"] { border-color: var(--chat-error); outline-color: var(--chat-error); }
+/* Today's gainers under the box. A long list scrolls inside the chart. */
+.gainers {
+  position: absolute; top: calc(100% + 9px); left: 0; z-index: 4; display: grid; gap: 1px; min-width: 100%; max-height: min(340px, calc(100cqh - 72px)); box-sizing: border-box; padding: 4px; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: 13px; background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); border: 1px solid var(--edge); box-shadow: var(--float); touch-action: pan-y;
+}
+.gainers small { padding: 5px 10px 4px; color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; white-space: nowrap; }
+.chart .gainers button { justify-content: flex-start; min-height: 32px; padding: 0 10px; border: 0; border-radius: 10px; background: none; box-shadow: none; font-size: calc(14px * var(--chat-text-scale, 1)); font-weight: 600; }
+.chart .gainers button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--chat-text) 10%, transparent); }
+.chart .gainers button[aria-pressed="true"] { background: var(--chat-text); color: var(--chat-bg); }
 /* Room for the widest digits, so the panel keeps its width from one price to the next. */
 .price { display: inline-block; min-width: 4.5ch; font-size: calc(21px * var(--chat-text-scale, 1)); font-weight: 680; line-height: 1.15; letter-spacing: -0.01em; }
 .state { display: inline-flex; align-items: center; gap: 7px; font-size: calc(13px * var(--chat-text-scale, 1)); font-weight: 600; }

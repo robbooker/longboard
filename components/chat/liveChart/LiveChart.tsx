@@ -430,11 +430,29 @@ const ICONS = {
 const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
 const TOOLS: [Kind, string][] = [["line", "Trend line"], ["level", "Price level"], ["box", "Box"], ["text", "Text"]];
 
-/** The stock's symbol, which opens a box to type another one in. Enter shows it; Escape, or leaving the box, changes nothing. */
+/** Today's gainers so far, A to Z, asked for each time the symbol box opens. The last answer shows meanwhile. */
+function useGainers(open: boolean) {
+  const [symbols, setSymbols] = useState<string[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    const asking = new AbortController();
+    void fetch("/api/chat/gainers/symbols", { cache: "no-store", signal: asking.signal })
+      .then(async (answer) => { if (answer.ok) setSymbols(((await answer.json()) as { symbols: string[] }).symbols); })
+      .catch(() => { /* the box still takes any symbol */ });
+    return () => asking.abort();
+  }, [open]);
+  return symbols;
+}
+
+/**
+ * The stock's symbol, which opens a box to type another one in, over a list of today's gainers. Enter shows
+ * the one typed; Escape, or leaving the box, changes nothing.
+ */
 function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
+  const button = useRef<HTMLButtonElement>(null), form = useRef<HTMLFormElement>(null);
+  const gainers = useGainers(typed !== null);
   const close = (focus: boolean) => {
     setTyped(null);
     setWrong(false);
@@ -446,28 +464,50 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
         <button ref={button} type="button" className={s.symbol} title="Change the symbol" aria-label={`${symbol}, change the symbol`} onClick={() => setTyped(symbol)}>{symbol}</button>
       </h2>
     );
+  const show = (next: string) => {
+    close(true);
+    if (next !== symbol) pick(next);
+  };
+  // The symbol on show is in the box to be typed over: it narrows nothing.
+  const listed = typed === symbol ? gainers : gainers.filter((one) => one.startsWith(typed.trim()));
+  /** Down and Up go from the box through the list. */
+  const step = (by: 1 | -1) => {
+    const stops = [...form.current!.querySelectorAll<HTMLElement>("input, button")];
+    stops[stops.indexOf(document.activeElement as HTMLElement) + by]?.focus();
+  };
   return (
     <form
+      ref={form}
       className={s.pick}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(false); }}
+      onKeyDown={(event) => {
+        // The keys belong to this box, not to the page's shortcuts.
+        event.stopPropagation();
+        if (event.key === "Escape") close(true);
+        else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          step(event.key === "ArrowDown" ? 1 : -1);
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         const next = symbolOf(typed);
         if (!next) return setWrong(true);
-        close(true);
-        if (next !== symbol) pick(next);
+        show(next);
       }}
     >
       <input
         autoFocus value={typed} onFocus={(event) => event.target.select()} aria-label="Symbol" aria-invalid={wrong} placeholder="Symbol" maxLength={12}
         autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} enterKeyHint="go"
         onChange={(event) => { setTyped(event.target.value.toUpperCase()); setWrong(false); }}
-        onBlur={() => close(false)}
-        onKeyDown={(event) => {
-          // The keys belong to this box, not to the page's shortcuts.
-          event.stopPropagation();
-          if (event.key === "Escape") close(true);
-        }}
       />
+      {listed.length > 0 && (
+        // A press here must not take the focus from the box first: that would close it.
+        <div className={s.gainers} role="group" aria-label="Today's gainers" onMouseDown={(event) => event.preventDefault()}>
+          <small>Today&apos;s gainers</small>
+          {listed.map((one) => <button key={one} type="button" aria-pressed={one === symbol} onClick={() => show(one)}>{one}</button>)}
+        </div>
+      )}
     </form>
   );
 }

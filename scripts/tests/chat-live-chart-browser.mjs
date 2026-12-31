@@ -218,6 +218,36 @@ try {
   await page.waitForSelector(`${CHART} [data-live-price]`);
   await title('DFLI');
 
+  // Today's gainers under the symbol box: narrowed by what is typed, chosen with a click or the keys.
+  await page.setRequestInterception(true);
+  const gainers = (request) => (new URL(request.url()).pathname === '/api/chat/gainers/symbols'
+    ? request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ symbols: ['ABCD', 'ABXY', 'MNOP'] }) })
+    : request.continue());
+  page.on('request', gainers);
+  const LIST = `${CHART} [aria-label="Today's gainers"]`;
+  const listed = () => page.$$eval(`${LIST} button`, (all) => all.map((one) => one.textContent));
+  await page.click(`${CHART} h2 button`);
+  await page.waitForSelector(LIST);
+  assert.deepEqual(await listed(), ['ABCD', 'ABXY', 'MNOP'], 'all of them, A to Z');
+  await shot(page, 'live-chart-gainers');
+  await page.keyboard.type('ab');
+  assert.deepEqual(await listed(), ['ABCD', 'ABXY'], 'what is typed narrows the list');
+  await page.click(`${LIST} button`);
+  await title('ABCD');
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  await page.click(`${CHART} h2 button`);
+  await page.waitForSelector(LIST);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'ABCD', 'Down goes into the list');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction((s) => !document.querySelector(s), {}, LIST);
+  await title('ABCD');
+  page.off('request', gainers);
+  await page.setRequestInterception(false);
+  await change('dfli');
+  await title('DFLI');
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+
   // 7. Time frames, the picture and the link.
   const press = (name) => page.click(`${CHART} [aria-label="${name}"]`);
   const choose = (group, name) => page.evaluate((s, g, n) => [...document.querySelectorAll(`${s} [aria-label="${g}"] button`)].find((b) => b.textContent === n).click(), CHART, group, name);
