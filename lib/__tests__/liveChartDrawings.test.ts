@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CANDLE } from "@/lib/liveChart/bars";
+import { MINUTE } from "@/lib/liveChart/bars";
 import { gripAt, indexAt, timeAt, type Drawing, type Note } from "@/lib/liveChart/drawings";
 
 const OPEN = Date.parse("2026-12-30T14:30:00Z");
 // Three candles, a halt of ten candles, then two more.
+const CANDLE = 2 * MINUTE;
 const candles = [0, 1, 2, 13, 14].map((i) => ({ t: OPEN + i * CANDLE }));
 
 describe("live chart drawings", () => {
@@ -13,6 +14,9 @@ describe("live chart drawings", () => {
     for (const index of [-30, -1, 0, 3, 4, 5, 40]) expect(indexAt(candles, timeAt(candles, index))).toBe(index);
     expect(timeAt(candles, 6)).toBe(OPEN + 16 * CANDLE);
     expect([indexAt([], OPEN), timeAt([], 3)]).toEqual([0, 0]);
+    // A time inside a long candle is on that candle, the newest one too.
+    const long = [0, 1, 2].map((i) => ({ t: OPEN + i * 240 * MINUTE }));
+    expect([indexAt(long, OPEN + 239 * MINUTE, 240), indexAt(long, OPEN + 700 * MINUTE, 240), indexAt(long, OPEN + 720 * MINUTE, 240), indexAt(long, OPEN - MINUTE, 240)]).toEqual([0, 2, 3, -1]);
   });
 
   it("stays on its candle when newer ones arrive", () => {

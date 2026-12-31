@@ -1,6 +1,6 @@
-// The live chart's arithmetic: one-minute bars and the price sent each second become 2-minute
-// candles, their 200 SMA and their VWAP. The definitions are the gainers page's (GainersChart):
-// extended hours count, the SMA averages the last 200 two-minute closes, and the VWAP weighs
+// The live chart's arithmetic: one-minute bars and the price sent each second become candles of the
+// chosen length, their 200 SMA and their VWAP. The definitions are the gainers page's (GainersChart):
+// extended hours count, the SMA averages the last 200 closes, and the VWAP weighs
 // (high + low + close) / 3 by volume and starts again at 4 AM New York each day.
 // Pure functions only: the server and the browser both use them.
 import type { MissedPivot } from "@/lib/monthlyPivots";
@@ -22,16 +22,22 @@ export function symbolOf(text: string): string | null {
   return /^[A-Z]{1,6}(\.[A-Z]{1,3})?$/.test(symbol) ? symbol : null;
 }
 export const MINUTE = 60_000;
-export const CANDLE = 2 * MINUTE;
+/** How long a candle can be, in minutes. A 4-hour one starts at 4 AM, 8 AM, noon and 4 PM in New York. */
+export const FRAMES = [1, 2, 5, 15, 30, 60, 240] as const;
+export type Frame = (typeof FRAMES)[number];
+export const frameOf = (value: unknown): Frame | null => FRAMES.find((frame) => frame === Number(value)) ?? null;
+/** "2 min", "4 hour". */
+export const frameName = (frame: Frame) => (frame < 60 ? `${frame} min` : `${frame / 60} hour`);
+/** The two charts a place starts with: the arrows go from one to the other. */
+export const FIRST_FRAMES: readonly [Frame, Frame] = [2, 240];
 export const SMA_LENGTH = 200;
 export const EMA_LENGTH = 9;
 
 export type Today = { day: string; now: number; minutes: BarRow[] };
-export type History = Today & { symbol: string; pivot: number | null; missed: MissedPivot[]; candles: BarRow[] };
+/** `candles` are the finished days', in the `frame` asked for. */
+export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; candles: BarRow[] };
 export type FeedMessage = { type: "price"; t: number; price: number } | { type: "minute"; bar: BarRow } | { type: "feed"; up: boolean };
 
-/** The start of the candle (or minute) that `t` falls in. */
-export const candleStart = (t: number, length = CANDLE) => Math.floor(t / length) * length;
 export const toRow = (b: Bar): BarRow => [b.t, b.o, b.h, b.l, b.c, b.v];
 export const fromRow = ([t, o, h, l, c, v]: BarRow): Bar => ({ t, o, h, l, c, v });
 
@@ -51,6 +57,8 @@ export function easternClock(ms: number): number {
   return ms + offset;
 }
 
+/** The start of the candle (or minute) that `t` falls in, counted from midnight in New York. */
+export const candleStart = (t: number, frame: number) => t - (easternClock(t) % (frame * MINUTE));
 /** A number for each New York day. */
 export const easternDay = (ms: number) => Math.floor(easternClock(ms) / (24 * HOUR));
 /** Minutes since midnight in New York. */
@@ -77,7 +85,7 @@ export function reconcile(minutes: Minutes, { minutes: rows, now }: Today) {
 
 /** One price. A price for a minute whose finished bar is already in changes nothing. */
 export function addPrice(minutes: Minutes, t: number, price: number) {
-  const start = candleStart(t, MINUTE);
+  const start = Math.floor(t / MINUTE) * MINUTE;
   const bar = minutes.get(start);
   if (!bar) minutes.set(start, { t: start, o: price, h: price, l: price, c: price, v: 0, done: false });
   else if (!bar.done) {
@@ -87,11 +95,14 @@ export function addPrice(minutes: Minutes, t: number, price: number) {
   }
 }
 
-/** The 2-minute candles of these minutes, oldest first. */
-export function candlesOf(minutes: Minutes): Bar[] {
+/** The candles of these minutes, oldest first. */
+export const candlesOf = (minutes: Minutes, frame: Frame = 2): Bar[] => joined([...minutes.values()].sort((a, b) => a.t - b.t), frame);
+
+/** Longer candles out of shorter bars, which come oldest first. */
+export function joined(bars: Iterable<Bar>, frame: Frame): Bar[] {
   const out: Bar[] = [];
-  for (const m of [...minutes.values()].sort((a, b) => a.t - b.t)) {
-    const t = candleStart(m.t);
+  for (const m of bars) {
+    const t = candleStart(m.t, frame);
     const last = out[out.length - 1];
     if (last?.t !== t) out.push({ t, o: m.o, h: m.h, l: m.l, c: m.c, v: m.v });
     else {
@@ -125,10 +136,10 @@ export function withStudies(bars: Bar[], finished = true): Candle[] {
 }
 
 /** Today's candles with their studies, which still reach back into the days before. */
-export function todayWithStudies(past: Bar[], minutes: Minutes): Candle[] {
+export function todayWithStudies(past: Bar[], minutes: Minutes, frame: Frame = 2): Candle[] {
   const before = past.slice(-(SMA_LENGTH - 1 + WILLY_WARMUP));
-  const today = candlesOf(minutes);
+  const today = candlesOf(minutes, frame);
   const last = today[today.length - 1];
-  const finished = !!last && !!minutes.get(last.t + MINUTE)?.done;
+  const finished = !!last && !!minutes.get(last.t + (frame - 1) * MINUTE)?.done;
   return withStudies([...before, ...today], finished).slice(before.length);
 }

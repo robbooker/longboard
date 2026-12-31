@@ -2,7 +2,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { chatName } from "@/lib/chatDisplayName";
 import type { EntitlementKey } from "@/lib/memberAccess";
 import { isReservedChatName, type ChatRoom } from "@/lib/publicChat";
-import { CHAT_LOGIN_PAGES, INNER_CIRCLE_ROOM_PATH } from "@/lib/chatLoginPage";
+import { CHAT_LOGIN_PAGES, chatPageReturnPath, INNER_CIRCLE_ROOM_PATH } from "@/lib/chatLoginPage";
 
 /**
  * #545/#549: email-code sign-in doors. Pure config + strict allow-list helpers (no server imports,
@@ -275,7 +275,9 @@ export const JOIN_NEXT_ALLOWED: readonly string[] = [
   `${INNER_CIRCLE_ROOM_PATH}&stage=1`,
 ];
 export function parseJoinNext(value: unknown): string | null {
-  return typeof value === "string" && JOIN_NEXT_ALLOWED.includes(value) ? value : null;
+  if (typeof value !== "string") return null;
+  // Not in the list: a link to one live chart, whose stock and time frame differ. Only the whole exact address counts.
+  return JOIN_NEXT_ALLOWED.includes(value) || chatPageReturnPath(value.slice("/chat?page=".length)) === value ? value : null;
 }
 
 /** Longboard sign-in link that returns the member to this door's landing path. */

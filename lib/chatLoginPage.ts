@@ -6,6 +6,7 @@
 // No database or browser here, so it is safe in pages, routes and client components.
 import { CHAT_APPS, isPageApp } from "@/lib/chatApps";
 import { RESEARCH_PAGES } from "@/lib/club/reports";
+import { linkedChart } from "@/lib/liveChart/link";
 
 /** Built-in pages every signed-in member's chat knows by name (components/chat/hooks/useChatPages.ts). */
 const BUILT_IN_LOGIN_PAGES: readonly string[] = ["faq", "gainers-table", "news-feed", "grok-bot", "rockwell-journal", ...RESEARCH_PAGES];
@@ -25,9 +26,9 @@ export const CHAT_LOGIN_PAGES: readonly string[] = [
   ...CHAT_APPS.filter((app) => !isPageApp(app)).map((app) => app.id),
 ];
 
-/** The page name when it is exactly one known name, else null. */
+/** The page name when it is exactly one known name, or the link to one live chart (lib/liveChart/link.ts), else null. */
 export function parseChatLoginPage(value: unknown): string | null {
-  return typeof value === "string" && CHAT_LOGIN_PAGES.includes(value) ? value : null;
+  return typeof value === "string" && (CHAT_LOGIN_PAGES.includes(value) || linkedChart(value)) ? value : null;
 }
 
 /** The same, read from an address's query: one `page` value only. */

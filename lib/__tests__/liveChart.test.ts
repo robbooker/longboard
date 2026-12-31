@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPrice, addRows, candlesOf, easternClock, extended, reconcile, symbolOf, todayWithStudies, tradingHours, withStudies, type Bar, type FeedMessage, type Minutes } from "@/lib/liveChart/bars";
+import { addPrice, addRows, candlesOf, candleStart, easternClock, extended, frameName, frameOf, FRAMES, joined, reconcile, symbolOf, todayWithStudies, tradingHours, withStudies, type Bar, type FeedMessage, type Frame, type Minutes } from "@/lib/liveChart/bars";
+import type { Watch } from "@/lib/liveChart/watch";
 
 const mock = vi.hoisted(() => ({ auth: null as unknown, aggs: vi.fn() }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: vi.fn(async () => mock.auth) }));
@@ -52,6 +53,17 @@ describe("live chart arithmetic", () => {
     const minutes: Minutes = new Map();
     addRows(minutes, [[OPEN, 2, 2, 2, 2, 100], [OPEN + 600_000, 3, 3, 3, 3, 100]], Infinity);
     expect(candlesOf(minutes).map((c) => c.t)).toEqual([OPEN, OPEN + 600_000]);
+  });
+
+  it("makes longer candles, the 4-hour ones from 4 AM in New York in winter and in summer", () => {
+    expect(FRAMES.map(frameName)).toEqual(["1 min", "2 min", "5 min", "15 min", "30 min", "1 hour", "4 hour"]);
+    expect([frameOf("240"), frameOf(2), frameOf("3"), frameOf(null), frameOf("2x")]).toEqual([240, 2, null, null, null]);
+    const start = (iso: string, frame: Frame) => new Date(candleStart(at(iso), frame)).toISOString().slice(0, 16);
+    expect([start("2026-12-30T14:59:30Z", 240), start("2026-12-30T17:00:00Z", 240), start("2026-07-01T14:59:30Z", 240), start("2026-12-30T14:59:30Z", 15)])
+      .toEqual(["2026-12-30T13:00", "2026-12-30T17:00", "2026-07-01T12:00", "2026-12-30T14:45"]);
+    const bars = [bar(OPEN - 60_000, 2), { ...bar(OPEN, 3), h: 5 }, { ...bar(OPEN + 60_000, 4), l: 1 }, bar(OPEN + 5 * 60_000, 6)];
+    expect(joined(bars, 5)).toEqual([bar(OPEN - 5 * 60_000, 2), { t: OPEN, o: 3, h: 5, l: 1, c: 4, v: 200 }, bar(OPEN + 5 * 60_000, 6)]);
+    expect(joined(bars, 240)).toEqual([{ t: OPEN - 90 * 60_000, o: 2, h: 6, l: 1, c: 6, v: 400 }]);
   });
 
   it("averages the last 200 closes and starts the VWAP again each day", () => {
@@ -242,17 +254,18 @@ class FakeStream {
 }
 
 describe("live chart in the browser", () => {
-  const history = (minutes: number[][] = [], day = "2026-12-30") => ({ symbol: "DFLI", day, now: Date.now(), pivot: 1.76, candles: [], minutes });
+  const history = (minutes: number[][] = [], day = "2026-12-30", frame = 2) => ({ symbol: "DFLI", frame, day, now: Date.now(), pivot: 1.76, candles: [], minutes });
   let answer: (path: string) => unknown;
   let asked: string[];
   let signals: AbortSignal[];
   let said: string[];
   let drawn: { change: string; last: number | undefined }[];
-  let stop = () => {};
+  let watch: Watch;
+  const stop = () => watch?.stop();
   const flush = () => vi.advanceTimersByTimeAsync(0);
   const start = async () => {
     const { watchChart } = await import("@/lib/liveChart/watch");
-    stop = watchChart("DFLI", {
+    watch = watchChart("DFLI", 2, {
       draw: ({ minutes }, change) => drawn.push({ change, last: candlesOf(minutes).at(-1)?.c }),
       status: ({ state }) => { if (said.at(-1) !== state) said.push(state); },
       failed: () => said.push("failed"),
@@ -383,7 +396,7 @@ describe("live chart in the browser", () => {
     answer = (path) => (path.includes("today") ? { day: "2026-12-31", now: Date.now(), minutes: [] } : null);
     asked.length = 0;
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(asked.slice(0, 2)).toEqual(["/api/chat/live-chart?symbol=DFLI&part=today", "/api/chat/live-chart?symbol=DFLI"]);
+    expect(asked.slice(0, 2)).toEqual(["/api/chat/live-chart?symbol=DFLI&part=today", "/api/chat/live-chart?symbol=DFLI&frame=2"]);
     drawn.length = 0;
     FakeStream.all.at(-1)!.say({ type: "feed", up: true }, price(5.5));
     expect([drawn.length, said.at(-1)]).toEqual([0, "reconnecting"]);
@@ -391,6 +404,67 @@ describe("live chart in the browser", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(drawn.at(-1)).toEqual({ change: "bars", last: 5.5 });
     expect(said.at(-1)).toBe("live");
+  });
+
+  describe("with two charts of the stock", () => {
+    let frames: number[];
+    const both = (path: string) => history([[OPEN, 1, 1, 1, 1, 5]], "2026-12-30", Number(new URLSearchParams(path.split("?")[1]).get("frame") ?? 2));
+    const begin = async () => {
+      frames = [];
+      const { watchChart } = await import("@/lib/liveChart/watch");
+      watch = watchChart("DFLI", 2, { draw: ({ frame }) => frames.push(frame), status: () => {}, failed: () => said.push("failed") });
+      await flush();
+    };
+
+    it("keeps the one on show until the other is here, and goes back at once", async () => {
+      answer = both;
+      await begin();
+      FakeStream.all[0].say({ type: "feed", up: true });
+      await flush();
+      frames.length = asked.length = 0;
+      let load = () => {};
+      answer = (path) => new Promise((resolve) => { load = () => resolve(both(path)); });
+      watch.show(240);
+      FakeStream.all[0].say(price(3));
+      expect([asked, frames]).toEqual([["/api/chat/live-chart?symbol=DFLI&frame=240"], [2]]);
+      load();
+      await flush();
+      watch.show(2);
+      watch.show(240);
+      expect([frames, asked.length, FakeStream.all.length]).toEqual([[2, 240, 2, 240], 1, 1]);
+    });
+
+    it("stays on the chart gone back to when the other arrives late", async () => {
+      answer = both;
+      await begin();
+      let load = () => {};
+      answer = (path) => new Promise((resolve) => { load = () => resolve(both(path)); });
+      watch.show(240);
+      watch.show(2);
+      load();
+      await flush();
+      expect(new Set(frames)).toEqual(new Set([2]));
+      watch.show(240); // here already
+      expect(frames.at(-1)).toBe(240);
+    });
+
+    it("asks only for the last one of several, and again when it could not be read", async () => {
+      answer = both;
+      await begin();
+      answer = () => new Promise(() => {});
+      watch.show(5);
+      watch.show(15);
+      expect(signals.slice(-2).map((signal) => signal.aborted)).toEqual([true, false]);
+      expect(said).not.toContain("failed");
+      answer = () => null;
+      watch.show(30);
+      await flush();
+      expect(said).toContain("failed");
+      expect(frames.at(-1)).toBe(2);
+      answer = both;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(frames.at(-1)).toBe(30);
+    });
   });
 
   it("stops everything, a read under way included", async () => {
@@ -483,8 +557,8 @@ describe("live chart routes", () => {
     mock.auth = signedIn({ longboard: true });
     const response = await GET(request());
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({ symbol: "DFLI", day: "2026-12-30", now: OPEN, pivot: 2, missed: [{ price: 25, month: "Dec 23" }], candles: [[OPEN, 1, 2, 1, 2, 7]], minutes: [[OPEN, 1, 2, 1, 2, 7]] });
-    expect(mock.aggs.mock.calls).toEqual([["DFLI", 2, "minute", "2026-11-30", "2026-12-29"], ["DFLI", 1, "hour", "2023-11-26", "2026-12-30"], ["DFLI", 1, "minute", "2026-12-30", "2026-12-30"]]);
+    expect(await response.json()).toEqual({ symbol: "DFLI", frame: 2, day: "2026-12-30", now: OPEN, pivot: 2, missed: [{ price: 25, month: "Dec 23" }], candles: [[OPEN, 1, 2, 1, 2, 7]], minutes: [[OPEN, 1, 2, 1, 2, 7]] });
+    expect(mock.aggs.mock.calls).toEqual([["DFLI", 1, "hour", "2023-11-26", "2026-12-30"], ["DFLI", 2, "minute", "2026-11-30", "2026-12-29"], ["DFLI", 1, "minute", "2026-12-30", "2026-12-30"]]);
     // Today's minutes are shared for two seconds, then read again; the days before are read once.
     await GET(request("?part=today"));
     expect(mock.aggs).toHaveBeenCalledTimes(3);
@@ -493,6 +567,25 @@ describe("live chart routes", () => {
     vi.setSystemTime(OPEN + 4_000);
     await GET(request());
     expect(mock.aggs).toHaveBeenCalledTimes(5);
+  });
+
+  it("makes the hour and 4-hour candles from the pivots' hours, and reads other lengths as they are", async () => {
+    vi.resetModules();
+    // Yesterday 4 AM to noon, a bar from the night before, and one from today.
+    const hour = (iso: string, c: number) => ({ t: at(iso), o: c, h: c + 1, l: c - 1, c, v: 10 });
+    mock.aggs.mockImplementation(async (_symbol: string, _n: number, span: string) => span === "hour"
+      ? [hour("2026-12-29T01:00:00Z", 9), hour("2026-12-29T09:00:00Z", 2), hour("2026-12-29T12:00:00Z", 4), hour("2026-12-29T13:00:00Z", 5), hour("2026-12-30T13:00:00Z", 7)]
+      : [{ t: OPEN, o: 1, h: 2, l: 1, c: 2, v: 7 }]);
+    const { GET } = await import("@/app/api/chat/live-chart/route");
+    mock.auth = signedIn({ longboard: true });
+    const candles = async (frame: string) => (await (await GET(request(`?frame=${frame}`))).json()).candles;
+    expect(await candles("240")).toEqual([[at("2026-12-29T09:00:00Z"), 2, 5, 1, 4, 20], [at("2026-12-29T13:00:00Z"), 5, 6, 4, 5, 10]]);
+    expect(await candles("60")).toHaveLength(3);
+    expect(mock.aggs.mock.calls.map(([, n, span]) => `${n} ${span}`)).toEqual(["1 hour", "1 minute"]);
+    await candles("15");
+    await candles("15");
+    expect(mock.aggs.mock.calls.slice(2)).toEqual([["DFLI", 15, "minute", "2026-08-02", "2026-12-29"]]);
+    for (const wrong of ["3", "", "240x"]) expect((await GET(request(`?frame=${wrong}`))).status, wrong).toBe(400);
   });
 
   it("reads any stock, keeps each one's days before apart, and refuses what is not a symbol", async () => {
@@ -505,7 +598,7 @@ describe("live chart routes", () => {
     vi.setSystemTime(OPEN + 2_000);
     await GET(request("?symbol=BRK.B"));
     await GET(request("?symbol=AAPL&part=today"));
-    expect(mock.aggs.mock.calls.map(([symbol, , span]) => `${symbol} ${span}`)).toEqual(["BRK.B minute", "BRK.B hour", "BRK.B minute", "AAPL minute", "AAPL hour", "AAPL minute", "BRK.B minute", "AAPL minute"]);
+    expect(mock.aggs.mock.calls.map(([symbol, , span]) => `${symbol} ${span}`)).toEqual(["BRK.B hour", "BRK.B minute", "BRK.B minute", "AAPL hour", "AAPL minute", "AAPL minute", "BRK.B minute", "AAPL minute"]);
     const asked = vi.fn();
     vi.stubGlobal("fetch", asked);
     expect([(await GET(request("?symbol=A,B"))).status, (await stream(request("?symbol=*"))).status]).toEqual([400, 400]);

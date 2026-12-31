@@ -123,6 +123,20 @@ describe("which page a sign-in may carry", () => {
     expect(chatLoginPageParam(new URLSearchParams("room=main"))).toBeNull();
   });
 
+  it("carries the link to one live chart whole, and only an exact one", () => {
+    for (const page of ["live-chart:DFLI:240", "live-chart:BRK.B:2"]) {
+      expect(parseChatLoginPage(page)).toBe(page);
+      expect(chatLoginPageParam(new URLSearchParams({ page }))).toBe(page);
+      expect(parseJoinNext(`/chat?page=${page}`)).toBe(`/chat?page=${page}`);
+    }
+    for (const bad of ["live-chart:dfli:240", "live-chart:DFLI:3", "live-chart:DFLI", "live-chart:DFLI:240:2", "live-chart::240", "live-chart:DFLI:240&next=//evil.example", "live-chart:DFLI:0240", "live-chart:TOOLONGNAME:2", "other:DFLI:240", "live-chart:DFLI:240 ", "live-chart://evil.example:2"]) {
+      expect(parseChatLoginPage(bad), bad).toBeNull();
+      expect(parseJoinNext(`/chat?page=${bad}`), bad).toBeNull();
+    }
+    expect(parseJoinNext("live-chart:DFLI:240")).toBeNull();
+    expect(parseJoinNext("https://evil.example/chat?page=live-chart:DFLI:240")).toBeNull();
+  });
+
   it("the club's email sign-in returns to a known page only as the whole exact address", () => {
     expect(parseJoinNext("/chat?page=free-willy")).toBe("/chat?page=free-willy");
     expect(parseJoinNext("/chat?page=project-5k")).toBe("/chat?page=project-5k");
