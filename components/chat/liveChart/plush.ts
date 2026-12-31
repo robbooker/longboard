@@ -8,6 +8,7 @@
 import type { CustomData, CustomSeriesOptions, CustomSeriesPricePlotValues, CustomSeriesWhitespaceData, ICustomSeriesPaneRenderer, ICustomSeriesPaneView, ISeriesPrimitive, PaneRendererCustomData, Time } from "lightweight-charts";
 import { easternClock, easternDay, easternMinute, frameName, type Candle, type Frame } from "@/lib/liveChart/bars";
 import { BIG_VOLUME, FLOOR, SURFACE, type WillyMark } from "@/lib/liveChart/willy";
+import { roundLevels, short, type AxisLevel } from "./levels";
 import type { MissedPivot } from "@/lib/monthlyPivots";
 
 export type Rgb = readonly [number, number, number];
@@ -35,6 +36,13 @@ export type Scene = {
   /** The heights at the bottom that volume and the Willy strip stand in; 0 when one is off or does not fit. */
   volume: number;
   strip: number;
+  /**
+   * The numbers beside the parts under the candles. Whatever draws a part adds its own to the list in
+   * draw(), and they appear at the right with the price numbers.
+   */
+  levels: AxisLevel[];
+  /** Set by the numbers at the right: draws them again. They are drawn before the chart is, so a change needs it. */
+  relevel?: () => void;
   /** The part of the day at the right edge, as `hours` numbers it. The price numbers stand on its shade. */
   edge: () => 0 | 1 | 2;
   /** The newest value of each line, tagged beside the price numbers, and the heights that other tags cover there. */
@@ -63,12 +71,14 @@ export const HOURS = ["Regular hours", "Pre-market", "After hours"] as const;
 /** The shade behind a part of the day: warm before the open, cool after the close, none in the regular hours. */
 const tint = ({ on, dark, colors, frame }: Scene, part: 0 | 1 | 2) => (part && on.session && !long(frame) ? rgba(part === 1 ? colors.pre : colors.post, dark ? 0.09 : 0.07) : null);
 
+/** How far down a Willy value stands in the strip between `water` and H. */
+const depthIn = (water: number, H: number, ry: number) => (v: number) => water + 7 * ry + (-v / 100) * (H - water - 14 * ry);
 /** The water of the Willy strip from x to x + w, with its top at `water` and its bottom at H. */
 function pour(ctx: CanvasRenderingContext2D, { colors: { back, breach, deep, text }, dark }: Scene, x: number, w: number, water: number, H: number, ry: number) {
-  const strip = H - water, pad = 7 * ry, depth = (v: number) => water + pad + (-v / 100) * (strip - 2 * pad);
+  const depth = depthIn(water, H, ry);
   const surface = Math.round(depth(SURFACE)), floor = Math.round(depth(FLOOR));
   const fill = (color: string | CanvasGradient, y: number, h: number) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
-  fill(rgba(back, dark ? 0.35 : 0.5), water, strip);
+  fill(rgba(back, dark ? 0.35 : 0.5), water, H - water);
   const sea = ctx.createLinearGradient(0, surface, 0, H);
   sea.addColorStop(0, rgba(breach, 0.07));
   sea.addColorStop(1, rgba(breach, dark ? 0.3 : 0.22));
@@ -115,7 +125,7 @@ function tag(ctx: CanvasRenderingContext2D, scene: Scene, W: number, floor: numb
 
 /**
  * The strip with the price numbers, on the same ground as the chart beside it. The numbers stop where
- * volume and the Willy strip begin: under there a price means nothing.
+ * volume and the Willy strip begin: under there a price means nothing, and each part has its own numbers.
  */
 export function plushEdge(scene: Scene): ISeriesPrimitive<Time> {
   const views = [{
@@ -141,11 +151,22 @@ export function plushEdge(scene: Scene): ISeriesPrimitive<Time> {
           ctx.fillRect(0, 0, W, H);
         }
         ctx.restore();
+        ctx.save();
+        ctx.font = `${scene.fontSize * ry}px ${scene.font}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = rgba(scene.colors.muted);
+        for (const { y, text } of scene.levels) ctx.fillText(text, W / 2, (y + 0.5) * ry, W - 6 * rx);
+        ctx.restore();
         tag(ctx, scene, W, scene.strip + scene.volume > 0 ? low / ry : H / ry, W / rx, rx, ry);
       }),
     }),
   }];
-  return { priceAxisPaneViews: () => views };
+  return {
+    priceAxisPaneViews: () => views,
+    attached: ({ requestUpdate }) => { scene.relevel = requestUpdate; },
+    detached: () => { scene.relevel = undefined; },
+  };
 }
 /** The marks as members know them, on the chart and in words. */
 export const MARKS: Record<WillyMark, { tag: string; words: string }> = {
@@ -179,6 +200,14 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     const strip = Math.round(scene.strip * ry), water = H - strip;
     const room = Math.round(scene.volume * ry), ground = water - room;
     const ceiling = (scene.top + 6) * ry;
+    const levels: AxisLevel[] = [];
+    // The lines of the price numbers end with the candles: under them they would seem to belong to other numbers.
+    if (H > ground) {
+      ctx.save();
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillRect(0, ground, W, H - ground);
+      ctx.restore();
+    }
     const small = `600 ${scene.fontSize * ry}px ${scene.font}`;
     const months = long(scene.frame);
     /** Where a month begins on the chart: a pivot counts from there on. */
@@ -260,6 +289,12 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       for (let i = from; i < to; i++) most = Math.max(most, candle(i).v, average(candle(i)) ?? 0);
       const tall = room - 4 * ry;
       if (most > 0 && tall > 0) {
+        ctx.fillStyle = rgba(text, 0.08);
+        for (const v of roundLevels(most, tall / ry, scene.fontSize * 1.6)) {
+          const y = Math.round(water - (v / most) * tall);
+          levels.push({ y: y / ry, text: short(v) });
+          ctx.fillRect(0, y, W, Math.max(1, Math.round(ry)));
+        }
         const bodies = [new Path2D(), new Path2D()], heavy = [new Path2D(), new Path2D()], tops = [new Path2D(), new Path2D()];
         const lip = Math.max(1, Math.round(2 * ry));
         for (let i = from; i < to; i++) {
@@ -294,6 +329,15 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
         ctx.lineWidth = 1.25 * ry;
         ctx.stroke(line);
       }
+    }
+
+    if (strip > 0) {
+      const depth = depthIn(water, H, ry);
+      for (const v of [SURFACE, (SURFACE + FLOOR) / 2, FLOOR]) levels.push({ y: Math.round(depth(v)) / ry, text: `−${-v}` });
+    }
+    if (JSON.stringify(levels) !== JSON.stringify(scene.levels)) {
+      scene.levels = levels;
+      scene.relevel?.();
     }
 
     // Missed monthly pivots: a quiet dashed line with its month. One that today's prices have reached is
@@ -506,13 +550,6 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     }
     ctx.setLineDash([]);
     ctx.lineCap = "round";
-    ctx.font = `600 ${scene.fontSize * 0.9 * ry}px ${scene.font}`;
-    ctx.textAlign = "right";
-    ctx.textBaseline = "bottom";
-    ctx.fillStyle = rgba(muted);
-    ctx.fillText(`−${-SURFACE}`, W - 6 * rx, surface - ry);
-    ctx.fillText(`−${-FLOOR}`, W - 6 * rx, floor - ry);
-    ctx.textAlign = "left";
 
     // Day Willy: a fine line of its own.
     ctx.strokeStyle = rgba(day);
