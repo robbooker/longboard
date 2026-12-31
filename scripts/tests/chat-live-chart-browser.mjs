@@ -393,13 +393,16 @@ try {
   await stocks('DFLI,ABCD');
   await push('Remove DFLI');
   await push('Minimize the watchlist');
+  // It is on the account: a device that has no copy gets it from there.
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.watchlist')).unsaved === false);
+  await page.evaluate(() => localStorage.removeItem('liveChart.watchlist'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await stocks('DFLI,ABCD');
   await push('Close this chart');
   await stocks('DFLI');
   await push('Watchlist', 'text');
   await page.waitForSelector('[aria-label="Show ABCD"]');
-  assert.equal(await watched(), 'ABCD', 'the list is kept');
+  assert.equal(await watched(), 'ABCD', 'the list came from the account');
   await push('Show ABCD');
   await stocks('ABCD');
   await push('Remove ABCD');
