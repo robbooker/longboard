@@ -42,8 +42,8 @@ export async function POST(request: NextRequest) {
   if (slot === "ip_rate_limited") return json({ error: "too_many_tries" }, 429);
   if (slot !== "ok") return json({ error: "unavailable" }, 503);
   const checked = await redeemJoinCode(db, email, payload?.code);
-  // One answer for the sign-in form: "wrong" and "none sent" would say which emails have an account.
-  if (accountOnly && checked !== "ok" && checked !== "unavailable" && checked !== "code_length") return json({ error: "code_refused" }, 400);
+  // One answer at every door: "wrong" and "none sent" would say which emails can get a code.
+  if (accountCodeSignInEnabled() && checked !== "ok" && checked !== "unavailable" && checked !== "code_length") return json({ error: "code_refused" }, 400);
   if (checked !== "ok") return json({ error: checked }, checked === "unavailable" ? 503 : 400);
   if (!door.open) {
     try {

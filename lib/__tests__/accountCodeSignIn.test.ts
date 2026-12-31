@@ -150,7 +150,7 @@ it.each([true, false])("issues SSR cookies and revokes chat, accountOnly=%s", as
   expect(generateLink).toHaveBeenCalledWith({ type: "magiclink", email });
   expect(revoke).toHaveBeenCalledWith("token_hash", chatSecretHash(token), { revoked_at: expect.any(String) });
   expect(forgetChatSession).toHaveBeenCalledWith(chatSecretHash(token));
-  expect(await (await post(verify, accountOnly)).json()).toEqual({ error: accountOnly ? "code_refused" : "code_expired" });
+  expect(await (await post(verify, accountOnly)).json()).toEqual({ error: "code_refused" });
   expect(generateLink).toHaveBeenCalledTimes(1);
 });
 
@@ -217,16 +217,26 @@ it.each(["//example.test", "https://example.test", "/\\example.test", "/login", 
 });
 
 it("an old session in the browser is never used, and its left-over pieces go", async () => {
-  const old = JSON.stringify({ access_token: "old", refresh_token: "old", expires_at: 1, user: { id: "someone-else" } });
-  browser = [{ name: "sb-fixture-auth-token.0", value: old }, { name: "sb-fixture-auth-token.1", value: "rest" }, { name: "other", value: "stays" }];
+  const old = JSON.stringify({ access_token: "old", refresh_token: "old", token_type: "bearer", expires_in: 3600, expires_at: 1, user: { id: "someone-else" } });
+  browser = [{ name: "sb-fixture-auth-token.0", value: old.slice(0, 60) }, { name: "sb-fixture-auth-token.1", value: old.slice(60) }, { name: "other", value: "stays" }];
+  const others = fetch;
+  const asked = vi.fn(async (url: string, options: RequestInit) =>
+    String(url).includes("/token") ? Response.json({ error_code: "refresh_token_not_found", msg: "no" }, { status: 400 }) : others(url, options));
+  vi.stubGlobal("fetch", asked);
+  // The browser's session is a real one that has run out: a client that can see it asks for a new one.
+  const { createClient } = await import("@/lib/supabase/server");
+  await (await createClient()).auth.getSession();
+  const refreshes = () => asked.mock.calls.filter(([url]) => String(url).includes("/token")).length;
+  expect(refreshes()).toBeGreaterThan(0);
+  asked.mockClear();
   await post(send, true);
-  // The fetch above refuses a refresh ("Unexpected request"), so reading the old session would show.
   const response = await post(verify, true);
   expect(response.status).toBe(200);
   expect(response.cookies.get("sb-fixture-auth-token")?.value).toBeTruthy();
   expect(response.cookies.get("sb-fixture-auth-token.0")).toMatchObject({ value: "", maxAge: 0 });
   expect(response.cookies.get("sb-fixture-auth-token.1")).toMatchObject({ value: "", maxAge: 0 });
   expect(response.cookies.get("other")).toBeUndefined();
+  expect(refreshes()).toBe(0);
 });
 
 it("refuses a link made for another user before it is used", async () => {
@@ -252,6 +262,7 @@ it("a wrong code says the same with and without an account", async () => {
   mode = "unknown";
   rows.length = 0;
   expect(await (await post(verify, true, wrong)).json()).toEqual(known);
+  expect(await (await post(verify, false, wrong)).json()).toEqual(known);
 });
 
 it("a code sent while it was on does nothing once it is off", async () => {
@@ -264,9 +275,10 @@ it("a code sent while it was on does nothing once it is off", async () => {
 
 it("the status lookup answers alike for a member's and an admin's email", async () => {
   const ask = async (door: string) => (await status(new NextRequest(`https://example.test/?email=${email}&door=${door}`))).json();
-  for (const door of ["club", "webinar"]) {
+  for (const door of ["club", "public"]) {
     mode = "";
     const member = await ask(door);
+    expect(member.status).toBeTruthy();
     mode = "admin";
     expect(await ask(door)).toEqual(member);
   }
