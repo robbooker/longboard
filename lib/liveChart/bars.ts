@@ -52,7 +52,9 @@ export const EMA_LENGTH = 9;
 /** `split`: on the day a split takes effect, the last close before it, in the new shares. */
 export type Today = { day: string; now: number; minutes: BarRow[]; split?: number };
 /** Whether two prices are at least twice apart, either way. */
-export const farApart = (a: number, b: number) => Math.max(a / b, b / a) >= 2;
+const farApart = (a: number, b: number) => Math.max(a / b, b / a) >= 2;
+/** Whether finished candles are still in the shares from before today's split. */
+export const inOldShares = (past: readonly { c: number }[] | undefined, { split }: Today) => !!split && !!past?.length && Math.abs(past[past.length - 1].c / split - 1) > 0.1;
 /** `candles` are the finished days', in the `frame` asked for. */
 export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; /** The company, when its name is known. */ name: string | null; candles: BarRow[]; /** With 4-hour candles only. */ days?: DayClose[] };
 export type FeedMessage = { type: "price"; t: number; price: number } | { type: "minute"; bar: BarRow } | { type: "feed"; up: boolean };
@@ -101,8 +103,10 @@ export function addRows(minutes: Minutes, rows: BarRow[], now: number) {
 }
 
 /** Everything the server has for today. A minute it still does not have after a while was never traded, only priced: it goes. */
-export function reconcile(minutes: Minutes, { minutes: rows, now }: Today) {
+export function reconcile(minutes: Minutes, { minutes: rows, now, split }: Today) {
   addRows(minutes, rows, now);
+  // What the provider said before the first real minute of a split day.
+  if (split && rows.length) for (const t of [...minutes.keys()]) if (t < rows[0][0]) minutes.delete(t);
   for (const bar of [...minutes.values()]) if (!bar.done && bar.t + 3 * MINUTE < now) minutes.delete(bar.t);
 }
 

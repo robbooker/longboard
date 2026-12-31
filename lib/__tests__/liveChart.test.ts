@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPrice, addRows, afterSplit, candleLeft, candlesOf, candleStart, companyName, easternClock, extended, frameName, frameOf, FRAMES, joined, reconcile, symbolOf, todayWithStudies, withDaily, tradingHours, withStudies, type Bar, type FeedMessage, type DayClose, type Frame, type Minutes } from "@/lib/liveChart/bars";
+import { addPrice, addRows, afterSplit, candleLeft, candlesOf, candleStart, companyName, easternClock, extended, frameName, frameOf, FRAMES, inOldShares, joined, reconcile, symbolOf, todayWithStudies, withDaily, tradingHours, withStudies, type Bar, type FeedMessage, type DayClose, type Frame, type Minutes } from "@/lib/liveChart/bars";
 import type { Watch } from "@/lib/liveChart/watch";
 
 const mock = vi.hoisted(() => ({ auth: null as unknown, aggs: vi.fn(), get: vi.fn() }));
@@ -78,6 +78,18 @@ describe("live chart arithmetic", () => {
     expect(afterSplit([[OPEN, 0.33, 0.33, 0.33, 0.33, 0], next], 1.4)).toEqual([next]);
     // A real fall, and an ordinary open, stay as they are.
     for (const rows of [[[OPEN, 0.6, 0.6, 0.5, 0.5, 5] as typeof next, next], [[OPEN, 1.5, 1.7, 0.6, 1.62, 5] as typeof next, next], []]) expect(afterSplit(rows, 1.4)).toEqual(rows);
+  });
+
+  it("knows candles from before a split, small ones too, and drops what came before the first real minute", () => {
+    const today = { day: "2026-12-30", now: OPEN + 600_000, minutes: [[OPEN + 60_000, 3, 3, 3, 3, 5]] as [number, number, number, number, number, number][] };
+    expect([[{ c: 2 }], [{ c: 3 }], [{ c: 3.01 }], [], undefined].map((past) => inOldShares(past, { ...today, split: 3 }))).toEqual([true, false, false, false, false]);
+    expect(inOldShares([{ c: 2 }], today)).toBe(false);
+    const minutes: Minutes = new Map();
+    addRows(minutes, [[OPEN, 0.3, 0.3, 0.3, 0.3, 0]], Infinity);
+    reconcile(minutes, today);
+    expect(minutes.size).toBe(2);
+    reconcile(minutes, { ...today, split: 3 });
+    expect([...minutes.keys()]).toEqual([OPEN + 60_000]);
   });
 
   it("averages the last 200 closes and starts the VWAP again each day", () => {
@@ -671,6 +683,29 @@ describe("live chart routes", () => {
     vi.setSystemTime(OPEN + 5 * 60_000);
     expect(await read("?part=today")).toMatchObject({ split: 1.4, minutes: [[OPEN, 1.62, 1.62, 1.62, 1.62, 7]] });
     expect(await read()).toMatchObject({ candles: [[OPEN - 86_400_000, 1.4, 1.4, 1.4, 1.4, 7]] });
+  });
+
+  it("asks again whether a stock splits today, and never waits long or twice for the answer", async () => {
+    vi.resetModules();
+    const { GET } = await import("@/app/api/chat/live-chart/route");
+    mock.auth = signedIn({ longboard: true });
+    const today = async () => (await GET(request("?part=today"))).json();
+    await today();
+    vi.setSystemTime(OPEN + 9 * 60_000);
+    await today();
+    expect(mock.get).toHaveBeenCalledTimes(1);
+    mock.get.mockImplementation(async () => ({ results: [{}] }));
+    vi.setSystemTime(OPEN + 10 * 60_000);
+    expect(await today()).toMatchObject({ split: expect.any(Number) });
+    vi.resetModules();
+    const { GET: fresh } = await import("@/app/api/chat/live-chart/route");
+    mock.get.mockReset().mockImplementation(() => new Promise(() => {}));
+    vi.useFakeTimers({ now: OPEN, toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const first = fresh(request("?part=today"));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await first).status).toBe(200);
+    expect((await fresh(request("?part=today"))).status).toBe(200);
+    expect(mock.get).toHaveBeenCalledTimes(1);
   });
 
   it("reads any stock, keeps each one's days before apart, and refuses what is not a symbol", async () => {
