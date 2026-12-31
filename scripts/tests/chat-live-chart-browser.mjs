@@ -375,9 +375,11 @@ try {
   // Volume and Free Willy have their own numbers at the right, and a part that is off has none.
   const numbers = () => page.evaluate(async (s) => {
     const own = CanvasRenderingContext2D.prototype.fillText, axis = document.querySelector(`${s} td:last-child canvas`).width, said = new Set();
+    const wait = () => new Promise((r) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : r()); next(); });
+    // The axis is drawn ahead of the chart, so the frame after a change still has the old numbers.
+    await wait();
     CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) { if (this.canvas.width === axis) said.add(text); return own.call(this, text, ...rest); };
     const press = () => document.querySelector(`${s} [data-study="session"]`).click();
-    const wait = () => new Promise((r) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : r()); next(); });
     press(); await wait(); press(); await wait();
     CanvasRenderingContext2D.prototype.fillText = own;
     return { volume: [...said].filter((one) => /^[\d.]+[KMB]?$/.test(one) && !/\.\d\d/.test(one)), depth: [...said].filter((one) => one.startsWith('−')) };
