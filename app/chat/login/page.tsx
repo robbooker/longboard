@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { parseChatRoom } from "@/lib/publicChat";
-import { chatLoginPageQuery, chatPageReturnPath, parseJoinStage } from "@/lib/chatLoginPage";
+import { chatLoginPageQuery, chatPageReturnPath, innerCircleReturnPath, parseJoinStage } from "@/lib/chatLoginPage";
 import { CHAT_SUPPORT_EMAIL } from "@/lib/chatBrand";
 import { parseMarketReturnPath } from "@/lib/marketMemberPage";
 import Link from "next/link";
@@ -23,14 +23,28 @@ export default async function ChatLogin({
   // A signed-out visitor to a members-only market page (lib/marketMemberPage.ts): the Rob Booker
   // account sign-in takes them back to it. Only that page's own plain address is accepted.
   const marketReturn = parseMarketReturnPath(params.from);
-  // The club's email sign-in returns to the same page (its own allow-list: parseJoinNext).
-  const clubReturn = chatPageReturnPath(params.page);
+  // The BSC Inner Circle room is the club's: its members sign in with the club email.
+  const innerCircleFirst = room === "bsc-inner-circle";
+  // The club's email sign-in returns to the same page or room (its own allow-list: parseJoinNext).
+  const clubReturn = chatPageReturnPath(params.page) ?? innerCircleReturnPath(room, params.stage);
   const rockwellFirst = room === "rockwell" || room === "rockwell-announcements";
   const rockwellStage = room === "rockwell" && parseJoinStage(params.stage);
   const icFirst = room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news";
   const icStage = (room === "ic-chat" || room === "ic-webinar") && parseJoinStage(params.stage);
   const webinarFirst = room === "public-webinar";
   const webinarStage = room === "public-webinar" && parseJoinStage(params.stage);
+  const clubOption = (
+    <a className={innerCircleFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={clubReturn ? `/join/club?next=${encodeURIComponent(clubReturn)}` : "/join/club"}>
+      <span className={styles.optionTop}>
+        <strong>Booker Stock Club</strong>
+        <span aria-hidden="true">↗</span>
+      </span>
+      <span className={styles.optionDetail}>Gainers · club members</span>
+      <span className={styles.optionAction}>
+        Sign in with your email <span aria-hidden="true">→</span>
+      </span>
+    </a>
+  );
   const rockwellOption = (
     <a className={rockwellFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={rockwellStage ? "/join/rockwell?stage=1" : "/join/rockwell"}>
       <span className={styles.optionTop}>
@@ -103,6 +117,7 @@ export default async function ChatLogin({
           <p className={styles.eyebrow}>MEMBER ACCESS</p>
           <h2 id="membership-title">Sign in to chat.</h2>
           <p className={styles.subheading}>Choose your membership to get started.</p>
+          {innerCircleFirst && clubOption}
           {webinarFirst && webinarOption}
           {rockwellFirst && rockwellOption}
           {icFirst && icOption}
@@ -126,16 +141,7 @@ export default async function ChatLogin({
               Sign in with your ShortScout account <span aria-hidden="true">→</span>
             </span>
           </a>
-          <a className={`${styles.option} ${styles.secondary}`} href={clubReturn ? `/join/club?next=${encodeURIComponent(clubReturn)}` : "/join/club"}>
-            <span className={styles.optionTop}>
-              <strong>Booker Stock Club</strong>
-              <span aria-hidden="true">↗</span>
-            </span>
-            <span className={styles.optionDetail}>Gainers · club members</span>
-            <span className={styles.optionAction}>
-              Sign in with your email <span aria-hidden="true">→</span>
-            </span>
-          </a>
+          {!innerCircleFirst && clubOption}
           {!rockwellFirst && rockwellOption}
           {!icFirst && icOption}
           {!webinarFirst && webinarOption}
