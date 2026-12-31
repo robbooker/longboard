@@ -503,7 +503,7 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
       />
       {listed.length > 0 && (
         // A press here must not take the focus from the box first: that would close it.
-        <div className={s.gainers} role="group" aria-label="Today's gainers" onMouseDown={(event) => event.preventDefault()}>
+        <div ref={keepsSwipes} className={s.gainers} role="group" aria-label="Today's gainers" onMouseDown={(event) => event.preventDefault()}>
           <small>Today&apos;s gainers</small>
           {listed.map((one) => <button key={one} type="button" aria-pressed={one === symbol} onClick={() => show(one)}>{one}</button>)}
         </div>
@@ -511,6 +511,9 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
     </form>
   );
 }
+
+/** A swipe on an open list is for the list, not for the charts behind it. The swipe is heard on the page itself, so this is too. */
+const keepsSwipes = (list: HTMLElement | null) => { list?.addEventListener("pointerdown", (event) => event.stopPropagation()); };
 
 /** A list that a button in `all` opens. A press elsewhere, or Escape, closes it. */
 function useList(all: RefObject<HTMLElement | null>) {
@@ -592,7 +595,7 @@ function FramePicker({ all, turn, flip, pick }: { all: RefObject<HTMLDivElement 
       <button type="button" className={s.frame} aria-expanded={open} aria-label={`${frameName(frame)} candles, change the time frame`} title="Change the time frame" onClick={() => setOpen(!open)}>{frameName(frame)}</button>
       <button type="button" aria-label={`Next chart: ${other}`} title={other} onClick={() => flip(1)}>›</button>
       {open && (
-        <div className={s.frames}>
+        <div ref={keepsSwipes} className={s.frames}>
           {FRAMES.map((one) => (
             <button key={one} type="button" aria-pressed={one === frame} onClick={() => { setOpen(false); pick(one); }}>{frameName(one)}</button>
           ))}
@@ -612,7 +615,9 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const [turn, setTurn] = useState(() => { const link = asked(place); return link ? turnTo(turnOf(place), link.frame) : turnOf(place); });
   // The link has done its work: from here on the address is the page's own, and a reload keeps what is chosen now.
   useEffect(() => {
-    if (!asked(place)) return;
+    const link = asked(place);
+    if (!link) return;
+    keepTurn(place, turnTo(turnOf(place), link.frame));
     const url = new URL(window.location.href);
     url.searchParams.set("page", "live-chart");
     window.history.replaceState(window.history.state, "", url);
@@ -703,7 +708,8 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
           const last = chart.draw(data, change);
           setDrawnFrame(data.frame);
           setTrouble(last ? null : "empty");
-          if (!last) return;
+          // No candle of this length: the numbers of the one before would be wrong here.
+          if (!last) return setNow(null);
           if (!kept) keepSymbol(place, symbol);
           kept = true;
           const counted = chart.counted() ?? last;
@@ -792,7 +798,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         <div data-colors hidden>
           {["up", "down", "shade", "text", "back", "muted", "line", "sma", "vwap", "ema", "breach", "deep", "day", "draw"].map((name) => <i key={name} data-color={name} />)}
         </div>
-        {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol}. Check the symbol.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
+        {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol} at ${frameName(frame)}. Check the symbol, or try a longer time frame.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
         {waiting && <p className={s.note} role="status">{trouble ? "The chart could not load. Trying again." : `Loading ${frameName(frame)}`}</p>}
       </div>
       {now && <Notes key={symbol} ref={pen} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}

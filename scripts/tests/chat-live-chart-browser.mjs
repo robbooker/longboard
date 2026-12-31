@@ -80,7 +80,14 @@ const painted = (page, name) => page.evaluate((s, n) => {
 }, CHART, name);
 /** The chart of this candle length is asked for, drawn and in its place. */
 const frame = (page, minutes) => page.waitForFunction((s, m) => document.querySelector(`${s} [data-frame]`)?.dataset.frame === m && !document.querySelector(`${s} [data-waiting]`) && !document.querySelector(`${s} [data-part="over"]`).parentElement.getAnimations().length, {}, CHART, minutes);
-const allDrawn = async (page, where) => { for (const name of ['up', 'down', 'sma', 'vwap']) await page.waitForFunction((n) => n > 20, {}, await painted(page, name)).catch(() => { throw Error(`${where}: nothing drawn in the ${name} color`); }); };
+const allDrawn = async (page, where) => { for (const name of ['up', 'down', 'sma', 'vwap']) {
+  // Counted again until it is there: a new look colors the chart a moment after the page says so.
+  const until = Date.now() + 15_000 * Number(process.env.CHAT_TIMING_SCALE || 1);
+  while ((await painted(page, name)) <= 20) {
+    assert(Date.now() < until, `${where}: nothing drawn in the ${name} color`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+} };
 
 try {
   const context = await browser.createBrowserContext();
@@ -319,6 +326,18 @@ try {
   await title('ABCD');
   await frame(page, '240');
   assert.equal(new URL(page.url()).searchParams.get('page'), 'live-chart', "from here on it is the page's own address");
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  await title('ABCD');
+  await frame(page, '240'); // the linked stock and time frame are remembered
+  // A short window: the list of time frames scrolls inside the chart instead of running out of it.
+  const size = page.viewport();
+  await page.setViewport({ ...size, height: 420 });
+  await press('4 hour candles, change the time frame');
+  const menu = await page.$eval(`${CHART} [aria-label="Time frame"] > div`, (e) => ({ bottom: e.getBoundingClientRect().bottom, chart: e.closest('[data-live-chart]').getBoundingClientRect().bottom, last: e.lastElementChild.textContent, scrolls: e.scrollHeight > e.clientHeight }));
+  assert(menu.bottom <= menu.chart && menu.last === "4 hour", JSON.stringify(menu));
+  await page.keyboard.press('Escape');
+  await page.setViewport(size);
   await page.evaluate(() => localStorage.removeItem('liveChart.frames'));
   await change('dfli');
   await title('DFLI');

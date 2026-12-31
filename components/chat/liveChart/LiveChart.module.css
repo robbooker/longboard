@@ -109,6 +109,7 @@
 .chart .turn .frame[aria-expanded="true"] { background: color-mix(in srgb, var(--chat-text) 10%, transparent); }
 .frames {
   position: absolute; top: calc(100% + 7px); left: 50%; z-index: 4; display: grid; gap: 1px; width: max-content; transform: translateX(-50%); padding: 4px; border-radius: 13px;
+  max-height: calc(100cqh - 72px); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
   background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); border: 1px solid var(--edge); box-shadow: var(--float);
 }
 .chart .turn .frames button { justify-content: flex-start; padding: 0 14px; font-size: calc(14px * var(--chat-text-scale, 1)); font-weight: 550; }
@@ -247,6 +248,8 @@
 @container (max-width: 560px) {
   .head { top: 8px; left: 8px; right: calc(var(--axis, 60px) + 4px); gap: 6px; }
   .extra { display: none; }
+  /* The buttons can be on a second line here. */
+  .frames { max-height: calc(100cqh - 124px); }
   .card { left: 8px; }
   /* Two short lines on a phone. */
   .card dl, .card p { display: contents; }
