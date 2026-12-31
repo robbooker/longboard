@@ -10,6 +10,8 @@ type Kept = { owner: string | null; symbols: string[]; changes: Waiting[]; open:
 export type Watch = { symbols: string[]; open: boolean };
 
 let me: string | null = null;
+/** Changes made on this page before the account had said who it is: they are that account's. */
+const early = new Set<string>();
 /** Used instead of the device's storage once that refused a change: the list then lasts until the page is closed. */
 let held: Kept | null = null;
 
@@ -55,8 +57,10 @@ export function hearWatch(tell: () => void): () => void {
 /** One stock on or off the list, here at once and then on the account. */
 export function changeWatch(symbol: string, add: boolean) {
   const { symbols, changes } = kept();
+  const id = crypto.randomUUID();
+  if (!me) early.add(id);
   // Only the last word on a stock counts.
-  keep({ symbols: withChanges(symbols, [{ symbol, add }]), changes: [...changes.filter((one) => one.symbol !== symbol), { id: crypto.randomUUID(), symbol, add }] });
+  keep({ symbols: withChanges(symbols, [{ symbol, add }]), changes: [...changes.filter((one) => one.symbol !== symbol), { id, symbol, add }] });
   void syncWatch();
 }
 
@@ -75,8 +79,12 @@ export function syncWatch(): Promise<void> {
       if (typeof said?.me !== "string") return;
       me = said.me;
       // What an account before this one left on the device is not theirs to see or to send.
-      if (kept().owner !== me) keep({ owner: me, symbols: [], changes: [] });
+      if (kept().owner !== me) {
+        const own = kept().changes.filter(({ id }) => early.has(id));
+        keep({ owner: me, symbols: withChanges([], own), changes: own });
+      }
       else if (!answer.ok) keep({});
+      early.clear();
       const theirs = answer.ok ? watchable(said.symbols) : null;
       if (!theirs) {
         // Someone else signed in meanwhile: ask again as them.

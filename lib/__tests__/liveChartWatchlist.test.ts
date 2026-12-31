@@ -22,7 +22,7 @@ function database(row: { chart_watchlist: string[] | null } | null, { error = nu
     update: (values: { chart_watchlist: string[] }) => {
       let fits = !!state.row;
       const query = {
-        eq: (column: string, value: string) => { if (column === "account_id") eq(column, value); else fits &&= `{${state.row?.chart_watchlist?.join()}}` === value; return query; },
+        eq: (column: string, value: string) => { if (column === "account_id") eq(column, value); else fits &&= `{${state.row?.chart_watchlist?.map((one) => `"${one}"`).join()}}` === value; return query; },
         is: () => { fits &&= state.row?.chart_watchlist === null; return query; },
         select: async () => { if (fits) { state.row = values; state.writes++; } return { data: fits ? [{}] : [], error }; },
       };
@@ -168,6 +168,18 @@ describe("the copy of the watchlist on a device", () => {
     changeWatch("GM", true);
     await syncWatch();
     expect([keptWatch().symbols, server.symbols]).toEqual([["F"], ["F"]]);
+  });
+
+  it("keeps what is added before the account has answered, and only that", async () => {
+    let { changeWatch, keptWatch, syncWatch } = await open();
+    up = false;
+    await syncWatch();
+    changeWatch("TSLA", true); // ann's, never sent
+    server.me = "bob"; server.symbols = ["AAPL"]; up = true;
+    ({ changeWatch, keptWatch, syncWatch } = await open());
+    changeWatch("NVDA", true);
+    await syncWatch();
+    expect([keptWatch().symbols, server.symbols]).toEqual([["AAPL", "NVDA"], ["AAPL", "NVDA"]]);
   });
 
   it("works for as long as the page is open when the device keeps nothing", async () => {

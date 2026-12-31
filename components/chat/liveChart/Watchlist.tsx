@@ -76,6 +76,8 @@ export function Watchlist({ visible, symbol, pick }: { visible: boolean; symbol:
     setTyped("");
     setWrong(null);
     changeWatch(one, true);
+    // The button that was pressed is gone now: the keyboard stays in the box.
+    requestAnimationFrame(() => { if (!box.current?.contains(document.activeElement)) box.current?.focus(); });
   };
   const close = () => {
     show(false);

@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
     const symbols = withChanges(watchable(kept) ?? [], changes), table = db.from("chat_activity_preferences");
     if (row) {
       const update = table.update({ chart_watchlist: symbols }).eq("account_id", me);
-      const { data, error: refused } = await (kept ? update.eq("chart_watchlist", `{${kept.join()}}`) : update.is("chart_watchlist", null)).select("account_id");
+      const { data, error: refused } = await (kept ? update.eq("chart_watchlist", `{${kept.map((one) => `"${one}"`).join()}}`) : update.is("chart_watchlist", null)).select("account_id");
       if (refused) break;
       if (data?.length) return json({ me, symbols });
     } else {
