@@ -447,10 +447,10 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await stocks('DFLI,ABCD');
   // The line between them moves: more room for one, never too little for the other, and it is kept.
-  const line = '[aria-label="Room for each chart"]';
+  const middle = '[aria-label="Room for each chart"]';
   const widths = () => page.$$eval(CHART, (all) => all.map((e) => Math.round(e.getBoundingClientRect().width)));
   const pull = async (by) => {
-    const [x, y] = await page.$eval(line, (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    const [x, y] = await page.$eval(middle, (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + by, y, { steps: 6 });
@@ -466,10 +466,10 @@ try {
   assert.deepEqual(await widths(), uneven, 'the widths were kept');
   await pull(-2000);
   assert.equal((await widths())[0], 300, 'never too small to read');
-  await page.focus(line);
+  await page.focus(middle);
   await page.keyboard.press('ArrowRight');
   assert((await widths())[0] > 300, 'the arrow keys move it too');
-  await page.click(line, { count: 2 });
+  await page.click(middle, { count: 2 });
   assert.deepEqual(await widths(), even, 'a double click makes them even again');
   await push('Close this chart');
   await stocks('DFLI');
