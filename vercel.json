@@ -62,6 +62,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/chart-alerts",
+      "schedule": "* 0,1,8-23 * * 1-6"
+    },
+    {
       "path": "/api/cron/chat-push",
       "schedule": "* * * * *"
     },
@@ -129,6 +133,7 @@
         "pdx1"
       ]
     },
+    "app/api/cron/chart-alerts/route.ts": { "regions": ["pdx1"] },
     "app/api/cron/chat-push/route.ts": {
       "regions": [
         "pdx1"

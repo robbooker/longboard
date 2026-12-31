@@ -55,6 +55,9 @@ globalThis.fetch = async (url, init) => {
     const newest = (ev, ticker) => all.filter((line) => line.ev === ev && line.sym === ticker).at(-1);
     const results = address.searchParams.get('ticker.any_of').split(',').map((ticker) => {
       if (!(ticker in STOCKS)) return { ticker, error: 'NOT_FOUND' };
+      // A fresh price on each look, including the first one after the alert was saved.
+      const crossing = ticker === 'DFLI' && last('crossing');
+      if (crossing) return { ticker, fmv: crossing, fmv_last_updated: Date.now() * 1e6 };
       const p = newest('FMV', ticker), m = newest('AM', ticker);
       return { ticker, ...(p && { fmv: p.fmv, fmv_last_updated: p.t }), ...(m && { last_minute: { open: m.o, high: m.h, low: m.l, close: m.c, volume: m.v, last_updated: (m.s + 61_000) * 1e6 } }) };
     });

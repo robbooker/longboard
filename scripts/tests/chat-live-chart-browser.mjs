@@ -13,8 +13,7 @@
 //  7. the arrows, a swipe and the list change the time frame, which is kept; the camera saves and
 //     copies a picture, and its link opens the same stock and time frame;
 //  8. a line, a box and a price level are drawn, moved, deleted and undone, and are there again
-//     after a reload, on their own stock only; a text note fits its words and stays where it was
-//     left while the chart moves;
+//     after a reload, on their own stock only; a text note fits its words and moves with the candles;
 //  9. an Inner Circle member has the row and live prices; a club-only member has no row, no page
 //     from its link, and 404 from both routes.
 // CHAT_SHOT_DIR=<dir> also saves pictures there.
@@ -44,10 +43,10 @@ const sql = async (text, args = []) => {
 };
 await sql("update profiles set role='admin' where email='alice@example.test'");
 
-const PATHS = ['/api/chat/live-chart', '/api/chat/live-chart?part=today', '/api/chat/live-chart/stream'];
+const PATHS = ['/api/chat/live-chart/alerts', '/api/chat/live-chart', '/api/chat/live-chart?part=today', '/api/chat/live-chart/stream'];
 for (const path of PATHS) assert.equal((await fetch(base + path)).status, 404, `signed out: ${path}`);
 
-const browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
+const browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox', '--disable-audio-output'] }); // A computer with no speakers still runs the alert's sound.
 const errors = [];
 // A step that waits in vain says what went wrong on the page.
 process.on('uncaughtExceptionMonitor', () => { if (errors.length) console.log(errors.join('\n')); });
@@ -185,6 +184,27 @@ try {
   await frame(phone, '240');
   await shot(phone, 'live-chart-phone-4-hour');
   await phone.evaluate(() => localStorage.removeItem('liveChart.frames'));
+  await phone.setViewport({ width: 360, height: 844, isMobile: true, hasTouch: true });
+  await phone.tap(CHART + ' [aria-label="Drawing tools"]');
+  await phone.waitForSelector(CHART + ' [aria-label="Alert"]');
+  const target = await phone.$eval(CHART, (chart) => {
+    const r = chart.getBoundingClientRect(), tools = [...chart.querySelectorAll('[aria-label="Drawing"] button')];
+    return { x: r.left + r.width * 0.62, y: r.top + r.height * 0.47,
+      fit: tools.length === 9 && tools.every((b) => b.getBoundingClientRect().right <= r.right && b.offsetTop === tools[0].offsetTop) };
+  });
+  assert(target.fit, 'all nine buttons fit');
+  await phone.tap(CHART + ' [aria-label="Alert"]');
+  for (const [type, dy] of [['touchStart', 0], ['touchMove', 24], ['touchEnd', 24]]) {
+    await thumb.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: target.x, y: target.y + dy }] });
+  }
+  const line = '[data-alert-line]:not([data-alert-line="preview"])';
+  await phone.waitForSelector(`${line}:not([data-saving])`); // it can be taken once the account has it
+  const remove = phone.waitForResponse((r) => r.url().includes('/live-chart/alerts?') && r.request().method() === 'DELETE' && r.ok());
+  const touchLine = await phone.$eval(line, (e) => e.getBoundingClientRect().top);
+  await phone.touchscreen.tap(Math.round(target.x), Math.round(touchLine));
+  await phone.waitForSelector(CHART + ' [aria-label="Remove alert"]');
+  await phone.tap(CHART + ' [aria-label="Remove alert"]');
+  await remove;
   await phone.close();
 
   await page.goto(`${base}/chat/dual`, { waitUntil: 'domcontentloaded' });
@@ -425,7 +445,9 @@ try {
   await frame(page, '2');
 
   // 8. Drawings.
-  const drawn = () => page.evaluate(() => JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}'));
+  const drawn = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}').accounts ?? {})[0]?.lists ?? {});
+  const savedDrawings = () => page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}').accounts ?? {})[0]?.changes.length === 0);
+  await savedDrawings();
   const place = await page.$eval(`${CHART} canvas`, (e) => { const r = e.closest('[data-live-chart]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   const spot = (x, y) => [place.x + x * place.w, place.y + y * place.h];
   const drag = async (from, to) => {
@@ -437,10 +459,12 @@ try {
   await press('Drawing tools');
   await press('Trend line');
   await drag([0.4, 0.3], [0.6, 0.42]);
+  await savedDrawings();
   await press('Box'); // two clicks
   await page.mouse.click(...spot(0.65, 0.35));
   await page.mouse.move(...spot(0.7, 0.4), { steps: 3 });
   await page.mouse.click(...spot(0.75, 0.45));
+  await savedDrawings();
   await press('Price level');
   await page.mouse.click(...spot(0.3, 0.5));
   let { DFLI: list } = await drawn();
@@ -478,6 +502,7 @@ try {
   await page.waitForFunction((s) => document.querySelector(`${s} [aria-label="Delete all drawings"]`)?.disabled === false, {}, CHART);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-live-price]`);
+  await savedDrawings();
   assert.equal((await drawn()).DFLI.length, 3, 'kept on this device');
 
   // A note: written, left alone by a chart that moves, dragged, edited and kept.
@@ -490,12 +515,16 @@ try {
   await page.keyboard.type('Failed twice');
   await page.keyboard.press('Enter');
   await page.waitForSelector(`${CHART} [data-note]`);
-  const left = await note();
-  assert(left.w < 150 && left.h < 40, `its box fits its words: ${left.w} x ${left.h}`);
+  const placed = await note();
+  assert(placed.w < 150 && placed.h < 40, `its box fits its words: ${placed.w} x ${placed.h}`);
   const from = await newest();
   await drag([0.6, 0.6], [0.5, 0.6]);
-  await page.waitForFunction((s, x) => document.querySelector(`${s} [data-part="over"]`).style.getPropertyValue('--last-x') !== x, {}, CHART, from);
-  assert.deepEqual(await note(), left, 'the chart moved and the note did not');
+  // As far as the newest candle went, however far the chart lets itself be moved.
+  await page.waitForFunction((s, was, x) => {
+    const moved = parseFloat(document.querySelector(`${s} [data-part="over"]`).style.getPropertyValue('--last-x')) - was;
+    return Math.abs(moved) > 20 && Math.abs(document.querySelector(`${s} [data-note]`).getBoundingClientRect().x - x - moved) < 3;
+  }, {}, CHART, parseFloat(from), placed.x);
+  const left = await note();
   await page.mouse.move(left.x + 15, left.y + 12);
   await page.mouse.down();
   await page.mouse.move(left.x + 75, left.y + 52, { steps: 6 });
@@ -506,24 +535,27 @@ try {
   await page.keyboard.type(', now under VWAP');
   await shot(page, 'live-chart-note');
   await page.mouse.click(...spot(0.7, 0.6)); // leaving it keeps it
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.drawings')).DFLI[3]?.text === 'Failed twice, now under VWAP');
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings')).accounts)[0].lists.DFLI[3]?.text === 'Failed twice, now under VWAP');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction((s) => document.querySelector(`${s} [data-note]`)?.textContent === 'Failed twice, now under VWAP', {}, CHART);
-  // In another size of window, and beside a second chart, it has the same place in proportion, and comes back to where it was.
-  const within = () => page.$eval(`${CHART} [data-note]`, (e, s) => { const r = e.getBoundingClientRect(), c = document.querySelector(s).getBoundingClientRect(); return [(r.x - c.x) / c.width, (r.y - c.y) / c.height].map((n) => Math.round(n * 100)); }, CHART);
-  const held = await within(), { width, height } = page.viewport();
-  await page.setViewport({ width: width + 140, height: height + 90 });
-  await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width > w + 40, {}, CHART, place.w);
-  assert.deepEqual(await within(), held, 'only a hand moves a note');
-  await page.setViewport({ width, height });
-  await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.w);
-  const alone = await note();
-  await push('Two stocks side by side');
-  await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width < w * 0.6, {}, CHART, place.w);
-  assert.deepEqual(await within(), held, 'the same place beside a second chart');
-  await push('Close this chart');
-  await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.w);
-  assert.deepEqual(await note(), alone, 'and back where it was');
+  const held = await note(), noted = async () => Object.values(await page.evaluate(() => JSON.parse(localStorage.getItem('liveChart.drawings')).accounts))[0].lists.DFLI[3].at;
+  const spotted = await noted();
+  assert(spotted.t > 0 && spotted.price > 0, 'it is kept by time and price');
+  // An older note, held by its place in the window, gets the time and price of where it stands.
+  await page.evaluate(() => {
+    const all = JSON.parse(localStorage.getItem('liveChart.drawings')), own = Object.values(all.accounts)[0], one = own.lists.DFLI[3];
+    const c = document.querySelector('[data-live-chart] [data-note]'), r = c.getBoundingClientRect(), o = c.parentElement.getBoundingClientRect();
+    const old = { ...one, x: r.x - o.x, y: r.y - o.y, of: { w: o.width, h: o.height } };
+    delete old.at;
+    own.lists.DFLI[3] = old;
+    own.changes = [{ symbol: 'DFLI', id: old.id, drawing: old, revision: crypto.randomUUID() }];
+    localStorage.setItem('liveChart.drawings', JSON.stringify(all));
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${CHART} [data-note][data-t]`);
+  const stood = await note();
+  assert(Math.abs(stood.x - held.x) < 12 && Math.abs(stood.y - held.y) < 12, `an older note stays where it was: ${JSON.stringify([held, stood])}`);
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings')).accounts)[0].changes.length === 0);
   // The bin, while a note is being written, throws away that note and nothing else.
   const drawn4 = await drawn();
   await press('Drawing tools');
@@ -534,6 +566,88 @@ try {
   await press('Delete this drawing');
   await page.waitForFunction((s) => !document.querySelector(`${s} textarea`), {}, CHART);
   assert.deepEqual(await drawn(), drawn4, 'the others are all still there');
+
+  // A fresh device sees the level, and later sees that it was deleted.
+  const freshDevice = async () => {
+    await savedDrawings();
+    await page.evaluate(() => localStorage.clear());
+    const loaded = page.waitForResponse((r) => r.url().includes('/live-chart/drawings?symbols=DFLI') && r.ok());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const { drawings } = await (await loaded).json();
+    await page.waitForSelector(`${CHART} [data-live-price]`);
+    return drawings.DFLI;
+  };
+  assert((await freshDevice()).some(({ id }) => id === level.id));
+  await page.waitForSelector(`${CHART} [data-note]`);
+  assert((await drawn()).DFLI.some(({ id }) => id === level.id));
+  await press('Drawing tools');
+  await press('Delete all drawings');
+  assert.deepEqual((await drawn()).DFLI, []);
+  assert.deepEqual(await freshDevice(), []);
+  assert.deepEqual((await drawn()).DFLI ?? [], []);
+  // A reload restores the server's line. Only an actual sound start counts.
+  say({ crossing: 4.12 });
+  await shown(page, '4.120');
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  await page.mouse.click(...spot(0.55, 0.38), { button: 'right' });
+  await page.waitForSelector(CHART + ' [role="menuitem"]');
+  assert.equal(await page.$eval(CHART + ' [role="menuitem"]', (e) => e.textContent), 'Alert');
+  await page.click(CHART + ' [role="menuitem"]');
+  await page.mouse.move(...spot(0.55, 0.49));
+  await page.waitForSelector('[data-alert-line="preview"]');
+  await page.mouse.click(...spot(0.55, 0.49));
+  await page.waitForSelector(`${line}:not([data-saving])`);
+  const armed = await page.$eval(line, (e) => ({ id: e.dataset.alertLine, price: Number(e.textContent) }));
+  assert.notEqual(armed.price, 4.12);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-alert-line="' + armed.id + '"]');
+  await page.evaluate(() => {
+    window.rings = 0;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      if (this.frequency.value === 659 || this.frequency.value === 440) window.rings++;
+      return start.apply(this, args);
+    };
+  });
+  await page.keyboard.press('Shift');
+  say({ crossing: armed.price > 4.12 ? armed.price + 0.1 : armed.price - 0.1 });
+  // The fixture has no live channel. Coming back asks the signed-in route.
+  await page.waitForFunction(() => {
+    if (document.querySelector('[data-price-alert]')) return true;
+    window.dispatchEvent(new Event('focus'));
+    return false;
+  }, { polling: 1500 });
+  assert.match(await page.$eval('[data-price-alert]', (e) => e.textContent), /DFLI reached .*Now .* ET/);
+  await page.waitForFunction(() => window.rings === 1);
+  await page.evaluate(() => window.dispatchEvent(new Event('chart-alert')));
+  await page.waitForSelector(line, { hidden: true });
+  const closed = page.waitForResponse((r) => r.url().endsWith('/live-chart/alerts') && r.request().method() === 'PATCH' && r.ok());
+  await page.click('[aria-label="Close price alert"]');
+  await closed;
+  assert.equal(await page.evaluate(() => window.rings), 1);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const { me, fired } = await page.evaluate(async () => (await fetch('/api/chat/live-chart/alerts')).json());
+  assert.deepEqual(fired, []);
+  await page.waitForSelector(CHART + ' [data-live-price]');
+  assert.equal(await page.$('[data-price-alert]'), null);
+  // Beside several cards an alert is heard and shown too, and leads to its chart.
+  say({ crossing: 4.12 });
+  await shown(page, '4.120');
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  assert.equal(await page.evaluate(async (body) => (await fetch('/api/chat/live-chart/alerts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, { me, id: crypto.randomUUID(), symbol: 'DFLI', price: 4.3 }), 200);
+  await page.goto(`${base}/chat/dual`, { waitUntil: 'domcontentloaded' });
+  say({ crossing: 4.5 });
+  await page.waitForFunction(() => {
+    if (document.querySelector('[data-price-alert]')) return true;
+    window.dispatchEvent(new Event('focus'));
+    return false;
+  }, { polling: 1500 });
+  assert.equal(await page.$eval('[data-price-alert]', (e) => { const r = e.getBoundingClientRect(); return r.width > 200 && r.right <= innerWidth && r.top >= 0 && e.contains(document.elementFromPoint(r.x + 30, r.y + r.height / 2)); }), true, 'the pop-up is on top');
+  await shot(page, 'live-chart-alert-dual');
+  await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('[data-price-alert] button')]);
+  assert.match(page.url(), /\/chat\?page=live-chart/);
+  await page.waitForSelector(`${CHART} [data-live-price]`);
+  say({ crossing: null });
   await context.close();
 
   // 9. Members: with the Inner Circle, and with the club alone.

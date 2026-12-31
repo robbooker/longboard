@@ -331,6 +331,9 @@ export function useAblyRoomEvents(
         setDirect(live ? "live" : starting ? "pending" : "down");
       };
       if (dmChannel) {
+        void dmChannel.subscribe("chart-alert", () => {
+          if (active()) window.dispatchEvent(new Event("chart-alert"));
+        }).catch(() => {});
         dmChannel.on((change) => {
           if (!active()) return;
           // Attached again without Ably's continuity: signals may have been lost, so read again.

@@ -415,6 +415,15 @@ describe("the real repo", { timeout: 30_000 }, () => {
       for (const entry of area.allowed) expect(entry.reason, JSON.stringify(entry)).toBeTruthy();
     }
   });
+  it("keeps price alerts and their early styles private to the chat page", () => {
+    const chart = checkAreaWalls({ root, config }).areas.find((area: { id: string }) => area.id === "live-chart");
+    expect(chart.public.map((entry: { file: string }) => entry.file)).toEqual([
+      "components/chat/liveChart/LiveChart.tsx", "components/chat/liveChart/PriceAlerts.tsx", "components/chat/liveChart/LiveChart.module.css",
+      "lib/liveChart/access.ts", "lib/liveChart/link.ts",
+    ]);
+    for (const entry of chart.public.slice(1, 3)) expect(entry.onlyFrom).toEqual(["components/chat/PublicChat.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"]);
+  });
+
 
   it("Membership and Billing: the Stripe and member files are inside, and the ways in are lib/memberAccess.ts and five named side windows", () => {
     const result = checkAreaWalls({ root, config });

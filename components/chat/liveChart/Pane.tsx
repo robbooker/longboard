@@ -7,6 +7,8 @@ import type { Kind, Point } from "@/lib/liveChart/drawings";
 import { chartPage, linkedChart } from "@/lib/liveChart/link";
 import { attachCardSwipe } from "../cards/cardStackExtras";
 import { handDrawings, type Drawn } from "./draw";
+import { AlertMenu, Bell, type Menu } from "./AlertMenu";
+import type { AlertHooks, Level } from "./alertLines";
 import Notes, { type Pen } from "./Notes";
 import { pictureOf, pngOf, type Named } from "./picture";
 import { hours, long, MARKS, plushEdge, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
@@ -17,7 +19,7 @@ type Now = { price: number; sma: number | null; daily: number | null; vwap: numb
 type Shown = Record<Study, boolean>;
 /** The candle being read: under the pointer, or held by a tap or the buttons. */
 type Reading = { candle: Candle; /** The volume of the candle before it. */ before: number | null; held: boolean };
-type Hooks = { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void; write: (at: Point) => void };
+type Hooks = AlertHooks & { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void; write: (at: Point) => void; redrawn: () => void };
 const RETRY_MS = 5_000;
 /** The Willy strip is never lower than this, and never takes the candles under this share of the height. */
 const STRIP_MIN = 64, CANDLE_SHARE = 0.47;
@@ -261,7 +263,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     floor: () => box.clientHeight - scale.height() - scene.volume - scene.strip,
     colors: () => ({ line: scene.colors.draw, back: scene.colors.back }),
     digits: () => scene.digits,
-    write: hooks.write,
+    write: hooks.write, redrawn: hooks.redrawn, levels: hooks.levels, menu: hooks.menu, error: hooks.error,
   }, hooks.drawn);
   const moved = (event: MouseEventParams<Time>) => {
     const at = index(event);
@@ -751,6 +753,27 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
   const [status, setStatus] = useState<Status>({ state: "connecting", at: null });
   const [reading, setReading] = useState<Reading | null>(null);
   const [away, setAway] = useState(false);
+  const [levels, setLevels] = useState<Level[]>([]);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [failure, setFailure] = useState("");
+  useEffect(() => {
+    if (!failure) return;
+    const timer = setTimeout(() => setFailure(""), 5000);
+    return () => clearTimeout(timer);
+  }, [failure]);
+  useEffect(() => {
+    if (place !== "page") return;
+    const open = (event: Event) => {
+      const next = symbolOf(String((event as CustomEvent).detail));
+      if (!next) return;
+      setSymbol(next);
+      const url = new URL(window.location.href);
+      url.searchParams.set("page", "live-chart");
+      window.history.replaceState(window.history.state, "", url);
+    };
+    window.addEventListener("liveChart.open", open);
+    return () => window.removeEventListener("liveChart.open", open);
+  }, [place]);
   const [drawing, setDrawing] = useState(false);
   const [drawn, setDrawn] = useState<Drawn>({ tool: null, picked: null, count: 0, back: false });
   const pen = useRef<Pen>(null);
@@ -831,8 +854,9 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
       const chart = (made.current = makeChart(symbol, element, library, {
         read: (next) => setReading((before) => (before && next && same(before.candle, next.candle) && before.held === next.held && before.before === next.before ? before : next)),
         away: setAway,
-        drawn: setDrawn,
+        drawn: setDrawn, levels: setLevels, menu: setMenu, error: setFailure,
         write: (at) => pen.current?.write(at),
+        redrawn: () => pen.current?.place(),
       }, chosen.current, shaded.current));
       const watching = (watch.current = watchChart(symbol, wanted.current, {
         draw(data, change) {
@@ -877,7 +901,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
   const readKeys = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") made.current?.step(event.key === "ArrowLeft" ? -1 : 1);
-    else if (event.key === "Escape" && reading?.held) made.current?.release();
+    else if (event.key === "Escape" && reading?.held && !drawn.tool && !drawn.alert) made.current?.release();
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -889,7 +913,8 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
   const at = now && (read ? { ...read, volume: read.v, before: reading!.before } : now);
   const counted = !now ? null : read ? read.t : now.counted !== now.at ? now.counted : null;
   /** One drawing is picked, or a note is being written: the bin is for that one. */
-  const one = writing || drawn.picked !== null;
+  const one = writing || drawn.picked !== null || !!drawn.alert;
+  const bin = drawn.alert ? "Remove alert" : one ? "Delete this drawing" : "Delete all drawings";
   const isLong = long(drawnFrame ?? frame);
   const lines: Named[] = !at ? [] : [
     ...(isLong ? [] : [{ id: "vwap", name: "VWAP", value: money(at.vwap) }]),
@@ -927,13 +952,20 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
           <span className={s.tag} data-part="pivot"><small>Pivot</small>{now && money(now.pivot)}</span>
           <span className={s.tag} data-part="price"><span>{now && money(now.price)}</span>{now && status.state !== "closed" && <Left frame={drawnFrame ?? frame} time={() => watch.current?.time() ?? Date.now()} />}</span>
         </div>
+        {levels.map(({ id, y, text, picked, saving }) => (
+          <div key={id} className={s.alertLine} data-alert-line={id} data-picked={picked || undefined} data-saving={saving || undefined} style={{ top: y }}>
+            <Bell /><b>{text}</b>
+          </div>
+        ))}
         <div data-colors hidden>
           {["up", "down", "shade", "text", "back", "muted", "line", "sma", "daily", "vwap", "ema", "breach", "deep", "day", "draw", "pre", "post"].map((name) => <i key={name} data-color={name} />)}
         </div>
         {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol} at ${frameName(frame)}. Check the symbol, or try a longer time frame.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
         {waiting && <p className={s.note} role="status">{trouble ? "The chart could not load. Trying again." : `Loading ${frameName(frame)}`}</p>}
       </div>
-      {now && <Notes key={symbol} ref={pen} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}
+      {menu && <AlertMenu menu={menu} />}
+      {failure && <p className={s.note} role="alert">{failure}</p>}
+      {now && <Notes key={symbol} ref={pen} chart={() => made.current?.hand} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}
       <div className={s.head} data-part="head">
         <header ref={title} className={s.top}>
           <SymbolPicker symbol={symbol} pick={setSymbol} />
@@ -956,10 +988,11 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
             {drawing && TOOLS.map(([kind, name]) => (
               <button key={kind} type="button" aria-label={name} title={name} aria-pressed={drawn.tool === kind} onClick={() => made.current?.hand.take(drawn.tool === kind ? null : kind)}><Icon name={kind} /></button>
             ))}
+            {drawing && <button type="button" aria-label="Alert" title="Alert" aria-pressed={drawn.tool === "alert"} onClick={() => made.current?.hand.take(drawn.tool === "alert" ? null : "alert")}><Bell /></button>}
             {drawing && <button type="button" aria-label="Undo" title="Undo" disabled={!drawn.back} onClick={() => made.current?.hand.undo()}><Icon name="undo" /></button>}
             {(drawing || one) && (
               // While a note is written the press must not take the keyboard from it: that would finish it, and the bin would then mean all of them.
-              <button type="button" aria-label={one ? "Delete this drawing" : "Delete all drawings"} title={one ? "Delete this drawing" : "Delete all drawings"} disabled={!drawn.count && !writing}
+              <button type="button" aria-label={bin} title={bin} disabled={!drawn.count && !writing && !drawn.alert}
                 onMouseDown={(event) => { if (writing) event.preventDefault(); }} onClick={() => { if (!pen.current?.drop()) made.current?.hand.remove(); }}><Icon name="bin" /></button>
             )}
           </div>

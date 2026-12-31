@@ -225,6 +225,7 @@ export class ChatUpdateCoordinator {
   directHealthReset() {
     this.directHealth.reset();
   }
+  signalsLive() { return this.directSignals; }
   directHealthy() {
     return this.directHealth.healthy;
   }

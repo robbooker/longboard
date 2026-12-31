@@ -24,6 +24,7 @@ import DmInboxCard from "./cards/DmInboxCard";
 import ChatProfileSettings from "./ChatProfileSettings";
 import ChatAppControls from "./ChatAppControls";
 import MultiViewHelp from "./MultiViewHelp";
+const PriceAlerts = dynamic(() => import("./liveChart/PriceAlerts"), { ssr: false });
 const LiveVideoCard = dynamic(() => import("./cards/LiveVideoCard"), { ssr: false });
 // Card stacks: the "What do you want here?" box, fetched when a pane first shows its new card page.
 const NewCardBox = dynamic(() => import("./cards/QuadNewCardBox"), { ssr: false });
@@ -38,6 +39,7 @@ import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
 import { noteFeature } from "@/lib/chatUsage";
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
 import publicStyles from "./PublicChat.module.css";
+import "./liveChart/LiveChart.module.css";
 import { BigNewsLater } from "./BigNewsLater";
 import styles from "./QuadChat.module.css";
 
@@ -394,6 +396,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
           viewingRooms={[...paneRooms, ...videoRooms]}
           allowedRooms={props.allowedRooms}
         />
+      )}
+      {member && props.accountId && choices.some((c) => c.app === "live-chart") && (
+        <PanelErrorBoundary name="Price alerts" variant="floating"><PriceAlerts key={props.accountId} me={props.accountId} /></PanelErrorBoundary>
       )}
       <header data-news-header className={styles.toolbar}>
         {juniper ? (

@@ -137,6 +137,7 @@ import { useReplyNavigation } from "./hooks/useReplyNavigation";
 import { TourLauncher, useTour } from "./tour/useTour";
 import { BigNewsLater } from "./BigNewsLater";
 import styles from "./PublicChat.module.css";
+import "./liveChart/LiveChart.module.css";
 import { useRoomAdmin } from "./room/useRoomAdmin";
 import type { ActionState, IdentityStatus } from "./room/types";
 import { getChatTextSize, setChatTextSize } from "./room/useChatTextSize";
@@ -225,6 +226,7 @@ const TradingDesk = dynamic(() => import("./tradingDesk/TradingDesk"), { ssr: fa
 // Tasks (whoever the server lists it for), downloaded only when it opens.
 // #528: Gainer Balloons; its 3D scene (three.js) is a further download made only once it is open.
 const GainerBalloons = dynamic(() => import("./balloons/GainerBalloons"), { ssr: false });
+const PriceAlerts = dynamic(() => import("./liveChart/PriceAlerts"), { ssr: false });
 const LiveChart = dynamic(() => import("./liveChart/LiveChart"), { ssr: false });
 const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { ssr: false });
 const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: false });
@@ -4956,6 +4958,11 @@ export default function PublicChat(props: PublicChatProps) {
                     onOpenSuperstar={openSuperstarPage}
                     onOpenClubAlert={openChatClubAlertTarget}
                   />
+                  </PanelErrorBoundary>
+                )}
+                {!props.popout && member && props.accountId && props.apps?.includes("live-chart") && (
+                  <PanelErrorBoundary name="Price alerts" variant="floating">
+                    <PriceAlerts key={props.accountId} me={props.accountId} open={() => openChatPage(LIVE_CHART_PAGE)} />
                   </PanelErrorBoundary>
                 )}
                 {helperEnabled && helperMounted && (
