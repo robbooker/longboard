@@ -2,7 +2,6 @@
 // Gate: canConnectTradeZero(auth) — returns the same 404 as the Trading Desk for everyone else.
 import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
-import { appOrigin } from "@/lib/chatOrigins";
 import {
   TRADEZERO_STATE_COOKIE,
   TRADEZERO_STATE_TTL_MS,
@@ -42,9 +41,9 @@ export async function GET(request: NextRequest) {
   }
 
   // TradeZero sends people back to the one address registered with it, and the state cookie below
-  // must be there. On the app's other address, open the desk at the registered one instead.
-  const registered = appOrigin(new URL(config.redirectUri).origin);
-  if (registered && appOrigin(request.nextUrl.origin) && request.nextUrl.origin !== registered) {
+  // must be there. On the app's newer address, open the desk at the registered one instead.
+  const registered = new URL(config.redirectUri).origin;
+  if (request.nextUrl.origin === "https://app.robbooker.com" && registered !== request.nextUrl.origin) {
     return new NextResponse(null, {
       status: 303,
       headers: { Location: `${registered}/chat?page=trading-desk`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
