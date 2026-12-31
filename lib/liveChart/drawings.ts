@@ -1,14 +1,14 @@
-// What is put on the live chart by hand: trend lines, price levels, boxes and text notes. A shape is
+// What is put on the live chart by hand: trend lines, arrows, price levels, boxes and text notes. A shape is
 // held by time and price, so it stays on its candles as the chart moves. A note is held by its place
 // in the chart's window, so it stays where it was left until someone moves it. Each stock has its
 // own, kept on this device and shared by every chart open on it.
 import { MINUTE } from "./bars";
 
-export const SHAPES = ["line", "level", "box"] as const;
+export const SHAPES = ["line", "arrow", "level", "box"] as const;
 /** The longest a note can be. */
 export const NOTE_LENGTH = 500;
 export type Spot = { t: number; price: number };
-/** A level uses only the price of `a`. */
+/** A level uses only the price of `a`. An arrow points at `b`. */
 export type Shape = { id: string; kind: (typeof SHAPES)[number]; a: Spot; b: Spot };
 /** `x` and `y` are pixels from the chart's top left corner, and `w` the widest its box may be, so nothing but a hand changes where it stands. */
 export type Note = { id: string; kind: "text"; text: string; x: number; y: number; w: number };
@@ -61,10 +61,19 @@ export function gripAt(kind: Shape["kind"], p: Point, a: Point, b: Point, reach:
   if (kind === "level") return Math.abs(p.y - a.y) <= reach ? "all" : null;
   if (far(p, a) <= reach + 2) return "a";
   if (far(p, b) <= reach + 2) return "b";
-  if (kind === "line") return fromLine(p, a, b) <= reach ? "all" : null;
+  if (kind === "line" || kind === "arrow") return fromLine(p, a, b) <= reach ? "all" : null;
   // A box is taken by its edges, so that what is inside it can still be read and moved.
   const c = { x: b.x, y: a.y }, d = { x: a.x, y: b.y };
   return Math.min(fromLine(p, a, c), fromLine(p, c, b), fromLine(p, b, d), fromLine(p, d, a)) <= reach ? "all" : null;
+}
+
+/** An arrow's head: its tip and its two back corners, `size` long. On an arrow shorter than two heads it shrinks. Null: no length yet, so nowhere to point. */
+export function arrowHead(a: Point, b: Point, size: number): [Point, Point, Point] | null {
+  const length = far(a, b);
+  if (!length) return null;
+  const long = Math.min(size, length / 2), dx = (b.x - a.x) / length, dy = (b.y - a.y) / length, half = long * 0.45;
+  const back = { x: b.x - dx * long, y: b.y - dy * long };
+  return [b, { x: back.x - dy * half, y: back.y + dx * half }, { x: back.x + dy * half, y: back.y - dx * half }];
 }
 
 const KEPT = "liveChart.drawings";

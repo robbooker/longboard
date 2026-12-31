@@ -257,6 +257,13 @@
 @media (prefers-reduced-motion: reduce) {
   .over[data-ease] :is(.bead, .thread, .tag), .chart button, .tools { transition: none; }
 }
+/* All eight drawing buttons fit beside a phone's price scale. */
+@media (pointer: coarse) {
+  @container (max-width: 560px) {
+    .draw { gap: 0; flex-wrap: wrap; }
+    .chart .draw button { width: 35px; min-width: 35px; }
+  }
+}
 /* A small card or a phone: the two extra numbers go; nothing gets smaller. */
 @container (max-width: 560px) {
   .head { top: 8px; left: 8px; right: calc(var(--axis, 60px) + 4px); gap: 6px; }

@@ -475,6 +475,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
 const ICONS = {
   pencil: "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1zM14.5 6.5l3 3",
   line: "M6.5 17.5l11-11M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  arrow: "M5.5 18.5l13-13M10 5.5h8.5V14",
   level: "M3 12h6M15 12h6M12 14.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z",
   box: "M5 6.5h14v11H5z",
   text: "M5 8V5h14v3M12 5v14M9 19h6",
@@ -486,7 +487,7 @@ const ICONS = {
   bin: "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 11v5M13.7 11v5",
 } as const;
 const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
-const TOOLS: [Kind, string][] = [["line", "Trend line"], ["level", "Price level"], ["box", "Box"], ["text", "Text"]];
+const TOOLS: [Kind, string][] = [["line", "Trend line"], ["arrow", "Arrow"], ["level", "Price level"], ["box", "Box"], ["text", "Text"]];
 
 /** Today's gainers so far, A to Z, asked for each time the symbol box opens. The last answer shows meanwhile. */
 function useGainers(open: boolean) {

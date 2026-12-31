@@ -448,7 +448,19 @@ try {
   assert.equal((await drawn()).DFLI.length, 2, 'the picked one is deleted');
   await press('Undo');
   assert.equal((await drawn()).DFLI.length, 3);
+  // An arrow, from its tail to its tip; then the tip alone is dragged.
+  await press('Arrow');
+  await drag([0.45, 0.62], [0.55, 0.52]);
+  const arrow = (await drawn()).DFLI[3];
+  assert.equal(arrow.kind, 'arrow');
+  assert(arrow.b.t > arrow.a.t && arrow.b.price > arrow.a.price, 'it points up to the right');
   await shot(page, 'live-chart-drawings');
+  await drag([0.55, 0.52], [0.55, 0.58]);
+  const turned = (await drawn()).DFLI[3];
+  assert.deepEqual(turned.a, arrow.a, 'the tail stays');
+  assert(turned.b.price < arrow.b.price, 'the tip moved');
+  await press('Delete this drawing');
+  assert.equal((await drawn()).DFLI.length, 3);
   assert((await picture()).drawings > 1000, 'the drawings are in the picture');
   await change('abcd');
   await page.waitForFunction((s) => Number(document.querySelector(`${s} [data-live-price]`)?.textContent) > 200, {}, CHART);
@@ -539,9 +551,9 @@ try {
     const area = await ivy.$eval(CHART, (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
     const at = (x, y) => [area.x + x * area.w, area.y + y * area.h];
     await click('Drawing tools');
-    await click('Trend line');
-    await ivy.mouse.click(...at(0.24, 0.52));
-    await ivy.mouse.click(...at(0.86, 0.3));
+    await click('Arrow');
+    await ivy.mouse.click(...at(0.58, 0.58));
+    await ivy.mouse.click(...at(0.8, 0.4));
     await click('Text');
     await ivy.mouse.click(...at(0.52, 0.6));
     await ivy.waitForSelector(`${CHART} textarea`);
