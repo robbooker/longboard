@@ -572,6 +572,20 @@ try {
     price(3.452);
     await shown(ivy, '3.452');
     await shot(ivy, 'whats-new-computer');
+    await click('Drawing tools');
+    await ivy.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Watchlist')).click());
+    for (const symbol of ['DFLI', 'ABCD']) {
+      await ivy.click('[aria-label="Add a symbol"]');
+      await ivy.keyboard.type(symbol);
+      await ivy.keyboard.press('Enter');
+      await ivy.waitForSelector(`[data-watch="${symbol}"]`);
+    }
+    await click('Two stocks side by side');
+    await ivy.waitForFunction((s) => document.querySelectorAll(`${s} [data-live-price]`).length === 2, {}, CHART);
+    await ivy.waitForFunction(() => /\d/.test(document.querySelector('[data-watch="ABCD"] span')?.textContent ?? ''));
+    await shot(ivy, 'whats-new-two');
+    await ivy.evaluate(() => localStorage.removeItem('liveChart.split'));
+    await ivy.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Minimize the watchlist').click());
     await ivy.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await ivy.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
     await ivy.waitForSelector(`${CHART} [data-live-price]`, { visible: true });
