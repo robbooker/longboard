@@ -93,6 +93,8 @@
         "app/api/chat/club/**",
         "app/api/chat/superstar/**",
         "app/api/chat/free-willy/**",
+        "app/api/chat/big-trades/**",
+        "lib/bigTrades/**",
         "app/api/cron/stock-club/**",
         "app/api/cron/club-monday-reminders/**",
         "app/api/admin/club-monday-reminders/**",

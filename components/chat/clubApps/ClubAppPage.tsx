@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BIG_TRADES, FREE_WILLY, PROJECT_5K } from "@/content/bscOfferCopy";
+import { FREE_WILLY, PROJECT_5K } from "@/content/bscOfferCopy";
 import type { ClubAppId } from "@/lib/clubApps";
+import BigTrades from "./BigTrades";
+import Header from "./Header";
 import styles from "./ClubAppPage.module.css";
 
 type CodeState = { kind: "loading" } | { kind: "denied" } | { kind: "error" } | { kind: "ready"; code: string };
@@ -18,24 +20,14 @@ export type ClubAppPageProps = {
  * Every word on these pages comes from content/bscOfferCopy.ts.
  */
 export default function ClubAppPage({ app, compact = false }: ClubAppPageProps) {
+  // Its issues open as pages of their own, so it draws its own scrolling page.
+  if (app === "big-trades") return <BigTrades compact={compact} />;
   return (
     <div className={`${styles.page} ${compact ? styles.compact : ""}`} data-club-app={app}>
       <div className={styles.inner}>
-        {app === "free-willy" ? <FreeWilly /> : app === "project-5k" ? <Project5k /> : <BigTrades />}
+        {app === "free-willy" ? <FreeWilly /> : <Project5k />}
       </div>
     </div>
-  );
-}
-
-function Header({ kicker, title, lede, coming = false }: { kicker: string; title: string; lede: string; coming?: boolean }) {
-  return (
-    <header className={styles.header}>
-      <p className={coming ? `${styles.kicker} ${styles.coming}` : styles.kicker} data-club-app-kicker>
-        {kicker}
-      </p>
-      <h1 className={styles.title}>{title}</h1>
-      <p className={styles.lede}>{lede}</p>
-    </header>
   );
 }
 
@@ -168,18 +160,6 @@ function Project5k() {
         {PROJECT_5K.when}
       </p>
       <p className={styles.note}>{PROJECT_5K.note}</p>
-    </>
-  );
-}
-
-function BigTrades() {
-  return (
-    <>
-      <Header kicker={BIG_TRADES.kicker} title={BIG_TRADES.title} lede={BIG_TRADES.lede} coming />
-      <p className={styles.when} data-club-app-when>
-        {BIG_TRADES.when}
-      </p>
-      <p className={styles.note}>{BIG_TRADES.note}</p>
     </>
   );
 }

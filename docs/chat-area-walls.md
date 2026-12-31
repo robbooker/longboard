@@ -137,7 +137,7 @@ club apps (Free Willy, The $5,000 Project, Big Trades) and Superstar Shorts.
 Lives in: `lib/stockClub*`, `lib/club/`, `lib/chatClub*`, `lib/clubApps*`, `lib/superstarShorts*`,
 `lib/freeWilly*`, `components/chat/StockClub*`, `components/chat/clubApps/`,
 `components/chat/superstar/`, `app/api/chat/club/`, `app/api/chat/superstar/`,
-`app/api/chat/free-willy/`, `app/api/cron/stock-club/`, `app/api/cron/club-monday-reminders/`,
+`app/api/chat/free-willy/`, `app/api/chat/big-trades/`, `lib/bigTrades/`, `app/api/cron/stock-club/`, `app/api/cron/club-monday-reminders/`,
 `app/api/admin/club-monday-reminders/`, `app/api/admin/stock-club-alerts/`, `app/api/club/`,
 `app/admin/club-monday-reminders/`, `app/admin/stock-club-alerts/`, `app/chat/superstar/`,
 `app/chat/club-journal/`, `scripts/club/`.

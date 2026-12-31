@@ -579,6 +579,8 @@ export const TESTS = [
   { name: 'chat-tv-home', area: 'tv', timeout: 360 },
   // Booker Stock Club apps: Free Willy (steps, code, Copy code), The $5,000 Project and Big Trades in Apps, Quad, phone.
   { name: 'chat-club-apps', area: 'club', timeout: 300 },
+  // Big Trades: the issue list, one issue and back, an unreleased issue for admins only, no access without Inner Circle.
+  { name: 'chat-big-trades', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300 },
   // Signed out at /chat?page=free-willy: the sign-in page keeps the page, and signing in lands on Free Willy
   // (1280 and 390 wide); a made-up or off-site page is dropped; no page is as before.
   { name: 'chat-login-keeps-page', timeout: 300 },
