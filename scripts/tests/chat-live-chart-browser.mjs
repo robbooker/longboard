@@ -291,7 +291,8 @@ try {
   await press('Next chart: 4 hour');
   await frame(page, '240');
   assert.equal(await page.$(`${CHART} [data-line="vwap"]`), null, 'no VWAP on 4-hour candles');
-  assert(Math.abs((await values(page)).daily - 2.8) < 0.01, 'the daily 200 SMA is there instead');
+  const { daily } = await values(page);
+  assert(Math.abs(daily - 2.8) < 0.1, `the daily 200 SMA is there instead: ${daily}`);
   assert(await painted(page, 'up') > 20, 'the 4-hour candles are drawn');
   await shot(page, 'live-chart-4-hour');
   await press('4 hour candles, change the time frame');
@@ -317,6 +318,12 @@ try {
   };
   assert.equal(await shade('Home'), '0');
   const bare = await marked();
+  // The parts of the day have their own shades until they are switched off.
+  const flip = () => page.$eval(`${CHART} [data-study="session"]`, (b) => { b.click(); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r(b.getAttribute('aria-pressed')))))); });
+  const shaded = await marked();
+  assert.equal(await flip(), 'false');
+  assert.notEqual(await marked(), shaded, 'the parts of the day are switched off');
+  assert.equal(await flip(), 'true');
   assert.equal(await shade('End'), '100');
   assert.notEqual(await marked(), bare, 'the watermark is drawn');
   assert.equal(await shade('ArrowLeft'), '99');

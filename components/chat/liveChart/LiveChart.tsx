@@ -10,7 +10,7 @@ import { attachCardSwipe } from "../cards/cardStackExtras";
 import { handDrawings, type Drawn } from "./draw";
 import Notes, { type Pen } from "./Notes";
 import { pictureOf, pngOf, type Named } from "./picture";
-import { long, MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
+import { hours, long, MARKS, plushEdge, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
 import s from "./LiveChart.module.css";
 
 /** `counted` is the newest candle with volume: the candle still being made has none until its first minute is finished. */
@@ -134,8 +134,12 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
 
   const black: Rgb = [0, 0, 0];
   const scene: Scene = {
-    colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, daily: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black },
+    colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, daily: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black, pre: black, post: black },
     dark: false, font: "sans-serif", fontSize: 11, digits: 2, watermark: { symbol, shade: shade / 100 }, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
+    edge: () => {
+      const last = shown[Math.min(shown.length - 1, Math.floor(scale.getVisibleLogicalRange()?.to ?? 0))];
+      return last ? hours(last.t, scene.frame) : 0;
+    },
   };
   const chart = createChart(box, {
     autoSize: true,
@@ -164,6 +168,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
       return { ...info, priceRange: { minValue: low, maxValue: high } };
     },
   });
+  series.attachPrimitive(plushEdge(scene));
   /** A 4-hour chart has a few candles a day: too few for a VWAP that starts again each day. It has the daily 200 SMA instead. */
   const studies = (): Shown => ({ ...on, vwap: on.vwap && !long(scene.frame), daily: on.daily && long(scene.frame) });
   let shown: Candle[] = [];
@@ -823,6 +828,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
     { id: "ema", name: "9 EMA", value: money(at.ema) },
     { id: "pivot", name: "Monthly pivot", value: money(now!.pivot) },
     { id: "missed", name: "Missed pivots" },
+    ...(isLong ? [] : [{ id: "session", name: "Market hours" }]),
   ];
   const parts: Named[] = !at ? [] : [
     { id: "volume", name: "Volume", value: compact.format(at.volume), more: [times(at.rvol) && `${times(at.rvol)} average`, counted !== null && clock.format(counted)].filter(Boolean).join(", ") },
@@ -837,7 +843,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
     const { drawing, scene } = made.current!.shot(), length = frameName(drawnFrame ?? frame), time = Date.now();
     const seen = ({ id }: Named) => on[id as Study];
     const title = { symbol, frame: length, price: money(now!.price), when: `${dated.format(time)}, ${clock.format(time)} ET` };
-    return { picture: pngOf(pictureOf(plot.current!.closest("section")!, drawing, scene, title, lines.filter(seen), parts.filter(seen))), name: `${symbol} ${length} ${dated.format(time)}.png` };
+    return { picture: pngOf(pictureOf(plot.current!.closest("section")!, drawing, scene, title, lines.filter((one) => seen(one) && one.id !== "session"), parts.filter(seen))), name: `${symbol} ${length} ${dated.format(time)}.png` };
   };
   return (
     <section className={s.chart} aria-label="Live chart" data-live-chart data-state={now ? status.state : "loading"}>
@@ -848,12 +854,11 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
           <i className={s.band} data-part="band" />
           <i className={s.thread} data-part="thread" />
           <i className={s.bead} data-part="bead"><i data-part="ring" /></i>
-          <i className={s.veil} />
           <span className={s.tag} data-part="pivot"><small>Pivot</small>{now && money(now.pivot)}</span>
           <span className={s.tag} data-part="price">{now && money(now.price)}</span>
         </div>
         <div data-colors hidden>
-          {["up", "down", "shade", "text", "back", "muted", "line", "sma", "daily", "vwap", "ema", "breach", "deep", "day", "draw"].map((name) => <i key={name} data-color={name} />)}
+          {["up", "down", "shade", "text", "back", "muted", "line", "sma", "daily", "vwap", "ema", "breach", "deep", "day", "draw", "pre", "post"].map((name) => <i key={name} data-color={name} />)}
         </div>
         {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol} at ${frameName(frame)}. Check the symbol, or try a longer time frame.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
         {waiting && <p className={s.note} role="status">{trouble ? "The chart could not load. Trying again." : `Loading ${frameName(frame)}`}</p>}

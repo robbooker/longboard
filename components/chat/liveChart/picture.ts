@@ -61,10 +61,7 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
   ctx.fillStyle = back;
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(drawing, 0, 0, width, drawing.height / scale);
-  // Beside volume and the strip a price means nothing.
-  const axis = room("--axis"), low = room("--volume") + room("--strip") + 6;
-  ctx.fillStyle = back;
-  ctx.fillRect(width - axis, height - room("--foot") - low, axis, low);
+  const axis = room("--axis");
 
   // The newest price.
   const bead = part("bead"), price = part("price"), pivot = part("pivot");
