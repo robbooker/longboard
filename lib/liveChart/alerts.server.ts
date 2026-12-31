@@ -1,4 +1,5 @@
 import { createChatAdminClient } from "@/lib/chatAdmin";
+import { drainChatPushJobs } from "@/lib/chatPush";
 import { chatDmSignalChannel } from "@/lib/chatRealtimeDm";
 import { chatRealtimePublisher } from "@/lib/chatRealtimePublish";
 import { tradingHours } from "./bars";
@@ -17,6 +18,7 @@ export async function claim(db: Db, row: Armed, firedPrice: number, now: number)
 
 /** A slow or silent signal holds up nobody's prices. The member's own next read finds the alert as well. */
 const TELL_MS = 3000;
+const SEND_MS = 20000;
 const telling = new Set<Promise<unknown>>();
 function tellMember(member: string, id: string) {
   const sent = Promise.resolve(chatRealtimePublisher()?.channels.get(chatDmSignalChannel(member)).publish("chart-alert", { id })).catch(() => console.info("[chart-alerts] not told"));
@@ -24,10 +26,42 @@ function tellMember(member: string, id: string) {
   telling.add(done);
 }
 
+let sending: Promise<void> | undefined, more = false;
+/** One push run at a time here: when fifty alerts fire together they share it. One asking late gets another pass. */
+function sendWaiting() {
+  more = true;
+  sending ??= (async () => {
+    try {
+      while (more) {
+        more = false;
+        await drainChatPushJobs();
+      }
+    } finally {
+      sending = undefined;
+    }
+  })();
+  return sending;
+}
+
+// Start independently of realtime and the polling loop. Only the winning claim gets here.
+function queuePush(db: Db, row: Armed, now: number) {
+  const queued = (async () => {
+    const { error } = await db.rpc("queue_chat_chart_push", {
+      actor: row.account_id, p_alert: row.id, p_armed: row.armed_at,
+      p_fired: new Date(now).toISOString(), p_symbol: row.symbol, p_price: row.price,
+    }).abortSignal(AbortSignal.timeout(TELL_MS));
+    if (error) throw error;
+    // A price alert is worth little a minute late, so it is sent now. Whatever this misses waits for the push worker.
+    await Promise.race([sendWaiting(), new Promise((resolve) => setTimeout(resolve, SEND_MS))]);
+  })().catch(() => console.info("[chart-alerts] push not queued")).finally(() => telling.delete(queued));
+  telling.add(queued);
+}
+
 async function inspect(db: Db, row: Armed, tick: Tick) {
   const now = Date.now(), { side, firedPrice } = checkPrice(row, tick, now);
   if (firedPrice) {
     if (!await claim(db, row, firedPrice, now)) return;
+    queuePush(db, row, now);
     const { data, error } = await db.from("longboard_chat_members").select("id").eq("user_id", row.account_id).maybeSingle();
     if (error) throw error;
     if (data) tellMember(data.id, row.id);

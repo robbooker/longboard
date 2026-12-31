@@ -1,7 +1,8 @@
+import { canUseLiveChart } from "@/lib/liveChart/access";
 import { isChatPushPreview, type ChatPushPreview } from "@/lib/chatPushPreview";
 import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
-import { allowedChatRooms } from "@/lib/chatAccess";
+import { allowedChatRooms, clubRoomAccess } from "@/lib/chatAccess";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { parsePushSubscription, pushConfiguration, validPushEndpoint } from "@/lib/chatPush";
 export const runtime = "nodejs";
@@ -19,6 +20,8 @@ export async function GET(req: NextRequest) {
   let subscribed = false;
   let preview = "off";
   let gainers = false;
+  let choices;
+
   if (endpoint) {
     if (!validPushEndpoint(endpoint)) return json({ error: "invalid_endpoint" }, 400);
     const db = createChatAdminClient();
@@ -29,8 +32,13 @@ export async function GET(req: NextRequest) {
         .select(columns)
         .eq("account_id", auth.user.id)
         .eq("endpoint", endpoint)
-        .maybeSingle<{ id: string; preview_mode?: string; gainers?: boolean }>();
-    let result = await read("id,preview_mode,gainers");
+        .maybeSingle<{ id: string; preview_mode?: string; gainers?: boolean; dm?: boolean; room?: boolean; club_pick?: boolean; chart?: boolean }>();
+    let result = await read("id,preview_mode,gainers,dm,room,club_pick,chart");
+    if (result.error?.code === "42703") result = await read("id,preview_mode,gainers");
+    else if (result.data) {
+      const { dm, room, club_pick, chart } = result.data;
+      choices = { dm, room, club_pick, chart };
+    }
     // Until the GAINERS-PUSH migration is applied the column doesn't exist: read without it.
     if (result.error?.code === "42703") result = await read("id,preview_mode");
     if (result.error) return json({ error: "push_unavailable" }, 503);
@@ -45,6 +53,9 @@ export async function GET(req: NextRequest) {
     subscribed,
     preview,
     gainers,
+    choices,
+    clubAvailable: !!auth.access && clubRoomAccess(auth.access),
+    chartAvailable: canUseLiveChart(auth),
     gainersAvailable: hasGainers(auth.access),
   });
 }
@@ -134,6 +145,21 @@ export async function PATCH(req: NextRequest) {
   if (Number(req.headers.get("content-length")) > 4096) return json({ error: "invalid_preferences" }, 400);
   const body = await req.json().catch(() => null);
   if (body?.accountId !== auth.user.id) return json({ error: "account_changed" }, 409);
+  if ("kind" in body) {
+    const { endpoint, kind, enabled } = body;
+    if (!validPushEndpoint(endpoint) || !["dm", "room", "club_pick", "chart"].includes(kind) ||
+        typeof enabled !== "boolean") return json({ error: "invalid_preferences" }, 400);
+    if (enabled && ((kind === "chart" && !canUseLiveChart(auth)) ||
+        (kind === "club_pick" && (!auth.access || !clubRoomAccess(auth.access)))))
+      return json({ error: "unavailable" }, 403);
+    const db = createChatAdminClient();
+    if (!db) return json({ error: "push_unavailable" }, 503);
+    const result = await db.rpc("set_chat_push_choice", {
+      actor: auth.user.id, p_endpoint: endpoint, p_kind: kind, p_enabled: enabled,
+    });
+    if (result.error) return json({ error: "push_unavailable" }, 503);
+    return result.data === true ? json({ ok: true }) : json({ error: "subscription_unavailable" }, 404);
+  }
   if (typeof body.gainers === "boolean") return setGainers(auth, body.endpoint, body.gainers);
   if (!validPushEndpoint(body.endpoint) || !isChatPushPreview(body.preview))
     return json({ error: "invalid_preferences" }, 400);

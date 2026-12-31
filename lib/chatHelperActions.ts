@@ -71,7 +71,7 @@ export const CHAT_HELPER_SETTINGS_PANELS = [
   { id: "profile", label: "Profile settings" },
   { id: "themes", label: "Themes and colours" },
   { id: "location", label: "Location and time settings" },
-  { id: "notifications", label: "Phone notifications" },
+  { id: "notifications", label: "Notifications" },
   { id: "dm", label: "DM settings" },
   { id: "install", label: "Install on phone guide" },
 ] as const;
@@ -195,7 +195,7 @@ export const CHAT_HELPER_CATALOG: ReadonlyArray<HelperActionSpec> = [
   {
     id: "set_popup_alert",
     title: "Change pop-up alerts",
-    description: `Turn an in-app pop-up (toast) alert on or off while the chat app is open. Available alerts: ${popupAlertDescriptionList}. These are in-app pop-ups only, different from phone notifications (use open_settings with panel notifications for phone notifications).`,
+    description: `Turn an in-app pop-up (toast) alert on or off while the chat app is open. Available alerts: ${popupAlertDescriptionList}. These are in-app pop-ups only, different from device notifications (use open_settings with panel notifications for device notifications).`,
     params: {
       alert: {
         type: "enum",
@@ -227,7 +227,7 @@ export const CHAT_HELPER_CATALOG: ReadonlyArray<HelperActionSpec> = [
     id: "open_settings",
     title: "Open a settings panel",
     description:
-      "Open a chat settings panel: profile (Profile settings: name, picture, location, look), themes (Themes and colours picker), location (Location and time settings), notifications (Phone notifications), dm (DM settings), or install (Install on phone guide).",
+      "Open a chat settings panel: profile (Profile settings: name, picture, location, look), themes (Themes and colours picker), location (Location and time settings), notifications (Notifications), dm (DM settings), or install (Install on phone guide).",
     params: {
       panel: {
         type: "enum",
@@ -604,7 +604,7 @@ export function buildHelperTools(
       const memberAlertList = formatPopupAlertDescriptionList(popupAlertsForMember);
       actionTools.push({
         name: spec.id,
-        description: `Turn an in-app pop-up (toast) alert on or off while the chat app is open. Available alerts: ${memberAlertList}. These are in-app pop-ups only, different from phone notifications (use open_settings with panel notifications for phone notifications).`,
+        description: `Turn an in-app pop-up (toast) alert on or off while the chat app is open. Available alerts: ${memberAlertList}. These are in-app pop-ups only, different from device notifications (use open_settings with panel notifications for device notifications).`,
         input_schema: {
           type: "object",
           properties: {
@@ -836,7 +836,7 @@ export async function runHelperAction(
     case "open_settings": {
       const panel = (validParams as HelperActionParamsById["open_settings"]).panel;
       if (panel === "notifications" && ctx.hasAccount === false) {
-        return { ok: false, message: "Sign in to manage phone notifications." };
+        return { ok: false, message: "Sign in to manage device notifications." };
       }
       if ((panel === "dm" || panel === "location") && ctx.hasMember === false) {
         return { ok: false, message: "Link your member name first to open those settings." };

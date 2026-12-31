@@ -254,7 +254,7 @@ function ChatHeader({
           : "Connecting…";
   // The subtitle is the room's description (tests find it by this attribute).
   const describes = room === "whats-new" && !roomPaused;
-  // PHONE-NOTIFY-PROMPT: a bell with a slash while phone notifications are off on this device.
+  // PHONE-NOTIFY-PROMPT: a bell with a slash while device notifications are off on this device.
   const pushPrompt = usePushPrompt(phone, accountId);
   const bell = (member || featureChannel) && (
     <ChatActivityBell
@@ -472,7 +472,7 @@ function ChatHeader({
             >
               <span className={styles.menuIconLabel}>
                 <ChatIcon name="bell" />
-                Phone notifications
+                Notifications
               </span>
             </button>
           )}

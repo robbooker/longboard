@@ -7,7 +7,7 @@ const steps = [
   { id: "bell", screen: "room", title: "The bell", text: "Find mentions and replies here." },
   { id: "live", screen: "list", title: "Live video", text: "Open {label} in this group. When a webinar is live, the video appears at the top." },
   { id: "bot", screen: "room", title: "Booker Bot", text: "Ask Booker Bot anything about the Booker App." },
-  { id: "settings", screen: "room", title: "Make it yours", text: "Change the look and text size in Profile settings. Choose Phone notifications for alerts." },
+  { id: "settings", screen: "room", title: "Make it yours", text: "Change the look and text size in Profile settings. Choose Notifications for alerts." },
   { id: "more", screen: "list", title: "More memberships", text: "See what else you can join." },
   { id: "done", screen: "any", title: "Done", text: "That's the tour. You can take it again any time by typing “tour” in Find above your rooms." },
 ] as const;

@@ -1,3 +1,5 @@
+import { canUseLiveChart } from "@/lib/liveChart/access";
+import { chartPage, linkedChart } from "@/lib/liveChart/link";
 import { chatPushNotification, fitPushPayload } from "@/lib/chatPushPreview";
 import { pushIconKeyForRoom } from "@/lib/chatPushIcons";
 import webpush from "web-push";
@@ -105,13 +107,28 @@ export async function processChatPushJobs(){
  if(prepared.error)throw new Error('push_prepare_failed');
  if(!prepared.data){outcome='discard';}else{
  const delivery=prepared.data as {subscription:ChatPushSubscription;url:string;preview:string;sender?:string;body?:string;kind:string;room?:string;category?:string;hasAttachments?:boolean;pick?:unknown;sourceId?:string};
+ if (delivery.kind === "chart") {
+   const { chart, access } = prepared.data;
+   const page = chartPage(chart?.symbol, 2);
+   if (!chart?.account || !linkedChart(page) || !Number.isFinite(chart.price) || chart.price <= 0 ||
+       !canUseLiveChart({ user: { id: chart.account }, access })) {
+     outcome = "discard";
+   } else {
+     const price = chart.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+     await sendChatPush(delivery.subscription, {
+       title: "Chart alert", body: `${chart.symbol} reached $${price}`,
+       url: `/chat?page=${page}`, tag: `chat-${job.id}`,
+     });
+     outcome = "sent";
+   }
+ } else {
  // #503: a room's "live now" notice says so and opens the stage link, whatever the preview setting (it quotes nobody).
  const live=delivery.kind==='room'?stageNoticePush(delivery.url,Date.now()):null;
  const room=delivery.kind==='room'?(delivery.room||roomFromChatUrl(delivery.url)):delivery.kind==='gainers'?'gainers':delivery.kind==='club_pick'?'club':null;
  const icon=pushIconKeyForRoom(room);
  const pickId=delivery.kind==='club_pick'?((typeof delivery.sourceId==='string'&&delivery.sourceId)||threadFromChatUrl(delivery.url)):null;
  const tag=pickId?`club-pick-${pickId}`:`chat-${job.id}`;
- await sendChatPush(delivery.subscription,{...(live??{...chatPushNotification(delivery),url:delivery.url}),tag,...(icon?{icon}:{})});outcome='sent';}
+ await sendChatPush(delivery.subscription,{...(live??{...chatPushNotification(delivery),url:delivery.url}),tag,...(icon?{icon}:{})});outcome='sent';}}
  }catch(error){const status=(error as {statusCode?:number}).statusCode;if(status===404||status===410)outcome='expired';else if(status&&status>=400&&status<500&&status!==429)outcome='discard';}
  const finished=await db.rpc('finish_chat_push_job',{job_id:job.id,worker,outcome});if(finished.error)throw new Error('push_finish_failed');
  }};

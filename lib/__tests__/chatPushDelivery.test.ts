@@ -167,3 +167,26 @@ describe('push delivery revalidation',()=>{
   }finally{infoSpy.mockRestore();}
  });
 });
+
+describe("chart delivery", () => {
+  const chart = { account: "member", symbol: "DFLI", price: 4.25 };
+  it("opens the alert chart and uses the pop-up rounding even with previews off", async () => {
+    for (const [price, shown] of [[4.25, "4.25"], [0.12346, "0.1235"], [12, "12.00"]]) {
+      mocks.send.mockClear();
+      configure({ subscription, kind: "chart", preview: "off", chart: { ...chart, price }, access: { longboard: true } });
+      await processChatPushJobs();
+      expect(JSON.parse(mocks.send.mock.calls[0][1])).toEqual({
+        title: "Chart alert", body: `DFLI reached $${shown}`, url: "/chat?page=live-chart:DFLI:2", tag: "chat-job",
+      });
+    }
+  });
+  it("discards lost, missing and bot access", async () => {
+    for (const access of [undefined, { longboard: false }, { longboard: true, botRooms: [] }]) {
+      mocks.rpc.mockClear();
+      configure({ subscription, kind: "chart", chart, access });
+      await processChatPushJobs();
+      expect(mocks.send).not.toHaveBeenCalled();
+      expect(mocks.rpc.mock.calls.find(c => c[0] === "finish_chat_push_job")?.[1].outcome).toBe("discard");
+    }
+  });
+});

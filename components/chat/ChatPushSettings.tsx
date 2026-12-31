@@ -13,6 +13,22 @@ import { chatPushNotification, isChatPushPreview, type ChatPushPreview } from "@
 import { snoozeChatPushPrompt } from "./usePushPrompt";
 import styles from "./ChatPushSettings.module.css";
 
+const switches = [
+  ["dm", "Direct messages", "When someone sends you a private message."],
+  ["room", "Mentions, replies and rooms", "When someone mentions you, replies to you, or posts in a room you follow."],
+  ["club_pick", "Stock Club picks", "When the club gets a new stock pick."],
+  ["gainers", "Gainers", "Every new post in Gainers. Busy mornings can bring dozens, and the stock’s symbol shows even with previews off."],
+  ["chart", "Chart price alerts", "When a stock reaches the price you set on its chart. The symbol and price show even with previews off."],
+] as const;
+type Kind = typeof switches[number][0];
+type Device = {
+  choices?: Record<Exclude<Kind, "gainers">, boolean>;
+  gainers?: boolean;
+  gainersAvailable?: boolean;
+  chartAvailable?: boolean;
+  clubAvailable?: boolean;
+};
+
 export default function ChatPushSettings({ accountId }: { accountId: string }) {
   const [open, setOpen] = useState(false);
   // Opened from the phone header's "notifications are off" icon (PHONE-NOTIFY-PROMPT): offers "Not now".
@@ -22,10 +38,9 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
   const [enabled, setEnabled] = useState(false);
   const [preview, setPreview] = useState<ChatPushPreview>("off");
   const previewId = useId();
-  // GAINERS-PUSH: per-device switch, off by default; offered only to people who can read Gainers.
-  const [gainers, setGainers] = useState(false);
-  const [gainersAvailable, setGainersAvailable] = useState(false);
-  const gainersId = useId();
+  const [device, setDevice] = useState<Device>({});
+  const choiceId = useId();
+  const [failed, setFailed] = useState<Kind>();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [environment, setEnvironment] = useState({
@@ -88,8 +103,8 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
     setConfig(null);
     setEnabled(false);
     setPreview("off");
-    setGainers(false);
-    setGainersAvailable(false);
+    setDevice({});
+    setFailed(undefined);
     setBusy(true);
     void (async () => {
       try {
@@ -104,7 +119,6 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
           : null;
         if (token !== operation.current) return;
         setConfig(data);
-        setGainersAvailable(data.gainersAvailable === true);
         if (subscription) {
           const ownedResponse = await fetch(
             `/api/chat/push?endpoint=${encodeURIComponent(subscription.endpoint)}`,
@@ -122,7 +136,7 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
             const belongs = owned.accountId === accountId && owned.subscribed === true;
             setEnabled(belongs);
             setPreview(belongs && isChatPushPreview(owned.preview) ? owned.preview : "off");
-            setGainers(belongs && owned.gainers === true);
+            if (belongs) setDevice(owned);
           }
         }
       } catch (failure) {
@@ -162,14 +176,15 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
     return response.json().catch(() => ({}));
   }
   async function act(
-    action: "enable" | "disable" | "test" | "preview" | "gainers",
+    action: "enable" | "disable" | "test" | "preview" | "choice",
     nextPreview?: ChatPushPreview,
-    nextGainers?: boolean,
+    choice?: { kind: Kind; enabled: boolean },
   ) {
     if (busy || !accountId) return;
     const expectedAccount = accountId;
     const token = ++operation.current;
     setBusy(true);
+    setFailed(undefined);
     setError("");
     setMessage("");
     try {
@@ -221,8 +236,16 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
         window.dispatchEvent(new Event(CHAT_PUSH_CHANGED));
         if (token === operation.current) {
           setEnabled(true);
+          const response = await fetch(`/api/chat/push?endpoint=${encodeURIComponent(subscription.endpoint)}`, {
+            cache: "no-store",
+          });
+          const owned = response.ok && await response.json();
+          if (token !== operation.current) return;
+          if (!owned.subscribed || owned.accountId !== expectedAccount)
+            throw new Error("Notifications are on. Reopen settings to load this device’s choices.");
+          setDevice(owned);
+          if (isChatPushPreview(owned.preview)) setPreview(owned.preview);
           // A new device starts with the preview choice from this account's other devices.
-          if (isChatPushPreview(saved?.preview)) setPreview(saved.preview);
           setMessage(
             isChatPushPreview(saved?.preview) && saved.preview !== "off"
               ? "Notifications are enabled on this device, with the preview setting from your other device."
@@ -232,22 +255,23 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
       } else if (subscription) {
         await request(
           action === "test" ? "/api/chat/push/test" : "/api/chat/push",
-          action === "test" ? "POST" : action === "preview" || action === "gainers" ? "PATCH" : "DELETE",
+          action === "test" ? "POST" : action === "preview" || action === "choice" ? "PATCH" : "DELETE",
           {
             endpoint: subscription.endpoint,
             ...(action === "preview" ? { preview: nextPreview } : {}),
-            ...(action === "gainers" ? { gainers: nextGainers } : {}),
+            ...(choice?.kind === "gainers" ? { gainers: choice.enabled } : choice),
           },
           expectedAccount,
         );
-        if (action === "gainers") {
+        if (choice) {
           if (token === operation.current) {
-            setGainers(nextGainers === true);
-            setMessage(
-              nextGainers
-                ? "Gainers alerts are on for this device."
-                : "Gainers alerts are off for this device.",
-            );
+            const { kind, enabled } = choice;
+            setDevice((old) => kind === "gainers" ? { ...old, gainers: enabled } : {
+              ...old, choices: old.choices && { ...old.choices, [kind]: enabled },
+            });
+            setMessage(kind === "gainers"
+              ? `Gainers alerts are ${enabled ? "on" : "off"} for this device.`
+              : "Notification choice saved for this device.");
           }
           return;
         }
@@ -268,15 +292,17 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
           window.dispatchEvent(new Event(CHAT_PUSH_CHANGED));
           if (token === operation.current) {
             setEnabled(false);
-            setGainers(false);
+            setDevice({});
             setMessage("Notifications are off on this device.");
           }
         } else if (token === operation.current)
           setMessage("Test sent. Check your device notifications. Focus or Do Not Disturb may silence it.");
       } else throw new Error("Enable notifications on this device first.");
     } catch (failure) {
-      if (token === operation.current)
+      if (token === operation.current) {
+        setFailed(choice?.kind);
         setError(failure instanceof Error ? failure.message : "Notifications could not be changed.");
+      }
     } finally {
       if (token === operation.current) setBusy(false);
     }
@@ -301,15 +327,12 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
         >
           <div className={styles.content}>
             <header className={styles.header}>
-              <h2 id={heading}>Phone notifications</h2>
+              <h2 id={heading}>Notifications</h2>
               <button type="button" onClick={close} aria-label="Close notification settings">
                 ×
               </button>
             </header>
-            <p>
-              Get a notification for direct messages and mentions, even when chat is closed. Sender names and
-              message text stay hidden unless you enable previews below.
-            </p>
+            <p>Get a notification on this phone or computer, even when the app is closed.</p>
             {environment.needsInstall ? (
               <p className={styles.notice}>
                 On iPhone or iPad, open chat in Safari, tap Share → Add to Home Screen, then open the new Chat
@@ -325,13 +348,34 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
               <p>For a chat-only app, choose Install app or Add to Home screen in your browser menu.</p>
             )}
             {config && !config.configured && (
-              <p className={styles.notice}>Phone notifications are being set up. Please check back soon.</p>
+              <p className={styles.notice}>Notifications are being set up. Please check back soon.</p>
             )}
             {environment.denied && (
               <p className={styles.notice}>
                 Notifications are blocked. Allow notifications for Chat in your device or browser settings.
               </p>
             )}
+            {enabled && switches.map(([kind, label, help]) => {
+              if (kind === "gainers" ? !device.gainersAvailable : !device.choices) return null;
+              if (kind === "club_pick" && !device.clubAvailable) return null;
+              if (kind === "chart" && !device.chartAvailable) return null;
+              const id = `${choiceId}-${kind}`;
+              return (
+                <div key={kind} className={styles.choice}>
+                  <label htmlFor={id}>
+                    <input id={id} type="checkbox" name={kind}
+                      checked={kind === "gainers" ? !!device.gainers : !!device.choices?.[kind]}
+                      disabled={busy}
+                      onChange={(event) => void act("choice", undefined, { kind, enabled: event.target.checked })}
+                      aria-describedby={`${id}-help`}
+                    />
+                    {label}
+                  </label>
+                  <p id={`${id}-help`}>{help}</p>
+                  {failed === kind && <p role="alert" className={styles.error}>{error}</p>}
+                </div>
+              );
+            })}
             {enabled && (
               <div className={styles.preview}>
                 <label htmlFor={previewId}>Notification previews on this device</label>
@@ -357,27 +401,6 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
                   Example: <strong>{example.title}</strong>
                   <br />
                   {example.body}
-                </p>
-              </div>
-            )}
-            {enabled && gainersAvailable && (
-              <div className={styles.gainers}>
-                <label htmlFor={gainersId}>
-                  <input
-                    id={gainersId}
-                    type="checkbox"
-                    checked={gainers}
-                    disabled={busy}
-                    onChange={(event) => void act("gainers", undefined, event.target.checked)}
-                    aria-describedby={`${gainersId}-help`}
-                  />
-                  Gainers alerts on this device
-                </label>
-                <p id={`${gainersId}-help`}>
-                  A notification for every new post in Gainers, such as <strong>Gainers</strong>: BRZE
-                  +52.60% · Pre-Market. Busy mornings can bring dozens. The ticker shows even when previews
-                  are off, because Gainers posts are public market alerts. Muting Gainers in the channel also
-                  stops them.
                 </p>
               </div>
             )}
@@ -421,7 +444,7 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
             <p className={styles.status} role="status">
               {busy ? "Working…" : message}
             </p>
-            {error && (
+            {error && !failed && (
               <p role="alert" className={styles.error}>
                 {error}
               </p>

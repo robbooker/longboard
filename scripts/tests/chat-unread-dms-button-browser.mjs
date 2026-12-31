@@ -96,7 +96,7 @@ try{
  await phone.waitForFunction(r=>document.querySelector(r)?.checkVisibility({visibilityProperty:true})&&!document.querySelector(r).inert,{timeout:15000},room);// the room last open (sign-in returns to it)
  await waitShown(phone,'2 unread DMs');
  const header=await phone.$eval(`${room} header`,h=>[...h.children].filter(e=>e.checkVisibility()).map(e=>e.getAttribute('aria-label')||e.tagName));
- assert.deepEqual(header.filter(x=>x!=='Phone notifications are off'&&x!=='Phone notifications are blocked'),['Back to all chats','2 unread DMs','DIV','Room info'],header.join(' | '));
+ assert.deepEqual(header.filter(x=>x!=='Notifications are off'&&x!=='Notifications are blocked'),['Back to all chats','2 unread DMs','DIV','Room info'],header.join(' | '));
  const centered=await phone.$eval(`${room} header h1`,e=>{const r=e.getBoundingClientRect();return Math.abs(r.left+r.width/2-innerWidth/2);});
  assert.ok(centered<4,'title stays centered: '+centered);
  await noOverflow(phone,'phone');

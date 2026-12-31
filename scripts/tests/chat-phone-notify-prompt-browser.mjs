@@ -73,7 +73,7 @@ try {
     const page = await open({ theme });
     await waitIcons(page, 1);
     let shown = await visibleIcons(page);
-    assert.deepEqual(shown, [{ state: 'settings', label: 'Phone notifications are off', inNav: true, inHeader: false }], JSON.stringify(shown));
+    assert.deepEqual(shown, [{ state: 'settings', label: 'Notifications are off', inNav: true, inHeader: false }], JSON.stringify(shown));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await shot(page, `room-list-${theme}-after`);
 
@@ -91,14 +91,14 @@ try {
     assert.equal(shown[0].inHeader, true, JSON.stringify(shown));
     const header = await page.$eval('section[aria-label="Rob Booker Chat"] header[data-phone]', (h) => ({ buttons: [...h.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')), centered: (() => { const r = h.querySelector('h1').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2); })() }));
     // #453: Alice has an unread message request, so the Unread DMs button sits after back.
-    assert.deepEqual(header.buttons.filter((b) => !/unread DMs?$/.test(b)), ['Back to all chats', 'Phone notifications are off', 'Room info'], header.buttons.join(' | '));
+    assert.deepEqual(header.buttons.filter((b) => !/unread DMs?$/.test(b)), ['Back to all chats', 'Notifications are off', 'Room info'], header.buttons.join(' | '));
     assert.ok(header.centered < 4, 'title centered: ' + header.centered);
     await pause(300); await shot(page, `conversation-${theme}-after`);
 
-    // 3. Tapping it opens the existing Phone notifications settings, with "Not now".
+    // 3. Tapping it opens the existing Notifications settings, with "Not now".
     await tapVisible(page, icon);
     await page.waitForSelector('dialog[open] h2');
-    assert.equal(await page.$eval('dialog[open] h2', (e) => e.textContent), 'Phone notifications');
+    assert.equal(await page.$eval('dialog[open] h2', (e) => e.textContent), 'Notifications');
     await page.waitForFunction(() => ![...document.querySelectorAll('dialog[open] [role=status]')].some((e) => e.textContent === 'Working…'));
     assert.ok(await page.$$eval('dialog[open] button', (b) => b.some((e) => e.textContent === 'Not now')));
     await pause(200); await shot(page, `push-settings-${theme}-after`);
@@ -119,7 +119,7 @@ try {
     await pause(1500);
     assert.deepEqual(await visibleIcons(page), []);
     assert.equal(await page.$(icon), null);
-    // Turned off from Phone notifications → the icon comes back.
+    // Turned off from Notifications → the icon comes back.
     await page.evaluate(() => { testPush.subscribed = false; localStorage.removeItem('longboard.chat.push-owner.v1'); window.dispatchEvent(new Event('chat-push-changed')); });
     await waitIcons(page, 1);
     await page.close();
@@ -129,7 +129,7 @@ try {
   for (const theme of ['light', 'dark']) {
     const page = await open({ theme, permission: 'denied' });
     await waitIcons(page, 1);
-    assert.equal((await visibleIcons(page))[0].label, 'Phone notifications are blocked');
+    assert.equal((await visibleIcons(page))[0].label, 'Notifications are blocked');
     await tapVisible(page, icon);
     await page.waitForSelector('dialog[open][data-push-prompt-sheet="denied"]');
     assert.match(await page.$eval('dialog[open]', (e) => e.textContent), /can’t ask again.*Site settings.*Allow/s);

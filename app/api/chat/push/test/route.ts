@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   try {
     await sendChatPush(result.data, {
       title: "Rob Booker Chat",
-      body: "Phone notifications are working.",
+      body: "Notifications are working.",
       url: "/chat",
       tag: "chat-test",
     });
