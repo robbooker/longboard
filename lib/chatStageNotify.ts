@@ -91,7 +91,7 @@ export const stageCopyRooms = (room: ChatRoom): ChatRoom[] =>
               slug !== "public-webinar" &&
               !ROCKWELL_ROOMS.includes(slug) &&
               !IC_ROOMS.includes(slug) &&
-              slug !== "sol-alerts" && !OPTIONS_ROOMS.includes(slug),
+              slug !== "sol-alerts" && slug !== "bsc-inner-circle" && !OPTIONS_ROOMS.includes(slug),
           )
         : room === STAGE_COPY_FROM
           ? ANNOUNCE_ROOMS.filter(
@@ -101,7 +101,7 @@ export const stageCopyRooms = (room: ChatRoom): ChatRoom[] =>
                 slug !== "public-webinar" &&
                 !ROCKWELL_ROOMS.includes(slug) &&
                 !IC_ROOMS.includes(slug) &&
-                slug !== "sol-alerts" && !OPTIONS_ROOMS.includes(slug),
+                slug !== "sol-alerts" && slug !== "bsc-inner-circle" && !OPTIONS_ROOMS.includes(slug),
             )
           : [];
 /** #537: a copy's message id, worked out from its notice and its room, so two servers ask for the same one. */

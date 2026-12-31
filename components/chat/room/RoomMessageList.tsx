@@ -174,6 +174,8 @@ function RoomMessageList({
                     ? "IC Short Sellers chat is open to Inner Circle and Mastermind members."
                   : room === "ic-webinar"
                     ? "IC Short Sellers webinars happen here. Chat is open to everyone in the room."
+                  : room === "bsc-inner-circle"
+                    ? "The Inner Circle Q&A and masterclasses happen here. Only Inner Circle members can open this room."
                   : room === "ai-insights"
                     ? "Each trading day at 8:30 PM New York time, the AI posts what it learned from the SS room. Reply under it to ask a question."
                   : room === "admins"

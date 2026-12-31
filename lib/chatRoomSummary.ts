@@ -25,6 +25,7 @@ export const ROOM_LABELS = {
   "rockwell-announcements": "ROCKWELL ANNOUNCEMENT",
   "ic-chat": "IC SHORT SELLERS CHAT",
   "ic-webinar": "IC SHORT SELLERS WEBINAR",
+  "bsc-inner-circle": "BSC INNER CIRCLE",
   "ic-announcements": "IC SHORT SELLERS ANNOUNCEMENT",
   "short-selling-news": "SHORT SELLING NEWS",
   "sol-alerts": "SOL ALERTS",

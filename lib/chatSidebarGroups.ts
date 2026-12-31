@@ -84,7 +84,7 @@ export const SIDEBAR_PRODUCT_GROUPS: readonly SidebarProductGroupDef[] = [
   {
     label: "Booker Stock Club",
     fold: "club",
-    slugs: ["club", "club-recordings"],
+    slugs: ["club", "bsc-inner-circle", "club-recordings"],
     names: {
       club: "Alerts + Webinars",
       "club-recordings": "Recordings",

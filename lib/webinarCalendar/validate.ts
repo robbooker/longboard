@@ -9,6 +9,7 @@ export type StageRoomOption = {
 
 const PREFERRED_WEBINAR_ORDER: readonly string[] = [
   "club",
+  "bsc-inner-circle",
   "shortscout",
   "rockwell",
   "ic-webinar",

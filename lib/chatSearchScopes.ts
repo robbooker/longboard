@@ -14,6 +14,7 @@ export const CHAT_SEARCH_SCOPES = [
   { value: "rockwell", label: "Rockwell Webinar", rooms: ["rockwell"] },
   { value: "ic-chat", label: "IC Short Sellers Chat", rooms: ["ic-chat"] },
   { value: "ic-webinar", label: "IC Short Sellers Webinar", rooms: ["ic-webinar"] },
+  { value: "bsc-inner-circle", label: "BSC Inner Circle", rooms: ["bsc-inner-circle"] },
   { value: "admins", label: "Admins", rooms: ["admins"] },
 ] as const;
 export type ChatSearchScope = (typeof CHAT_SEARCH_SCOPES)[number]["value"];

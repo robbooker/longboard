@@ -1,5 +1,5 @@
 import { CHAT_ROOMS, isAnnouncementRoom, roomHasSummaries, type ChatRoom } from "@/lib/publicChat";
-import { accessHasEntitlement } from "@/lib/memberAccess";
+import { accessHasEntitlement, INNER_CIRCLE_ENTITLEMENT } from "@/lib/memberAccess";
 
 /** Independent verified memberships. A ShortScout identity never implies LB access. */
 export type ChatEntitlements = {
@@ -116,6 +116,19 @@ export function icWebinarRoomAccess(access: ChatEntitlements): boolean {
 }
 
 /**
+ * Who can open the BSC Inner Circle room ("bsc-inner-circle": the members-only Q&A and masterclasses):
+ * only an active "bsc-inner-circle" entitlement, the Inner Circle add-on of the Booker Stock Club.
+ * Not the club alone, not Longboard or SS Mastermind, and not IC Short Sellers (another membership).
+ * Admins are handled before this helper; bots follow only their explicit botRooms list.
+ * Mirrors the 'bsc-inner-circle' rule in public.chat_account_has_room / chat_account_room_recipient_eligible /
+ * chat_personal_ai_account_rooms (20270226120000_chat_inner_circle_room.sql).
+ */
+export function innerCircleRoomAccess(access: ChatEntitlements): boolean {
+  if (access.botRooms) return false;
+  return accessHasEntitlement(access, INNER_CIRCLE_ENTITLEMENT);
+}
+
+/**
  * Who can open the private Mgmt chat room ("mgmt"): only an account holding an active "mgmt-team"
  * entitlement, given by hand to a named person. Nothing else opens it: not a membership, and NOT
  * the admin role (allowedChatRooms leaves it out of an admin's rooms unless they hold the grant).
@@ -222,6 +235,8 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   // #567: The Options Guy Alerts reuses the Rockwell rule (all LB, SS, and Rockwell members).
   if (rockwellRoomAccess(access)) rooms.push("options-alerts");
   if (solAlertsRoomAccess(access)) rooms.push("sol-alerts");
+  // Never anyone's default first room: whoever has it has the club's rooms above it.
+  if (innerCircleRoomAccess(access)) rooms.push("bsc-inner-circle");
   // #549: Public Webinar: appended last so nobody's default first room changes.
   if (publicWebinarRoomAccess(access)) rooms.push("public-webinar");
   // The private Mgmt chat room: only the people it was given to. After everything else, so it is
@@ -259,13 +274,13 @@ export function canCreateChatPolls(access: ChatEntitlements): boolean {
   return !isPublicOnlyAccount(access);
 }
 
-export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "public-webinar" | "rockwell" | "ic-chat" | "ic-webinar" | "admins";
+export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "public-webinar" | "rockwell" | "ic-chat" | "ic-webinar" | "bsc-inner-circle" | "admins";
 
 /** Search includes only the conversation rooms this member can read (Developers #322, Webinars #537, Rockwell #541, Public Webinar #549, IC Short Sellers #550). */
 export function allowedChatSearchRooms(access: ChatEntitlements): ChatSearchRoom[] {
   return allowedChatRooms(access).filter(
     (room): room is ChatSearchRoom =>
-      room === "main" || room === "social" || room === "shortscout" || room === "developers" || room === "lb-review" || room === "runner-watch" || room === "webinars" || room === "public-webinar" || room === "rockwell" || room === "ic-chat" || room === "ic-webinar" || room === "admins",
+      room === "main" || room === "social" || room === "shortscout" || room === "developers" || room === "lb-review" || room === "runner-watch" || room === "webinars" || room === "public-webinar" || room === "rockwell" || room === "ic-chat" || room === "ic-webinar" || room === "bsc-inner-circle" || room === "admins",
   );
 }
 

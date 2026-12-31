@@ -6,6 +6,7 @@ const paths: Record<string, string> = {
   chat: "M3 4h18v13H9l-5 4v-4H3Z",
   main: "M2 11 12 2l10 9M5 9v12h14V9M10 21v-7h4v7",
   club: "M2 21a7 7 0 0 1 14 0M9 4a4 4 0 1 0 .01 8A4 4 0 0 0 9 4M16 5a4 4 0 0 1 0 7m1 3q5 0 5 6",
+  "bsc-inner-circle": "M12 2a10 10 0 1 0 .01 0M12 7a5 5 0 1 0 .01 0",
   shortscout: "m12 2 3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z",
   gainers: "M2 18 10 10l4 4 8-9m-7 0h7v7",
   developers: "m8 5-7 7 7 7m8-14 7 7-7 7",
