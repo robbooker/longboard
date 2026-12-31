@@ -1023,7 +1023,13 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
       )}
       {now && (
         <div className={s.low}>
-          {parts.map((one) => <div key={one.id}>{chip(one)}</div>)}
+          {parts.map((one) => (
+            <div key={one.id}>
+              {chip(one)}
+              {/* The day is rebuilt from every real trade overnight, and the marks with it. */}
+              {one.id === "willy" && on.willy && <p className={s.hint}>Live marks can shift by the next day</p>}
+            </div>
+          ))}
         </div>
       )}
       {now && (

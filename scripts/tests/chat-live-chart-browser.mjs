@@ -342,6 +342,13 @@ try {
   assert.equal(await shade('Home'), '0');
   const bare = await marked();
   // The parts of the day have their own shades until they are switched off.
+  // The marks are only as good as the live prices: it says so while they are shown.
+  const hint = () => page.evaluate((s) => /Live marks can shift by the next day/.test(document.querySelector(s).textContent), CHART);
+  assert(await hint(), 'the note about the marks');
+  await page.click(`${CHART} [data-study="willy"]`);
+  await page.waitForFunction((s) => !/Live marks can shift/.test(document.querySelector(s).textContent), {}, CHART);
+  await page.click(`${CHART} [data-study="willy"]`);
+  await page.waitForFunction((s) => /Live marks can shift/.test(document.querySelector(s).textContent), {}, CHART);
   const flip = () => page.$eval(`${CHART} [data-study="session"]`, (b) => { b.click(); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r(b.getAttribute('aria-pressed')))))); });
   const shaded = await marked();
   assert.equal(await flip(), 'false');

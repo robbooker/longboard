@@ -184,6 +184,10 @@
 .low .chip[data-study="volume"] span { min-width: 25ch; }
 .low > div:first-child { height: var(--volume, 0px); }
 .low > div:last-child { height: var(--strip, 0px); }
+/* What to know about the marks, small, beside the study that makes them. */
+.hint { margin: 6px 0 0 8px; padding: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--chat-bg) 88%, transparent); color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); line-height: 1.5; white-space: nowrap; }
+/* Two switches on one line leave no room beside them: it goes above. */
+.chart:not([data-strip]) .hint { position: absolute; left: 4px; bottom: calc(100% + 2px); margin: 0; }
 /* Without the strip the two switches share the line over volume. */
 .chart:not([data-strip]) .low { flex-direction: row; gap: 6px; }
 .chart:not([data-strip]) .low > div { height: var(--volume, 0px); }
@@ -268,6 +272,9 @@
 @container (max-width: 560px) {
   .head { top: 8px; left: 8px; right: calc(var(--axis, 60px) + 4px); gap: 6px; }
   .extra { display: none; }
+  /* Under its switch, clear of the numbers on the right. */
+  .chart[data-strip] .low > div:last-child { flex-direction: column; }
+  .chart[data-strip] .hint { margin: 2px 0 0 4px; }
   /* The buttons can be on a second line here. */
   .frames { max-height: calc(100cqh - 124px); }
   .card { left: 8px; }
