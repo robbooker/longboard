@@ -142,6 +142,18 @@ describe("the watcher", () => {
     expect(channel.mock.calls[0][0]).toContain(member);
     expect(publish.mock.calls).toEqual([["chart-alert", { id }]]);
   });
+  it("goes on looking while a signal hangs, and ends in time all the same", async () => {
+    database([row, { ...row, id: member, symbol: "SPY" }], [row], { id: member }, [{ ...row, id: member, symbol: "SPY" }], []);
+    publish.mockReturnValue(new Promise(() => {}));
+    snapshots.mockResolvedValueOnce([tick(6)]).mockResolvedValue([]);
+    let over = false;
+    const run = watchAlerts(Date.now() + 5000).then(() => { over = true; });
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(snapshots).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(over).toBe(true);
+    await run;
+  });
   it("logs only a status and retries a failed look two seconds later", async () => {
     const log = vi.spyOn(console, "info").mockImplementation(() => {});
     database([row], [row], []);

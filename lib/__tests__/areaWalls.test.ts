@@ -421,7 +421,7 @@ describe("the real repo", { timeout: 30_000 }, () => {
       "components/chat/liveChart/LiveChart.tsx", "components/chat/liveChart/PriceAlerts.tsx", "components/chat/liveChart/LiveChart.module.css",
       "lib/liveChart/access.ts", "lib/liveChart/link.ts",
     ]);
-    for (const entry of chart.public.slice(1, 3)) expect(entry.onlyFrom).toEqual(["components/chat/PublicChat.tsx"]);
+    for (const entry of chart.public.slice(1, 3)) expect(entry.onlyFrom).toEqual(["components/chat/PublicChat.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"]);
   });
 
 

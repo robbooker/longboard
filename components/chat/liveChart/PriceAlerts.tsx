@@ -10,7 +10,8 @@ import s from "./LiveChart.module.css";
 const clock = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
-export default function PriceAlerts({ me, open }: { me: string; open: () => void }) {
+/** `open` shows the chart page inside the app. Without it, beside several cards, a click goes to that page. */
+export default function PriceAlerts({ me, open }: { me: string; open?: () => void }) {
   const updates = useChatUpdates();
   const list = useSyncExternalStore(listen, alerts);
   useEffect(() => {
@@ -49,10 +50,11 @@ export default function PriceAlerts({ me, open }: { me: string; open: () => void
   }, [me, updates]);
 
   const stack = document.querySelector("[data-chat-toasts]");
-  if (!stack || list.me !== me || !list.fired.length) return null;
-  return createPortal(list.fired.slice(0, 3).map(({ id, symbol, price, firedAt, firedPrice }) => (
+  if (list.me !== me || !list.fired.length) return null;
+  const shown = list.fired.slice(0, 3).map(({ id, symbol, price, firedAt, firedPrice }) => (
     <div className={s.alertToast} key={id} role="alert" data-price-alert>
       <button type="button" onClick={() => {
+        if (!open) return void change("PATCH", id).then(() => window.location.assign(`/chat?page=${chartPage(symbol, 2)}`));
         open();
         const url = new URL(window.location.href);
         url.searchParams.set("page", chartPage(symbol, 2));
@@ -65,5 +67,6 @@ export default function PriceAlerts({ me, open }: { me: string; open: () => void
       </button>
       <button type="button" aria-label="Close price alert" onClick={() => void change("PATCH", id)}>×</button>
     </div>
-  )), stack);
+  ));
+  return stack ? createPortal(shown, stack) : <div className={s.alertStack}>{shown}</div>;
 }

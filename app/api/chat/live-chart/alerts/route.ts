@@ -10,7 +10,7 @@ import { loadQuotes } from "@/lib/liveChart/quotes.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 90;
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 const missing = () => json({ error: "not_found" }, 404);

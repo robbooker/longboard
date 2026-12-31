@@ -73,11 +73,13 @@ import type { ChatRoom } from "@/lib/publicChat";
 import quad from "./QuadChat.module.css";
 import { useChatTheme } from "./room/useChatTheme";
 import publicStyles from "./PublicChat.module.css";
+import "./liveChart/LiveChart.module.css";
 import { BigNewsLater } from "./BigNewsLater";
 import styles from "./SixChat.module.css";
 
 
 type SixStack = CardStack<CardSlot>;
+const PriceAlerts = dynamic(() => import("./liveChart/PriceAlerts"), { ssr: false });
 const noStacks = (): SixStack[] => Array.from({ length: SIX_SLOTS }, () => emptyStack<CardSlot>());
 const NO_CONVERSATIONS: DirectConversation[] = [];
 
@@ -763,6 +765,7 @@ function SixContents(props: PublicChatProps) {
           allowedRooms={allowedRooms}
         />
       )}
+      {member && props.accountId && options?.apps?.includes("live-chart") && <PriceAlerts key={props.accountId} me={props.accountId} />}
       <header data-news-header className={quad.toolbar}>
         {juniper ? (
           <Bar theme={theme} view={"Six"} guard={guard} member={member} actions={actions}>

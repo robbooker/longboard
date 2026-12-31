@@ -64,6 +64,8 @@ describe("live chart drawing route", () => {
       auth.mockResolvedValue(who);
       expect([(await get()).status, (await post([add])).status]).toEqual([404, 404]);
     }
+    auth.mockResolvedValue({ ok: false, status: 503 });
+    expect([(await get()).status, (await post([add])).status]).toEqual([503, 503]);
     origin.mockReturnValue(false);
     expect((await post([add])).status).toBe(403);
     expect(admin).not.toHaveBeenCalled();

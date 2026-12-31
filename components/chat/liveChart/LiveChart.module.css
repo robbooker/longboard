@@ -131,9 +131,9 @@
 .chart .draw button[aria-expanded="true"] { background: color-mix(in srgb, var(--chat-text) 9%, transparent); }
 .chart .draw button:disabled { opacity: 0.35; cursor: default; background: none; }
 .chart button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-/* Text notes: each a box around its words, pinned to the chart's window. Only the boxes take the pointer.
-   Over the whole chart: held to the room beside the prices, they would move each time a price needs more digits. */
-.texts { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+/* Text notes: each a box around its words, held by its time and price. Only the boxes take the pointer.
+   One that moves off with its candles goes behind the prices and the times, as they do. */
+.texts { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; clip-path: inset(0 var(--axis, 60px) var(--foot, 26px) 0); }
 .text {
   position: absolute; width: max-content; max-width: min(20em, 100%); box-sizing: border-box; padding: 5px 10px 6px; border: 1.5px solid var(--draw); border-radius: 10px;
   color: var(--chat-text); font-size: calc(14px * var(--chat-text-scale, 1)); font-weight: 550; line-height: 1.35; cursor: grab; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;
@@ -313,6 +313,8 @@
 .chart .alertMenu button { border-radius: 12px; min-height: 40px; }
 .alertMenu svg { color: var(--daily); }
 
+/* Pages with several cards have no pop-ups of their own to join. */
+.alertStack { position: fixed; z-index: 87; top: calc(max(12px, env(safe-area-inset-top)) + 64px); right: 12px; width: min(340px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 10px; }
 :global([data-chat-toasts]):has(.alertToast) { max-height: calc(100dvh - 220px); overflow-y: auto; pointer-events: auto; }
 .alertToast {
   display: flex; flex: none; padding: 6px; border: 1px solid var(--chat-line); border-left: 3px solid var(--chat-palm);

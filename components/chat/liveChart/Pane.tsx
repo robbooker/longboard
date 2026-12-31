@@ -19,7 +19,7 @@ type Now = { price: number; sma: number | null; daily: number | null; vwap: numb
 type Shown = Record<Study, boolean>;
 /** The candle being read: under the pointer, or held by a tap or the buttons. */
 type Reading = { candle: Candle; /** The volume of the candle before it. */ before: number | null; held: boolean };
-type Hooks = AlertHooks & { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void; write: (at: Point) => void };
+type Hooks = AlertHooks & { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void; write: (at: Point) => void; redrawn: () => void };
 const RETRY_MS = 5_000;
 /** The Willy strip is never lower than this, and never takes the candles under this share of the height. */
 const STRIP_MIN = 64, CANDLE_SHARE = 0.47;
@@ -263,7 +263,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     floor: () => box.clientHeight - scale.height() - scene.volume - scene.strip,
     colors: () => ({ line: scene.colors.draw, back: scene.colors.back }),
     digits: () => scene.digits,
-    write: hooks.write, levels: hooks.levels, menu: hooks.menu, error: hooks.error,
+    write: hooks.write, redrawn: hooks.redrawn, levels: hooks.levels, menu: hooks.menu, error: hooks.error,
   }, hooks.drawn);
   const moved = (event: MouseEventParams<Time>) => {
     const at = index(event);
@@ -856,6 +856,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
         away: setAway,
         drawn: setDrawn, levels: setLevels, menu: setMenu, error: setFailure,
         write: (at) => pen.current?.write(at),
+        redrawn: () => pen.current?.place(),
       }, chosen.current, shaded.current));
       const watching = (watch.current = watchChart(symbol, wanted.current, {
         draw(data, change) {
@@ -964,7 +965,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
       </div>
       {menu && <AlertMenu menu={menu} />}
       {failure && <p className={s.note} role="alert">{failure}</p>}
-      {now && <Notes key={symbol} ref={pen} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}
+      {now && <Notes key={symbol} ref={pen} chart={() => made.current?.hand} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}
       <div className={s.head} data-part="head">
         <header ref={title} className={s.top}>
           <SymbolPicker symbol={symbol} pick={setSymbol} />

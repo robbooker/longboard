@@ -351,8 +351,8 @@ Lives in: `lib/liveChart/`, `components/chat/liveChart/`, `app/api/chat/live-cha
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
 | `components/chat/liveChart/LiveChart.tsx` | The chart, as a page, a card and a pane | Only `PublicChat.tsx` and `cardComponents.tsx` |
-| `components/chat/liveChart/PriceAlerts.tsx` | Price alerts across chat | Only `PublicChat.tsx` |
-| `components/chat/liveChart/LiveChart.module.css` | Load alert styles with chat | Only `PublicChat.tsx` |
+| `components/chat/liveChart/PriceAlerts.tsx` | Price alerts across chat | Only `PublicChat.tsx`, `QuadChat.tsx` and `SixChat.tsx` |
+| `components/chat/liveChart/LiveChart.module.css` | Load alert styles with chat | Only `PublicChat.tsx`, `QuadChat.tsx` and `SixChat.tsx` |
 | `lib/liveChart/access.ts` | Who may open the live chart | Only `lib/chatApps.server.ts` |
 | `lib/liveChart/link.ts` | Which chart a link asks for | Only `lib/chatLoginPage.ts` and `PublicChat.tsx` |
 

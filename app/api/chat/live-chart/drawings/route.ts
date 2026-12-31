@@ -14,6 +14,8 @@ const unavailable = (me: string) => json({ me, error: "unavailable" }, 503);
 
 export async function GET(req: NextRequest) {
   const auth = await requireChatUser();
+  // Not being able to tell who it is, is not the same as not being allowed.
+  if (!auth.ok && auth.status === 503) return json({ me: null, error: "unavailable" }, 503);
   if (!auth.ok || !canUseLiveChart(auth)) return json({ me: null, error: "not_found" }, 404);
   const me = auth.user.id, symbols = req.nextUrl.searchParams.getAll("symbols").flatMap((s) => s.split(",")).map(symbolOf);
   if (!symbols.length || symbols.length > 2 || !symbols.every((s): s is string => !!s)) return json({ me, error: "bad_symbols" }, 400);
@@ -50,8 +52,8 @@ function change(value: unknown): Change | null {
   if (!drawing(d) || d.id !== id) return null;
   // Only store the fields used to draw it.
   if (d.kind === "text") {
-    const { kind, text, x, y, w, of } = d;
-    return text.length > NOTE_LENGTH ? null : { symbol, id, drawing: { id, kind, text, x, y, w, of: of && { w: of.w, h: of.h } } };
+    const { kind, text, x, y, w, of, at } = d;
+    return text.length > NOTE_LENGTH ? null : { symbol, id, drawing: { id, kind, text, x, y, w, of: of && { w: of.w, h: of.h }, at: at && { t: at.t, price: at.price } } };
   }
   return { symbol, id, drawing: { id, kind: d.kind, a: { t: d.a.t, price: d.a.price }, b: { t: d.b.t, price: d.b.price } } };
 }
@@ -59,6 +61,7 @@ function change(value: unknown): Change | null {
 export async function POST(req: NextRequest) {
   if (!requestOriginAllowed(req)) return json({ me: null, error: "origin_not_allowed" }, 403);
   const auth = await requireChatUser();
+  if (!auth.ok && auth.status === 503) return json({ me: null, error: "unavailable" }, 503);
   if (!auth.ok || !canUseLiveChart(auth)) return json({ me: null, error: "not_found" }, 404);
   const me = auth.user.id, payload = await body(req).catch(() => null);
   const bad = () => json({ me, error: "bad_changes" }, 400);

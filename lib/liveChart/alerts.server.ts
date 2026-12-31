@@ -15,13 +15,22 @@ export async function claim(db: Db, row: Armed, firedPrice: number, now: number)
   return !!data?.length;
 }
 
+/** A slow or silent signal holds up nobody's prices. The member's own next read finds the alert as well. */
+const TELL_MS = 3000;
+const telling = new Set<Promise<unknown>>();
+function tellMember(member: string, id: string) {
+  const sent = Promise.resolve(chatRealtimePublisher()?.channels.get(chatDmSignalChannel(member)).publish("chart-alert", { id })).catch(() => console.info("[chart-alerts] not told"));
+  const done = Promise.race([sent, new Promise((resolve) => setTimeout(resolve, TELL_MS))]).finally(() => telling.delete(done));
+  telling.add(done);
+}
+
 async function inspect(db: Db, row: Armed, tick: Tick) {
   const now = Date.now(), { side, firedPrice } = checkPrice(row, tick, now);
   if (firedPrice) {
     if (!await claim(db, row, firedPrice, now)) return;
     const { data, error } = await db.from("longboard_chat_members").select("id").eq("user_id", row.account_id).maybeSingle();
     if (error) throw error;
-    if (data) await chatRealtimePublisher()?.channels.get(chatDmSignalChannel(data.id)).publish("chart-alert", { id: row.id });
+    if (data) tellMember(data.id, row.id);
   } else if (side && !row.side) {
     const { error } = await db.from(table).update({ side }).eq("id", row.id).eq("armed_at", row.armed_at).is("side", null).is("fired_at", null);
     if (error) throw error;
@@ -47,7 +56,15 @@ async function look(db: Db) {
   return true;
 }
 
+/** Its routes may run 90 seconds: the last look has time to finish and to tell. */
 export async function watchAlerts(until = Date.now() + 57000) {
+  try {
+    await watch(until);
+  } finally {
+    await Promise.allSettled(telling);
+  }
+}
+async function watch(until: number) {
   while (Date.now() < until && tradingHours(Date.now())) {
     const next = Date.now() + 2000;
     try {

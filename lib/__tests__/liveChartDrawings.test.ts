@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MINUTE } from "@/lib/liveChart/bars";
-import { arrowHead, gripAt, indexAt, timeAt, type Change, type Drawing, type Note } from "@/lib/liveChart/drawings";
+import { arrowHead, gripAt, indexAt, momentAt, placeAt, timeAt, type Change, type Drawing, type Note } from "@/lib/liveChart/drawings";
 
 const OPEN = Date.parse("2026-12-30T14:30:00Z");
 // Three candles, a halt of ten candles, then two more.
@@ -29,6 +29,13 @@ describe("live chart drawings", () => {
     const ahead = timeAt(candles, 7);
     const later = [...candles, ...[15, 16, 17, 18].map((i) => ({ t: OPEN + i * CANDLE }))];
     expect(indexAt(later, ahead)).toBe(7);
+  });
+
+  it("holds a note between two candles, on its candle in a longer time frame, and past both ends", () => {
+    for (const place of [-3.25, 0, 1.5, 2.75, 4.5, 9.25]) expect(placeAt(candles, momentAt(candles, place))).toBeCloseTo(place, 3);
+    const long = [0, 1].map((i) => ({ t: OPEN + i * 60 * MINUTE }));
+    expect(placeAt(long, OPEN + 30 * MINUTE, 60)).toBe(0.5);
+    expect(placeAt(candles, OPEN + 10 * CANDLE)).toBeLessThan(3); // in the halt
   });
 
   it("is taken by its corners, its line or its edges, and by nothing else", () => {
@@ -184,6 +191,42 @@ describe("drawings on the account", () => {
     await reopened.syncDrawings("DFLI");
     expect(sent.map((batch) => batch.length)).toEqual([100, 100, 5]);
     expect(server.SPY).toEqual(list);
+  });
+
+  it("keeps everything while the server can't say who is signed in", async () => {
+    const chart = await load(), hear = vi.fn(), a = level(), b = level();
+    await chart.syncDrawings("SPY");
+    chart.changeDrawings("SPY", [a]);
+    await chart.syncDrawings("SPY");
+    const deaf = chart.hearDrawings(hear), works = vi.mocked(fetch).getMockImplementation()!;
+    for (const status of [503, 404]) {
+      vi.mocked(fetch).mockImplementation(async () => Response.json({ me: null }, { status }));
+      await chart.syncDrawings("SPY");
+      expect(chart.drawingsOf("SPY")).toEqual([a]);
+    }
+    chart.changeDrawings("SPY", [a, b]);
+    await chart.syncDrawings("SPY");
+    expect(hear.mock.calls.some(([, switched]) => switched)).toBe(false);
+    expect(kept).toContain(b.id);
+    vi.mocked(fetch).mockImplementation(works);
+    await chart.syncDrawings("SPY");
+    expect(server.SPY).toEqual([a, b]);
+    deaf();
+  });
+
+  it("takes in what a window with the older version leaves beside the accounts", async () => {
+    const chart = await load(), a = level(), b = level();
+    await chart.syncDrawings("SPY");
+    chart.changeDrawings("SPY", [a]);
+    await chart.syncDrawings("SPY");
+    const deaf = chart.hearDrawings(() => {});
+    kept = JSON.stringify({ ...JSON.parse(kept!), SPY: [b] });
+    other({ key });
+    expect(chart.drawingsOf("SPY")).toEqual([a, b]);
+    await chart.syncDrawings("SPY");
+    expect(server.SPY).toEqual([a, b]);
+    expect(Object.keys(JSON.parse(kept!))).toEqual(["accounts"]);
+    deaf();
   });
 
   it("takes another tab's changes without stepping back over them", async () => {
