@@ -1,5 +1,5 @@
 "use client";
-import { addPrice, addRows, easternDay, fromRow, reconcile, tradingHours, withStudies, type BarRow, type Candle, type FeedMessage, type Frame, type History, type Minutes, type Today } from "./bars";
+import { farApart, addPrice, addRows, easternDay, fromRow, reconcile, tradingHours, withStudies, type BarRow, type Candle, type FeedMessage, type Frame, type History, type Minutes, type Today } from "./bars";
 
 const PATH = "/api/chat/live-chart";
 /** Finished minutes are read again this often: it corrects the ones built from prices, and keeps the chart going without the stream. */
@@ -88,13 +88,14 @@ export function watchChart(symbol: string, first: Frame, on: Handlers): Watch {
     try {
       let today: Today | null = chart && pasts.has(frame) ? await get<Today>(`${PATH}?${of}&part=today`) : null;
       // A new day: the chart waits for its own bars and pivot rather than mix two days.
-      if (chart && today && today.day !== chart.history.day) {
+      // So does the morning of a split, once the days before are in the new shares.
+      if (chart && today && (today.day !== chart.history.day || (today.split && farApart(today.split, chart.history.split ?? chart.past[chart.past.length - 1]?.c ?? today.split)))) {
         chart = null;
         pasts.clear();
       }
       if (!chart || !pasts.has(frame)) {
         const { candles, frame: length, ...history } = await get<History>(`${PATH}?${of}&frame=${frame}`);
-        if (chart && history.day !== chart.history.day) pasts.clear();
+        if (chart && (history.day !== chart.history.day || (history.split && chart.history.split && farApart(history.split, chart.history.split)))) pasts.clear();
         // On a new day yesterday's minutes are among the past candles; what came since stays.
         minutes = new Map([...minutes].filter(([t]) => easternDay(t) === easternDay(history.now)));
         pasts.set(length, withStudies(candles.map(fromRow)));

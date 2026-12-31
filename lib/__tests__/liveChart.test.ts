@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPrice, addRows, candlesOf, candleStart, easternClock, extended, frameName, frameOf, FRAMES, joined, reconcile, symbolOf, todayWithStudies, tradingHours, withStudies, type Bar, type FeedMessage, type Frame, type Minutes } from "@/lib/liveChart/bars";
+import { addPrice, addRows, afterSplit, candlesOf, candleStart, easternClock, extended, frameName, frameOf, FRAMES, joined, reconcile, symbolOf, todayWithStudies, tradingHours, withStudies, type Bar, type FeedMessage, type Frame, type Minutes } from "@/lib/liveChart/bars";
 import type { Watch } from "@/lib/liveChart/watch";
 
-const mock = vi.hoisted(() => ({ auth: null as unknown, aggs: vi.fn() }));
+const mock = vi.hoisted(() => ({ auth: null as unknown, aggs: vi.fn(), get: vi.fn() }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: vi.fn(async () => mock.auth) }));
-vi.mock("@/lib/polygon/client", () => ({ polygonAggsAll: mock.aggs }));
+vi.mock("@/lib/polygon/client", () => ({ polygonAggsAll: mock.aggs, polygonGet: mock.get }));
 
 const at = (iso: string) => Date.parse(iso);
 const OPEN = at("2026-12-30T14:30:00Z"); // 9:30 AM in New York
@@ -64,6 +64,14 @@ describe("live chart arithmetic", () => {
     const bars = [bar(OPEN - 60_000, 2), { ...bar(OPEN, 3), h: 5 }, { ...bar(OPEN + 60_000, 4), l: 1 }, bar(OPEN + 5 * 60_000, 6)];
     expect(joined(bars, 5)).toEqual([bar(OPEN - 5 * 60_000, 2), { t: OPEN, o: 3, h: 5, l: 1, c: 4, v: 200 }, bar(OPEN + 5 * 60_000, 6)]);
     expect(joined(bars, 240)).toEqual([{ t: OPEN - 90 * 60_000, o: 2, h: 6, l: 1, c: 6, v: 400 }]);
+  });
+
+  it("starts the day of a split at a price of the new shares", () => {
+    const next: [number, number, number, number, number, number] = [OPEN + 60_000, 1.62, 1.8, 1.6, 1.7, 9];
+    expect(afterSplit([[OPEN, 0.32, 1.7, 0.32, 1.62, 5], next], 1.4)).toEqual([[OPEN, 1.62, 1.7, 1.62, 1.62, 5], next]);
+    expect(afterSplit([[OPEN, 0.33, 0.33, 0.33, 0.33, 0], next], 1.4)).toEqual([next]);
+    // A real fall, and an ordinary open, stay as they are.
+    for (const rows of [[[OPEN, 0.6, 0.6, 0.5, 0.5, 5] as typeof next, next], [[OPEN, 1.5, 1.7, 0.6, 1.62, 5] as typeof next, next], []]) expect(afterSplit(rows, 1.4)).toEqual(rows);
   });
 
   it("averages the last 200 closes and starts the VWAP again each day", () => {
@@ -386,6 +394,19 @@ describe("live chart in the browser", () => {
     expect(said.at(-1)).toBe("reconnecting");
   });
 
+  it("reads everything again once a split has reached the days before", async () => {
+    const said = (split: number) => (path: string) => ({ ...history([[OPEN, 1.6, 1.6, 1.6, 1.6, 5]]), split, ...(path.includes("part=today") ? {} : { candles: [[OPEN - 86_400_000, split, split, split, split, 5]] }) });
+    answer = said(0.035);
+    await start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked.map((path) => path.includes("part=today"))).toEqual([false, true]);
+    answer = said(1.4);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked.map((path) => path.includes("part=today"))).toEqual([false, true, true, false]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toHaveLength(5);
+  });
+
   it("reads everything again on a new day and keeps that day's prices", async () => {
     vi.setSystemTime(at("2026-12-30T21:00:00Z"));
     await start();
@@ -494,6 +515,7 @@ describe("live chart routes", () => {
   const request = (query = "") => ({ nextUrl: new URL(`https://chat.example.test/api/chat/live-chart${query}`), signal: new AbortController().signal }) as never;
   beforeEach(() => {
     vi.useFakeTimers({ now: OPEN, toFake: ["Date"] });
+    mock.get.mockReset().mockImplementation(async (path: string) => ({ results: path.startsWith("/v3/reference/splits") ? [] : undefined }));
     mock.aggs.mockReset().mockImplementation(async (_symbol: string, _n: number, span: string) =>
       span === "hour" ? HOURS : [{ t: OPEN, o: 1, h: 2, l: 1, c: 2, v: 7 }]);
   });
@@ -586,6 +608,23 @@ describe("live chart routes", () => {
     await candles("15");
     expect(mock.aggs.mock.calls.slice(2)).toEqual([["DFLI", 15, "minute", "2026-08-02", "2026-12-29"]]);
     for (const wrong of ["3", "", "240x"]) expect((await GET(request(`?frame=${wrong}`))).status, wrong).toBe(400);
+  });
+
+  it("on the day of a split leaves out the wrong first price, and reads the days before again until they are in the new shares", async () => {
+    vi.resetModules();
+    const { GET } = await import("@/app/api/chat/live-chart/route");
+    mock.auth = signedIn({ longboard: true });
+    mock.get.mockImplementation(async (path: string) => ({ results: path === "/v3/reference/splits?ticker=DFLI&execution_date=2026-12-30&limit=1" ? [{ split_from: 40, split_to: 1 }] : [] }));
+    let old = 0.035;
+    mock.aggs.mockImplementation(async (_symbol: string, _n: number, span: string, from: string) => span === "hour"
+      ? [{ t: at("2026-12-29T15:00:00Z"), o: old, h: old, l: old, c: old, v: 9 }]
+      : from === "2026-12-30" ? [{ t: OPEN, o: 0.32, h: 1.62, l: 0.32, c: 1.62, v: 7 }] : [{ t: OPEN - 86_400_000, o: old, h: old, l: old, c: old, v: 7 }]);
+    const read = async (query = "") => (await GET(request(query))).json();
+    expect(await read()).toMatchObject({ split: 0.035, candles: [[OPEN - 86_400_000, 0.035, 0.035, 0.035, 0.035, 7]] });
+    old = 1.4;
+    vi.setSystemTime(OPEN + 5 * 60_000);
+    expect(await read("?part=today")).toMatchObject({ split: 1.4, minutes: [[OPEN, 1.62, 1.62, 1.62, 1.62, 7]] });
+    expect(await read()).toMatchObject({ candles: [[OPEN - 86_400_000, 1.4, 1.4, 1.4, 1.4, 7]] });
   });
 
   it("reads any stock, keeps each one's days before apart, and refuses what is not a symbol", async () => {
