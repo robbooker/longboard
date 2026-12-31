@@ -20,7 +20,9 @@ const kept = new Map<string, Past>();
 /** Stocks kept at once: the one read longest ago goes first. */
 const KEEP = 30;
 const SPLIT_KEEP_MS = 5 * MINUTE;
-type Split = { answer: Promise<boolean>; yes?: boolean };
+/** `yes` once the provider said so. A no is asked again after a while: a split can be listed late. */
+type Split = { answer: Promise<boolean>; at: number; yes?: boolean };
+const NO_SPLIT_MS = 10 * MINUTE;
 const splits = new Map<string, Split>();
 const SPLITS_KEPT = 500;
 /** The chart does not wait longer than this to hear of a split: the next read, a minute later, has it. */
@@ -62,8 +64,10 @@ function candlesBefore(symbol: string, frame: Frame, { day, hours, candles }: Pa
 /** Whether a split of this stock takes effect today. Not known is no: it is asked again next time. */
 function splitToday(symbol: string, day: string): Promise<boolean> {
   const name = `${symbol} ${day}`, known = splits.get(name);
-  if (known) return known.answer;
-  const asked: Split = { answer: polygonGet<{ results?: unknown[] }>(`/v3/reference/splits?ticker=${encodeURIComponent(symbol)}&execution_date=${day}&limit=1`).then(({ results }) => (asked.yes = !!results?.length)).catch(() => {
+  // One that is still being asked is not waited for twice.
+  if (known && known.yes === undefined) return Promise.resolve(false);
+  if (known?.yes || (known && Date.now() - known.at < NO_SPLIT_MS)) return known.answer;
+  const asked: Split = { at: Date.now(), answer: polygonGet<{ results?: unknown[] }>(`/v3/reference/splits?ticker=${encodeURIComponent(symbol)}&execution_date=${day}&limit=1`).then(({ results }) => (asked.yes = !!results?.length)).catch(() => {
     if (splits.get(name) === asked) splits.delete(name);
     return false;
   }) };
