@@ -33,7 +33,7 @@ export async function listIssues(request: NextRequest): Promise<{ status: "ok"; 
     return { status: "unavailable" };
   }
   const issues = ((data ?? []) as Row[])
-    .map((row) => ({ slug: row.slug, title: row.title, line: row.line, date: row.issue_date, released: isReleased(row) }))
+    .map((row) => ({ slug: row.slug, title: row.title, line: row.line, date: String(row.issue_date).slice(0, 10), released: isReleased(row) }))
     .filter((issue) => who.admin || issue.released);
   return { status: "ok", issues };
 }

@@ -17,14 +17,14 @@ const ROWS = [
   row("later", new Date(Date.now() + hour).toISOString()),
 ];
 /** Just enough of the database client: a list, or one row by its slug. */
-const table = (error: { message: string } | null = null) => {
+const table = (error: { message: string } | null = null, rows = ROWS) => {
   let slug = "";
   const query = {
     select: () => query,
     order: () => query,
     eq: (_: string, value: string) => ((slug = value), query),
     maybeSingle: async () => ({ data: error ? null : (ROWS.find((r) => r.slug === slug) ?? null), error }),
-    then: (done: (value: unknown) => unknown) => Promise.resolve({ data: error ? null : ROWS, error }).then(done),
+    then: (done: (value: unknown) => unknown) => Promise.resolve({ data: error ? null : rows, error }).then(done),
   };
   return query;
 };
@@ -55,6 +55,11 @@ describe("Big Trades issues", () => {
       }
     },
   );
+  it("gives the day alone, however the database writes it", async () => {
+    signIn({ longboard: true });
+    mocks.from.mockImplementation(() => table(null, [{ ...ROWS[0], issue_date: "2027-01-01T00:00:00.000Z" }]));
+    expect((await (await list()).json()).issues[0].date).toBe("2027-01-01");
+  });
   it("admins also see the ones not released", async () => {
     signIn({ admin: true });
     expect((await (await list()).json()).issues.map((i: { released: boolean }) => i.released)).toEqual([true, false, false]);

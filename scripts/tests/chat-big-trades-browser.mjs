@@ -108,6 +108,7 @@ try {
   assert.deepEqual(await issues(member.page), ["january-example"], "a member sees released issues only");
   assert.equal(await member.page.$eval("[data-club-app-kicker]", (el) => el.textContent), "For Inner Circle members");
   assert.equal(await member.page.$("[data-club-app-when]"), null, "the start date is gone once an issue is out");
+  assert.equal(await member.page.$eval("[data-big-trades-issue] small", (el) => el.textContent), "January 1, 2027");
   await picture(member.page, "list-computer");
   await member.page.click("[data-big-trades-issue]");
   await member.page.waitForSelector('[data-research="big-trades-january-example"] article table');
