@@ -100,7 +100,7 @@ export default function ChatInstallGuide({ signedIn }: { signedIn: boolean }) {
           <h3 id={`${heading}-notifications`}>Turn on notifications</h3>
           <ol>
             <li>
-              In the installed app, open the chat’s <strong>⋯ menu → Phone notifications</strong>.
+              In the installed app, open the chat’s <strong>⋯ menu → Notifications</strong>.
             </li>
             <li>
               Tap <strong>Enable notifications</strong>, then <strong>Allow</strong> when your phone asks.

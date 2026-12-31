@@ -1,6 +1,6 @@
 .dialog { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; margin: auto; border: 1px solid var(--chat-line, #cadbd2); border-radius: 18px; color: var(--chat-text, #183e2c); background: var(--chat-panel, #fff); box-shadow: 0 20px 80px #0005; }
 .dialog::backdrop { background: #0007; }
-.content { padding: 1.25rem; display: grid; gap: 1rem; }
+.content { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; font-size: calc(1rem * var(--chat-text-scale, 1)); padding: 1.25rem; display: grid; gap: 1rem; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .header h2 { font-size: calc(1.2rem * var(--chat-text-scale, 1)); margin: 0; }
 .header button { min-width: 44px; min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: inherit; font-size: calc(1.6rem * var(--chat-text-scale, 1)); }
@@ -16,11 +16,11 @@
 
 .preview { display: grid; gap: .65rem; min-width: 0; }
 .preview label { font-weight: 600; }
-.preview select { min-height: 44px; width: 100%; min-width: 0; padding: .5rem; font: inherit; color: inherit; background: var(--chat-panel,#fff); border: 1px solid var(--chat-line,#cadbd2); border-radius: 8px; }
+.preview select { box-sizing: border-box; min-height: 44px; width: 100%; min-width: 0; padding: .5rem; font: inherit; color: inherit; background: var(--chat-panel,#fff); border: 1px solid var(--chat-line,#cadbd2); border-radius: 8px; }
 .preview p { font-size: calc(.875rem * var(--chat-text-scale, 1)); }
 .example { padding: .7rem; background: var(--chat-panel-raised,#edf4ef); border-radius: 8px; }
 
-.gainers { display: grid; gap: .45rem; min-width: 0; padding-top: .9rem; border-top: 1px solid var(--chat-line,#cadbd2); }
-.gainers label { display: flex; align-items: center; gap: .6rem; min-height: 44px; font-weight: 600; cursor: pointer; }
-.gainers input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--chat-palm,#238451); }
-.gainers p { font-size: calc(.875rem * var(--chat-text-scale, 1)); }
+.choice { display: grid; gap: .1rem; min-width: 0; padding-top: .35rem; border-top: 1px solid var(--chat-line,#cadbd2); }
+.choice label { display: flex; align-items: center; gap: .6rem; min-height: 44px; font-weight: 600; cursor: pointer; }
+.choice input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--chat-palm,#238451); }
+.choice p { font-size: calc(.875rem * var(--chat-text-scale, 1)); }

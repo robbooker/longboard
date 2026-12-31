@@ -47,8 +47,44 @@ describe('new device preview default',()=>{
   expect(body).toMatchObject({subscribed:true,preview:'off',gainers:true,gainersAvailable:true});
  });
  it('GAINERS-PUSH: still reads the device before the migration adds the column',async()=>{
-  const columns:string[]=[];const maybeSingle=vi.fn().mockResolvedValueOnce({data:null,error:{code:'42703',message:'column does not exist'}}).mockResolvedValueOnce({data:{id:'s',preview_mode:'sender'},error:null});const eq=vi.fn(()=>({eq,maybeSingle}));mock.from.mockReturnValue({select:(c:string)=>{columns.push(c);return {eq};}});
+  const columns:string[]=[];const maybeSingle=vi.fn().mockResolvedValueOnce({data:null,error:{code:'42703'}}).mockResolvedValueOnce({data:null,error:{code:'42703',message:'column does not exist'}}).mockResolvedValueOnce({data:{id:'s',preview_mode:'sender'},error:null});const eq=vi.fn(()=>({eq,maybeSingle}));mock.from.mockReturnValue({select:(c:string)=>{columns.push(c);return {eq};}});
   const response=await GET(new NextRequest('https://www.longboardai.com/api/chat/push?endpoint='+encodeURIComponent('https://web.push.apple.com/test')));
-  expect(response.status).toBe(200);expect(await response.json()).toMatchObject({subscribed:true,preview:'sender',gainers:false});expect(columns).toEqual(['id,preview_mode,gainers','id,preview_mode']);
+  expect(response.status).toBe(200);expect(await response.json()).toMatchObject({subscribed:true,preview:'sender',gainers:false});expect(columns).toEqual(['id,preview_mode,gainers,dm,room,club_pick,chart','id,preview_mode,gainers','id,preview_mode']);
  });
+});
+
+describe("notification choices", () => {
+  const endpoint = "https://web.push.apple.com/device";
+  it("keeps the existing Gainers choice before the choices migration", async () => {
+    const maybeSingle = vi.fn().mockResolvedValueOnce({ error: { code: "42703" } })
+      .mockResolvedValueOnce({ data: { id: "s", gainers: true, preview_mode: "message" } });
+    const eq = vi.fn(() => ({ eq, maybeSingle }));
+    mock.from.mockReturnValue({ select: () => ({ eq }) });
+    const result = await GET(new NextRequest("https://example.test/api/chat/push?endpoint="+encodeURIComponent(endpoint)));
+    const body = await result.json();
+    expect(body).toMatchObject({ subscribed: true, preview: "message", gainers: true });
+    expect(body.choices).toBeUndefined();
+  });
+  it("only changes one switch for an owned endpoint", async () => {
+    for (const kind of ["dm","room","club_pick","chart"]) {
+      mock.rpc.mockResolvedValueOnce({ data: false });
+      expect((await PATCH(req({ accountId: actor, endpoint, kind, enabled: false }))).status).toBe(404);
+      expect(mock.rpc).toHaveBeenLastCalledWith("set_chat_push_choice", {
+        actor, p_endpoint: endpoint, p_kind: kind, p_enabled: false,
+      });
+    }
+  });
+  it("distinguishes club-only and chart access and refuses invalid switches", async () => {
+    mock.auth.mockResolvedValue({ ok:true, user:{ id:actor }, access:{ member:["club-room"] } });
+    mock.rpc.mockResolvedValue({ data:true });
+    const change = (kind:string, enabled:unknown=true) => PATCH(req({ accountId:actor, endpoint, kind, enabled }));
+    expect((await change("chart")).status).toBe(403);
+    expect((await change("unknown")).status).toBe(400);
+    expect((await change("dm","false")).status).toBe(400);
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect((await change("club_pick")).status).toBe(200);
+    mock.auth.mockResolvedValue({ ok:true, user:{ id:actor }, access:{ member:["ic"] } });
+    expect((await change("club_pick")).status).toBe(403);
+    expect((await change("chart")).status).toBe(200);
+  });
 });

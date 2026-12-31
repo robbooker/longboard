@@ -18,7 +18,7 @@ export function ChatPushPromptButton({
   size?: number;
 }) {
   if (state === "hidden") return null;
-  const label = state === "denied" ? "Phone notifications are blocked" : "Phone notifications are off";
+  const label = state === "denied" ? "Notifications are blocked" : "Notifications are off";
   return (
     <button
       type="button"

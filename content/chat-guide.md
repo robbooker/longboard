@@ -63,7 +63,7 @@ Only the AI and admins start posts here. Members can react and reply: tap Reply 
 ### Gainers
 A read-only channel of live alerts about stocks that are moving, posted automatically. An alert looks like: BRZE +52.60% · Pre-Market. Nobody can post or reply here, including admins, but you can react. It is open to all Longboard and ShortScout members.
 
-If you have phone notifications on, you can turn on "Gainers alerts on this device" to get a notification for every new post. Busy mornings can bring dozens. On a computer, Gainers can also be popped out into its own window with the Pop out button.
+If you have device notifications on, you can turn on "Gainers" to get a notification for every new post. Busy mornings can bring dozens. On a computer, Gainers can also be popped out into its own window with the Pop out button.
 
 ### Booker Stock Club
 A read-only room that names the #1 stock of the day. The stock is picked from the same list as the Longboard morning report: common stock priced $1 to $20, up at least 30% on the day, at least 500,000 shares traded, market cap under $100 million, no warrants or SPACs. Stocks from China, Hong Kong, Malaysia and Singapore rank ahead of all others, by % gain among themselves; a stock from anywhere else is #1 only when none of those qualify. The list is checked every 15 minutes while the market is open (9:30 AM to 4:00 PM New York time). A post goes up the first time each day and again whenever the #1 changes to a stock not posted yet that day. Admins can also set the day's pick by hand, which stops automatic changes for that day.
@@ -176,7 +176,7 @@ Search covers conversation rooms you can read: LB, Social, SS, Developers, LB Re
 
 The bell at the top shows your notifications. For each room you can pick All messages, Mentions only or Muted, from the ••• menu on a computer or the info sheet on a phone.
 
-For phone notifications, install the chat on your phone, open the ••• menu, choose Phone notifications, tap Enable notifications, allow them when your phone asks, then tap Send test notification to check it works.
+On a phone or computer, open the ••• menu and choose Notifications. On an iPhone, install the app first and open it from the home screen. Choose Enable notifications, allow them when asked, then choose Send test notification. Each device has its own switches and preview choice.
 
 ## Favorite
 

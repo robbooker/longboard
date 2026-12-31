@@ -266,7 +266,7 @@ describe("chatHelperActions catalog validation", () => {
       proposal: {
         actionId: "open_settings",
         params: { panel: "notifications" },
-        label: "Open Phone notifications",
+        label: "Open Notifications",
       },
     });
     expect(validateHelperAction("open_search", {})).toEqual({
@@ -449,7 +449,7 @@ describe("chatHelperActions catalog validation", () => {
     expect(spec!.description).toContain("mentions");
     expect(spec!.description).toContain("webinar");
     expect(spec!.description).toContain("superstar");
-    expect(spec!.description).toContain("phone notifications");
+    expect(spec!.description).toContain("device notifications");
     expect(spec!.description).not.toContain("\u2014");
     // The Stock Club alert and the words members use for it.
     expect(spec!.description).toContain("club (");
