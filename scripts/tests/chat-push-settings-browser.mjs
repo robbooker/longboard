@@ -56,6 +56,7 @@ try{
  await choices.waitForSelector('dialog [role=alert]');
  assert.deepEqual(await values(choices),[['dm',false],['room',false],['club_pick',false],['gainers',false],['chart',false]]);
  await choices.close();
+ for(const mobile of [false,true]){const all=await pageFor({subscribed:true,mobile});await all.setViewport({width:mobile?390:1440,height:mobile?1300:1100,deviceScaleFactor:2});await all.screenshot({path:`/tmp/chat-push-settings-choices-${mobile?'phone':'computer'}.png`});await all.close();}
  const limited=await pageFor({subscribed:true,limited:true,gainersAvailable:false});
  assert.deepEqual(await values(limited),[['dm',true],['room',true]]);
  await limited.close();

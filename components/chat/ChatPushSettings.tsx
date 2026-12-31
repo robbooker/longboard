@@ -14,11 +14,11 @@ import { snoozeChatPushPrompt } from "./usePushPrompt";
 import styles from "./ChatPushSettings.module.css";
 
 const switches = [
-  ["dm", "Direct messages", "Get a notification when someone sends you a private message."],
-  ["room", "Mentions, replies and rooms", "Hear about mentions, replies and posts based on your room settings."],
-  ["club_pick", "Stock Club picks", "See each new stock pick from the club."],
-  ["gainers", "Gainers", "Busy mornings can bring dozens of alerts, and the stock’s symbol shows even with previews off."],
-  ["chart", "Chart price alerts", "When a stock reaches your price, its symbol and price show even with previews off."],
+  ["dm", "Direct messages", "When someone sends you a private message."],
+  ["room", "Mentions, replies and rooms", "When someone mentions you, replies to you, or posts in a room you follow."],
+  ["club_pick", "Stock Club picks", "When the club gets a new stock pick."],
+  ["gainers", "Gainers", "Every new post in Gainers. Busy mornings can bring dozens, and the stock’s symbol shows even with previews off."],
+  ["chart", "Chart price alerts", "When a stock reaches the price you set on its chart. The symbol and price show even with previews off."],
 ] as const;
 type Kind = typeof switches[number][0];
 type Device = {
