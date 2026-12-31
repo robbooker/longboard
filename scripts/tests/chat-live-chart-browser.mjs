@@ -538,7 +538,6 @@ try {
   await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings')).accounts)[0].lists.DFLI[3]?.text === 'Failed twice, now under VWAP');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction((s) => document.querySelector(`${s} [data-note]`)?.textContent === 'Failed twice, now under VWAP', {}, CHART);
-  // On the 4 hour chart, and back, it is on the same candle at the same price.
   const held = await note(), noted = async () => Object.values(await page.evaluate(() => JSON.parse(localStorage.getItem('liveChart.drawings')).accounts))[0].lists.DFLI[3].at;
   const spotted = await noted();
   assert(spotted.t > 0 && spotted.price > 0, 'it is kept by time and price');
@@ -626,16 +625,15 @@ try {
   await page.click('[aria-label="Close price alert"]');
   await closed;
   assert.equal(await page.evaluate(() => window.rings), 1);
-  const again = page.waitForResponse((r) => r.url().endsWith('/live-chart/alerts') && r.request().method() === 'GET' && r.ok());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  assert.deepEqual((await (await again).json()).fired, []);
+  const { me, fired } = await page.evaluate(async () => (await fetch('/api/chat/live-chart/alerts')).json());
+  assert.deepEqual(fired, []);
   await page.waitForSelector(CHART + ' [data-live-price]');
   assert.equal(await page.$('[data-price-alert]'), null);
   // Beside several cards an alert is heard and shown too, and leads to its chart.
   say({ crossing: 4.12 });
   await shown(page, '4.120');
   await new Promise((resolve) => setTimeout(resolve, 2100));
-  const { me } = await (await again).json();
   assert.equal(await page.evaluate(async (body) => (await fetch('/api/chat/live-chart/alerts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, { me, id: crypto.randomUUID(), symbol: 'DFLI', price: 4.3 }), 200);
   await page.goto(`${base}/chat/dual`, { waitUntil: 'domcontentloaded' });
   say({ crossing: 4.5 });
