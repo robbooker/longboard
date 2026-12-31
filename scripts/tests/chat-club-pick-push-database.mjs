@@ -28,6 +28,8 @@ const target = new URL(`.chat-club-pick-push-db-${process.pid}.mjs`, import.meta
 await writeFile(target, source);
 let db, people;
 try { ({ db, people } = await import(target.href)); } finally { await unlink(target); }
+// Restore the pre-choices kind constraint and prepare function before checking historical hashes.
+await db.exec(await readFile(root+'supabase/rollbacks/20270302120000_chat_notification_choices.down.sql','utf8'));
 // Booker Bot DMs (20270104120000) redefines chat_push_target later; that migration comes off
 // first so this one is the newest definition again. Its own test (chat-bot-dm-database.mjs) covers it.
 await db.exec(await readFile(`${root}supabase/rollbacks/20270104120000_chat_bot_dms.down.sql`, 'utf8'));
