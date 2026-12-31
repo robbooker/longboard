@@ -765,7 +765,9 @@ function SixContents(props: PublicChatProps) {
           allowedRooms={allowedRooms}
         />
       )}
-      {member && props.accountId && options?.apps?.includes("live-chart") && <PriceAlerts key={props.accountId} me={props.accountId} />}
+      {member && props.accountId && options?.apps?.includes("live-chart") && (
+        <PanelErrorBoundary name="Price alerts" variant="floating"><PriceAlerts key={props.accountId} me={props.accountId} /></PanelErrorBoundary>
+      )}
       <header data-news-header className={quad.toolbar}>
         {juniper ? (
           <Bar theme={theme} view={"Six"} guard={guard} member={member} actions={actions}>

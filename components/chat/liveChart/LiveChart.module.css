@@ -133,7 +133,7 @@
 .chart button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Text notes: each a box around its words, held by its time and price. Only the boxes take the pointer.
    One that moves off with its candles goes behind the prices and the times, as they do. */
-.texts { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; clip-path: inset(0 var(--axis, 60px) var(--foot, 26px) 0); }
+.texts { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: clip; clip-path: inset(0 var(--axis, 60px) var(--foot, 26px) 0); }
 .text {
   position: absolute; width: max-content; max-width: min(20em, 100%); box-sizing: border-box; padding: 5px 10px 6px; border: 1.5px solid var(--draw); border-radius: 10px;
   color: var(--chat-text); font-size: calc(14px * var(--chat-text-scale, 1)); font-weight: 550; line-height: 1.35; cursor: grab; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;

@@ -198,7 +198,7 @@ try {
     await thumb.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: target.x, y: target.y + dy }] });
   }
   const line = '[data-alert-line]:not([data-alert-line="preview"])';
-  await phone.waitForSelector(line);
+  await phone.waitForSelector(`${line}:not([data-saving])`); // it can be taken once the account has it
   const remove = phone.waitForResponse((r) => r.url().includes('/live-chart/alerts?') && r.request().method() === 'DELETE' && r.ok());
   const touchLine = await phone.$eval(line, (e) => e.getBoundingClientRect().top);
   await phone.touchscreen.tap(Math.round(target.x), Math.round(touchLine));
@@ -596,7 +596,7 @@ try {
   await page.mouse.move(...spot(0.55, 0.49));
   await page.waitForSelector('[data-alert-line="preview"]');
   await page.mouse.click(...spot(0.55, 0.49));
-  await page.waitForSelector(line);
+  await page.waitForSelector(`${line}:not([data-saving])`);
   const armed = await page.$eval(line, (e) => ({ id: e.dataset.alertLine, price: Number(e.textContent) }));
   assert.notEqual(armed.price, 4.12);
   await page.reload({ waitUntil: 'domcontentloaded' });

@@ -69,7 +69,11 @@ export default function Notes({ chart, symbol, picked, pick, drawing, writes, re
     if (!all || !on) return;
     for (const box of all.querySelectorAll<HTMLElement>("[data-t]")) {
       const at = on.pointAt({ t: Number(box.dataset.t), price: Number(box.dataset.price) });
-      if (at) Object.assign(box.style, { left: `${at.x}px`, top: `${at.y}px` });
+      if (!at) continue;
+      // The one being written is all in sight, also as it grows. The others go where their candles go.
+      const { width, height } = "writing" in box.dataset ? room() : { width: Infinity, height: Infinity };
+      const left = width < Infinity ? clamp(at.x, width - box.offsetWidth) : at.x, top = height < Infinity ? clamp(at.y, height - box.offsetHeight) : at.y;
+      Object.assign(box.style, { left: `${left}px`, top: `${top}px` });
     }
   };
   useImperativeHandle(ref, () => ({
@@ -134,8 +138,8 @@ export default function Notes({ chart, symbol, picked, pick, drawing, writes, re
   function done(keep: boolean, picks = false) {
     const box = area.current?.querySelector<HTMLElement>("[data-writing]");
     if (!writing || !box) return;
-    const { id, x, y, w, of, at } = writing, text = writing.text.trim(), list = drawingsOf(symbol);
-    const before = notes.find((note) => note.id === id);
+    const { id, x, y, w, of } = writing, text = writing.text.trim(), list = drawingsOf(symbol);
+    const before = notes.find((note) => note.id === id), at = id === null ? chart()?.spotAt({ x: spotOf(box).left, y: spotOf(box).top }) ?? writing.at : writing.at;
     setWriting(null);
     if (!keep || text === (before?.text ?? "")) return;
     if (!text) return changeDrawings(symbol, list.filter((one) => one.id !== id));

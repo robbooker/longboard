@@ -397,7 +397,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
           allowedRooms={props.allowedRooms}
         />
       )}
-      {member && props.accountId && choices.some((c) => c.app === "live-chart") && <PriceAlerts key={props.accountId} me={props.accountId} />}
+      {member && props.accountId && choices.some((c) => c.app === "live-chart") && (
+        <PanelErrorBoundary name="Price alerts" variant="floating"><PriceAlerts key={props.accountId} me={props.accountId} /></PanelErrorBoundary>
+      )}
       <header data-news-header className={styles.toolbar}>
         {juniper ? (
           <Bar theme={theme} view={dual ? "Dual" : "Quad"} guard={guard} member={member} updates={!!props.bootstrap?.featureChannel} superstar={choices.some(c => c.app === "superstar")} actions={actions}>
