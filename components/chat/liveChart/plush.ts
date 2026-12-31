@@ -23,7 +23,7 @@ export type Scene = {
   fontSize: number;
   digits: number;
   /** The name written faintly behind everything, and how strong it is: 0 (none) to 1. */
-  watermark: { symbol: string; shade: number };
+  watermark: { symbol: string; name: string | null; shade: number };
   on: Record<Study, boolean>;
   frame: Frame;
   pivot: number | null;
@@ -37,6 +37,8 @@ export type Scene = {
   strip: number;
   /** The part of the day at the right edge, as `hours` numbers it. The price numbers stand on its shade. */
   edge: () => 0 | 1 | 2;
+  /** The newest value of each line, tagged beside the price numbers, and the heights that other tags cover there. */
+  tags: () => { values: { y: number; value: number; color: Rgb; plain?: boolean }[]; price: number | null; taken: [number, number][] };
   placed: (at: Placed) => void;
 };
 type Data = PaneRendererCustomData<Time, Item>;
@@ -76,6 +78,41 @@ function pour(ctx: CanvasRenderingContext2D, { colors: { back, breach, deep, tex
   return { depth, surface, floor };
 }
 
+/** The newest value of each line, as a small tag at its height. Tags that would meet move apart, away from the price. */
+function tag(ctx: CanvasRenderingContext2D, scene: Scene, W: number, floor: number, width: number, rx: number, ry: number) {
+  const { values, price, taken } = scene.tags(), tall = scene.fontSize + 6, half = tall / 2, middle = price ?? 0;
+  const put = (list: typeof values, way: 1 | -1) => {
+    const filled = taken.map(([a, b]) => [a, b] as const);
+    for (const { y: at, value, color, plain } of list) {
+      let y = at;
+      for (let moved = true; moved; ) {
+        moved = false;
+        for (const [a, b] of filled) if (y + half > a && y - half < b) { y = way === 1 ? b + half + 0.01 : a - half - 0.01; moved = true; }
+      }
+      if (y - half < 0 || y + half > floor) continue;
+      filled.push([y - half - 1, y + half + 1]);
+      ctx.beginPath();
+      ctx.roundRect(3 * rx, Math.round((y - half) * ry), W - 6 * rx, Math.round(tall * ry), half * ry);
+      ctx.fillStyle = rgba(plain ? scene.colors.back : color);
+      ctx.fill();
+      if (plain) {
+        ctx.strokeStyle = rgba(color, 0.7);
+        ctx.lineWidth = Math.max(1, Math.round(ry));
+        ctx.stroke();
+      }
+      ctx.fillStyle = rgba(plain ? color : scene.colors.back);
+      ctx.fillText(value.toFixed(scene.digits), W / 2, (y + 0.5) * ry, (width - 10) * rx);
+    }
+  };
+  ctx.save();
+  ctx.font = `650 ${scene.fontSize * ry}px ${scene.font}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  put(values.filter(({ y }) => y < middle).sort((a, b) => b.y - a.y), -1);
+  put(values.filter(({ y }) => y >= middle).sort((a, b) => a.y - b.y), 1);
+  ctx.restore();
+}
+
 /**
  * The strip with the price numbers, on the same ground as the chart beside it. The numbers stop where
  * volume and the Willy strip begin: under there a price means nothing.
@@ -83,7 +120,7 @@ function pour(ctx: CanvasRenderingContext2D, { colors: { back, breach, deep, tex
 export function plushEdge(scene: Scene): ISeriesPrimitive<Time> {
   const views = [{
     renderer: () => ({
-      draw: (target: Target) => target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize: { width: W, height: H }, verticalPixelRatio: ry }) => {
+      draw: (target: Target) => target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize: { width: W, height: H }, horizontalPixelRatio: rx, verticalPixelRatio: ry }) => {
         const water = H - Math.round(scene.strip * ry), low = water - (scene.volume + 6) * ry;
         ctx.save();
         if (scene.strip + scene.volume > 0) {
@@ -104,6 +141,7 @@ export function plushEdge(scene: Scene): ISeriesPrimitive<Time> {
           ctx.fillRect(0, 0, W, H);
         }
         ctx.restore();
+        tag(ctx, scene, W, scene.strip + scene.volume > 0 ? low / ry : H / ry, W / rx, rx, ry);
       }),
     }),
   }];
@@ -156,7 +194,7 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
 
     // The watermark: the symbol, and under it the time frame, in the middle of the room the candles have.
     if (scene.watermark.shade > 0) {
-      const { symbol, shade } = scene.watermark, room = ground - ceiling;
+      const { symbol, name, shade } = scene.watermark, room = ground - ceiling;
       const face = (weight: number, size: number) => { ctx.font = `${weight} ${size}px ${scene.font}`; };
       face(750, 100);
       const size = Math.min(room * 0.4, 170 * ry, (W * 0.62 * 100) / ctx.measureText(symbol).width);
@@ -167,8 +205,10 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
         ctx.textBaseline = "middle";
         face(750, size);
         ctx.fillText(symbol, W / 2, ceiling + room / 2 - size * 0.14);
-        face(600, size * 0.27);
-        ctx.fillText(frameName(scene.frame), W / 2, ceiling + room / 2 + size * 0.5);
+        const under = name ? `${name} · ${frameName(scene.frame)}` : frameName(scene.frame);
+        face(600, 100);
+        face(600, Math.min(size * 0.2, (W * 0.7 * 100) / ctx.measureText(under).width));
+        ctx.fillText(under, W / 2, ceiling + room / 2 + size * 0.5);
         ctx.restore();
       }
     }

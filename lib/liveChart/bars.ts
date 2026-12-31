@@ -40,7 +40,7 @@ export const EMA_LENGTH = 9;
 
 export type Today = { day: string; now: number; minutes: BarRow[] };
 /** `candles` are the finished days', in the `frame` asked for. */
-export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; candles: BarRow[]; /** With 4-hour candles only. */ days?: DayClose[] };
+export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; /** The company, when its name is known. */ name: string | null; candles: BarRow[]; /** With 4-hour candles only. */ days?: DayClose[] };
 export type FeedMessage = { type: "price"; t: number; price: number } | { type: "minute"; bar: BarRow } | { type: "feed"; up: boolean };
 
 export const toRow = (b: Bar): BarRow => [b.t, b.o, b.h, b.l, b.c, b.v];
@@ -64,6 +64,10 @@ export function easternClock(ms: number): number {
 
 /** The start of the candle (or minute) that `t` falls in, counted from midnight in New York. */
 export const candleStart = (t: number, frame: number) => t - (easternClock(t) % (frame * MINUTE));
+/** A company's name without the kind of share it is: "Joby Aviation, Inc. Common Stock" is "Joby Aviation, Inc." */
+export const companyName = (name: string) => name.replace(/\s+/g, " ").replace(/ (Class [A-Z] )?(Common (Stock|Shares?)|Capital Stock|Ordinary Shares?|American Depositary (Shares?|Receipts?))\b.*$/i, "").replace(/ Class [A-Z]$/i, "").trim();
+/** Milliseconds until the candle being made now is finished. */
+export const candleLeft = (now: number, frame: number) => candleStart(now, frame) + frame * MINUTE - now;
 /** A number for each New York day. */
 export const easternDay = (ms: number) => Math.floor(easternClock(ms) / (24 * HOUR));
 /** Minutes since midnight in New York. */

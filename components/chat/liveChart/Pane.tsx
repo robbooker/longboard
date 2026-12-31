@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { AutoscaleInfo, CustomSeriesOptions, Logical, LogicalRange, MouseEventParams, Time, UTCTimestamp } from "lightweight-charts";
-import { decimalsOf, easternClock, easternDay, FIRST_FRAMES, frameName, frameOf, FRAMES, SYMBOL, symbolOf, todayWithStudies, type Candle, type Frame } from "@/lib/liveChart/bars";
+import { candleLeft, decimalsOf, easternClock, easternDay, FIRST_FRAMES, frameName, frameOf, FRAMES, SYMBOL, symbolOf, todayWithStudies, type Candle, type Frame } from "@/lib/liveChart/bars";
 import { watchChart, type Chart, type Status, type Watch } from "@/lib/liveChart/watch";
 import type { Kind, Point } from "@/lib/liveChart/drawings";
 import { chartPage, linkedChart } from "@/lib/liveChart/link";
@@ -13,10 +13,10 @@ import { hours, long, MARKS, plushEdge, plushView, STUDIES, type Item, type Plac
 import s from "./LiveChart.module.css";
 
 /** `counted` is the newest candle with volume: the candle still being made has none until its first minute is finished. */
-type Now = { price: number; sma: number | null; daily: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; rvol: number | null; counted: number; at: number; willy: number | null; dayWilly: number | null };
+type Now = { price: number; sma: number | null; daily: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; before: number | null; rvol: number | null; counted: number; at: number; willy: number | null; dayWilly: number | null };
 type Shown = Record<Study, boolean>;
 /** The candle being read: under the pointer, or held by a tap or the buttons. */
-type Reading = { candle: Candle; held: boolean };
+type Reading = { candle: Candle; /** The volume of the candle before it. */ before: number | null; held: boolean };
 type Hooks = { read: (reading: Reading | null) => void; away: (away: boolean) => void; drawn: (drawn: Drawn) => void; write: (at: Point) => void };
 const RETRY_MS = 5_000;
 /** The Willy strip is never lower than this, and never takes the candles under this share of the height. */
@@ -137,7 +137,20 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
   const black: Rgb = [0, 0, 0];
   const scene: Scene = {
     colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, daily: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black, pre: black, post: black },
-    dark: false, font: "sans-serif", fontSize: 11, digits: 2, watermark: { symbol, shade: shade / 100 }, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
+    dark: false, font: "sans-serif", fontSize: 11, digits: 2, watermark: { symbol, name: null, shade: shade / 100 }, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
+    tags: () => {
+      const last = shown[shown.length - 1], { colors, on: show } = scene;
+      const y = (value: number | null) => (value === null ? null : series.priceToCoordinate(value));
+      if (!last) return { values: [], price: null, taken: [] };
+      const price = y(last.c), pivot = show.pivot ? y(scene.pivot) : null, taken: [number, number][] = [];
+      if (price !== null) taken.push([price - 12, price + (priceTag.offsetHeight || 22) - 10]);
+      if (pivot !== null) taken.push([besidePrice(pivot, price) - 12, besidePrice(pivot, price) + 12]);
+      const lines = [[show.vwap, last.vwap, colors.vwap], [show.sma, last.sma, colors.sma], [show.daily, last.daily, colors.daily], [show.ema, last.ema, colors.ema]] as const;
+      return { price, taken, values: lines.flatMap(([seen, value, color], i) => {
+        const at = seen ? y(value) : null;
+        return at === null ? [] : [{ y: at, value: value!, color, plain: i === 3 }];
+      }) };
+    },
     edge: () => {
       const last = shown[Math.min(shown.length - 1, Math.floor(scale.getVisibleLogicalRange()?.to ?? 0))];
       return last ? hours(last.t, scene.frame) : 0;
@@ -200,6 +213,12 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     set(over, "--band-x", `${x}px`);
     set(over, "--band-w", `${Math.max(scale.options().barSpacing, 14)}px`);
   }
+  /** Where the pivot's tag stands: off the price's own, which has the time left under it. */
+  const besidePrice = (pivot: number, price: number | null) => {
+    if (price === null) return pivot;
+    const under = (priceTag.offsetHeight || 22) + 2;
+    return pivot < price ? Math.min(pivot, price - 24) : Math.max(pivot, price + under);
+  };
   function placed({ x, price, pivot, space, height }: Placed) {
     // Shown from the first candle on: until there is one, nothing says where these belong.
     over.toggleAttribute("data-ready", true);
@@ -217,14 +236,14 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
       set(over, "--last-x", `${x === null ? 0 : x + space / 2 + 11}px`);
     }
     show(pivotTag, scene.on.pivot && inside(pivot));
-    if (inside(pivot)) set(over, "--pivot-y", `${inside(price) && Math.abs(pivot - price) < 24 ? price + (pivot >= price ? 24 : -24) : pivot}px`);
+    if (inside(pivot)) set(over, "--pivot-y", `${besidePrice(pivot, inside(price) ? price : null)}px`);
     placeBand();
   }
   function tell() {
     const at = hover ?? held;
     const candle = at === null ? undefined : shown[at];
     if (!candle) return hooks.read(null);
-    hooks.read({ candle, held: hover === null });
+    hooks.read({ candle, before: shown[at! - 1]?.v ?? null, held: hover === null });
   }
   const index = ({ point, logical }: MouseEventParams<Time>) => (point && logical !== undefined && shown[Math.round(logical)] ? Math.round(logical) : null);
 
@@ -364,6 +383,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
       const before = shown[shown.length - 1];
       todays = today.length;
       scene.missed = history.missed ?? [];
+      scene.watermark.name = history.name;
       scene.reached = today.length ? [Math.min(...today.map((c) => c.l)), Math.max(...today.map((c) => c.h))] : null;
       // A new candle is not only a new price: the one before it is finished now, and may have earned a mark.
       if (change === "price" && opened && last && scene.pivot === history.pivot && shown.length === past.length + today.length) {
@@ -409,6 +429,8 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     },
     /** The newest candle that has volume. */
     counted: () => shown.findLast((c) => c.v > 0) ?? null,
+    /** The volume of the candle before this one. */
+    before: (candle: Candle) => shown[shown.lastIndexOf(candle) - 1]?.v ?? null,
     /** A study switched on or off: the room and the scale are worked out again. */
     show(next: Shown) {
       on = next;
@@ -661,6 +683,21 @@ function FramePicker({ all, turn, flip, pick }: { all: RefObject<HTMLDivElement 
   );
 }
 
+/** The time left until the candle being made is finished. */
+function Left({ frame, time }: { frame: Frame; time: () => number }) {
+  const [left, setLeft] = useState<number | null>(null);
+  const ask = useRef(time);
+  ask.current = time;
+  useEffect(() => {
+    const tell = () => setLeft(Math.ceil(candleLeft(ask.current(), frame) / 1000));
+    tell();
+    const each = setInterval(tell, 250);
+    return () => clearInterval(each);
+  }, [frame]);
+  const two = (n: number) => String(n).padStart(2, "0"), minutes = left === null ? 0 : Math.floor(left / 60);
+  return <small data-left>{left === null ? "" : `${minutes >= 60 ? `${Math.floor(minutes / 60)}:${two(minutes % 60)}` : minutes}:${two(left % 60)}`}</small>;
+}
+
 /** A stock to show, asked for from outside the chart. `n` tells one press from the next. */
 export type Asked = { symbol: string; n: number };
 type Props = {
@@ -791,7 +828,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
     void import("lightweight-charts").then((library) => {
       if (gone) return;
       const chart = (made.current = makeChart(symbol, element, library, {
-        read: (next) => setReading((before) => (before && next && same(before.candle, next.candle) && before.held === next.held ? before : next)),
+        read: (next) => setReading((before) => (before && next && same(before.candle, next.candle) && before.held === next.held && before.before === next.before ? before : next)),
         away: setAway,
         drawn: setDrawn,
         write: (at) => pen.current?.write(at),
@@ -806,7 +843,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
           if (!kept) keepSymbol(place, symbol);
           kept = true;
           const counted = chart.counted() ?? last;
-          const next: Now = { price: last.c, sma: last.sma, daily: last.daily, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
+          const next: Now = { price: last.c, sma: last.sma, daily: last.daily, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, before: chart.before(counted), rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
           setNow((before) => (before && (Object.keys(next) as (keyof Now)[]).every((key) => before[key] === next[key]) ? before : next));
         },
         status: (next) => setStatus((before) => (before.state === next.state && before.at === next.at ? before : next)),
@@ -848,7 +885,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
   const money = (value: number | null) => (value === null ? "–" : value.toFixed(decimalsOf(now!.price)));
   const read = now && reading ? reading.candle : null;
   // The numbers beside the names are the newest ones, or those of the candle being read.
-  const at = now && (read ? { ...read, volume: read.v } : now);
+  const at = now && (read ? { ...read, volume: read.v, before: reading!.before } : now);
   const counted = !now ? null : read ? read.t : now.counted !== now.at ? now.counted : null;
   /** One drawing is picked, or a note is being written: the bin is for that one. */
   const one = writing || drawn.picked !== null;
@@ -863,7 +900,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
     ...(isLong ? [] : [{ id: "session", name: "Market hours" }]),
   ];
   const parts: Named[] = !at ? [] : [
-    { id: "volume", name: "Volume", value: compact.format(at.volume), more: [times(at.rvol) && `${times(at.rvol)} average`, counted !== null && clock.format(counted)].filter(Boolean).join(", ") },
+    { id: "volume", name: "Volume", value: compact.format(at.volume), more: [times(at.rvol) && `${times(at.rvol)} average`, at.before !== null && `${compact.format(at.before)} before`, counted !== null && clock.format(counted)].filter(Boolean).join(", ") },
     { id: "willy", name: "Free Willy", value: depth(at.willy), more: isLong ? null : `day ${depth(at.dayWilly)}` },
   ];
   const chip = ({ id, name, value, more }: Named) => (
@@ -887,7 +924,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
           <i className={s.thread} data-part="thread" />
           <i className={s.bead} data-part="bead"><i data-part="ring" /></i>
           <span className={s.tag} data-part="pivot"><small>Pivot</small>{now && money(now.pivot)}</span>
-          <span className={s.tag} data-part="price">{now && money(now.price)}</span>
+          <span className={s.tag} data-part="price"><span>{now && money(now.price)}</span>{now && status.state !== "closed" && <Left frame={drawnFrame ?? frame} time={() => watch.current?.time() ?? Date.now()} />}</span>
         </div>
         <div data-colors hidden>
           {["up", "down", "shade", "text", "back", "muted", "line", "sma", "daily", "vwap", "ema", "breach", "deep", "day", "draw", "pre", "post"].map((name) => <i key={name} data-color={name} />)}

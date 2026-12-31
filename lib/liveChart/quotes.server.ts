@@ -1,19 +1,30 @@
+import { companyName } from "./bars";
 import type { Quote } from "./quotes";
 
 /** Everyone who asks for a stock within this time gets the same answer. */
 const SHARED_MS = 2_000;
 const LIMIT_MS = 5_000;
-type Snapshot = { ticker?: string; fmv?: number; session?: { close?: number; previous_close?: number } };
+type Snapshot = { ticker?: string; name?: string; fmv?: number; session?: { close?: number; previous_close?: number } };
 
 const shared = new Map<string, { at: number; quote: Promise<Quote> }>();
 const good = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
-async function ask(symbols: string[]): Promise<Map<string, Quote>> {
+async function snapshots(symbols: string[]): Promise<Snapshot[]> {
   const response = await fetch(`https://api.polygon.io/v3/snapshot?ticker.any_of=${encodeURIComponent(symbols.join(","))}&limit=250`, { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS), headers: { Authorization: `Bearer ${process.env.POLYGON_API_KEY}` } });
   if (!response.ok) throw new Error(String(response.status));
   const { results } = (await response.json()) as { results?: Snapshot[] };
   if (!Array.isArray(results)) throw new Error("no_results");
-  return new Map(results.map(({ ticker, fmv, session }) => {
+  return results;
+}
+
+/** The company behind a symbol, or null when it is not known. */
+export async function loadName(symbol: string): Promise<string | null> {
+  const [found] = await snapshots([symbol]);
+  return found?.ticker === symbol && found.name ? companyName(found.name) || null : null;
+}
+
+async function ask(symbols: string[]): Promise<Map<string, Quote>> {
+  return new Map((await snapshots(symbols)).map(({ ticker, fmv, session }) => {
     const price = good(fmv) ? fmv : good(session?.close) ? session.close : null, before = session?.previous_close;
     return [ticker ?? "", { price, change: price !== null && good(before) ? (price / before - 1) * 100 : null }];
   }));

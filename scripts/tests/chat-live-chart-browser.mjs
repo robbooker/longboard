@@ -370,6 +370,40 @@ try {
   assert(menu.bottom <= menu.chart && menu.last === "4 hour", JSON.stringify(menu));
   await page.keyboard.press('Escape');
   await page.setViewport(size);
+  // The watchlist, and two stocks side by side. A stock on the list opens in the chart used last.
+  const push = (label, by = 'aria-label') => page.evaluate((l, attr) => [...document.querySelectorAll('button')].find((b) => (attr === 'text' ? b.textContent.startsWith(l) : b.getAttribute(attr) === l)).click(), label, by);
+  const stocks = (want) => page.waitForFunction((s, w) => [...document.querySelectorAll(s)].map((c) => (c.querySelector('[data-live-price]') ? c.querySelector('h2')?.textContent : '')).join() === w, {}, CHART, want);
+  const watched = () => page.$$eval('[aria-label="Watchlist"] li b', (all) => all.map((b) => b.textContent).join());
+  await push('Watchlist', 'text');
+  await page.waitForSelector('[aria-label="Add a symbol"]');
+  for (const symbol of ['dfli', 'abcd', 'dfli']) {
+    await page.click('[aria-label="Add a symbol"]', { clickCount: 3 });
+    await page.keyboard.type(symbol);
+    await page.keyboard.press('Enter');
+  }
+  assert.equal(await watched(), 'DFLI,ABCD', 'in the order they were added, each once');
+  await page.waitForFunction(() => /\d/.test(document.querySelector('[aria-label="Show DFLI"] span')?.textContent ?? ''));
+  await push('Two stocks side by side');
+  await stocks('ABCD,DFLI');
+  await shot(page, 'live-chart-two');
+  await push('Show ABCD');
+  await stocks('ABCD,ABCD');
+  await page.mouse.click(300, 420);
+  await push('Show DFLI');
+  await stocks('DFLI,ABCD');
+  await push('Remove DFLI');
+  await push('Minimize the watchlist');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await stocks('DFLI,ABCD');
+  await push('Close this chart');
+  await stocks('DFLI');
+  await push('Watchlist', 'text');
+  await page.waitForSelector('[aria-label="Show ABCD"]');
+  assert.equal(await watched(), 'ABCD', 'the list is kept');
+  await push('Show ABCD');
+  await stocks('ABCD');
+  await push('Remove ABCD');
+  await push('Minimize the watchlist');
   await page.evaluate(() => localStorage.removeItem('liveChart.frames'));
   await change('dfli');
   await title('DFLI');

@@ -89,9 +89,10 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
     ctx.textAlign = "center";
   }
   if (price && !price.hidden) {
-    const { x, y, w, h } = spot(price);
+    // Without the time left under it: a picture keeps no time.
+    const { x, y, w } = spot(price), h = 22;
     pill(x, y, w, h, h / 2, strong);
-    write([{ text: price.textContent ?? "", color: back, weight: 650, size: 12 }], x + w / 2, y + h / 2 + 0.5);
+    write([{ text: price.firstChild?.textContent ?? "", color: back, weight: 650, size: 12 }], x + w / 2, y + h / 2 + 0.5);
   }
   ctx.textAlign = "left";
 

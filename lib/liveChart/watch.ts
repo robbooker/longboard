@@ -31,6 +31,8 @@ export type Watch = {
   /** Draw another candle length. The one on show stays until its bars are here; seen once, it comes back at once. */
   show: (frame: Frame) => void;
   stop: () => void;
+  /** The time by the server's clock. */
+  time: () => number;
 };
 
 /** Load a stock's chart and keep it live until it is stopped. */
@@ -234,5 +236,6 @@ export function watchChart(symbol: string, first: Frame, on: Handlers): Watch {
     source?.close();
     next?.close();
   }
-  return { show, stop };
+  return {
+    time: serverNow, show, stop };
 }

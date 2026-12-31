@@ -1,3 +1,4 @@
+import { loadName } from "./quotes.server";
 import { etDay, monthlyPivots, type MissedPivot } from "@/lib/monthlyPivots";
 import { loadPivotHourBars } from "@/lib/pivotHistoryServer";
 import { polygonAggsAll } from "@/lib/polygon/client";
@@ -15,7 +16,7 @@ const PIVOT_DAYS_BACK = 1130;
 const CLOSE_DAYS_BACK = PIVOT_DAYS_BACK + 300;
 
 type Hours = { pivot: number | null; missed: MissedPivot[]; candles: Record<60 | 240, BarRow[]> };
-type Past = { day: string; hours: Promise<Hours>; candles: Map<Frame, Promise<BarRow[]>>; closes?: Promise<DayClose[]> };
+type Past = { day: string; hours: Promise<Hours>; candles: Map<Frame, Promise<BarRow[]>>; closes?: Promise<DayClose[]>; name?: Promise<string | null> };
 // What came before today does not change during the day, so one read serves every open and reopen.
 const kept = new Map<string, Past>();
 /** Stocks kept at once: the one read longest ago goes first. */
@@ -62,6 +63,14 @@ function closesBefore(symbol: string, past: Past): Promise<DayClose[]> {
   return read;
 }
 
+/** The company's name. The chart does without it when it cannot be read. */
+function nameOf(symbol: string, past: Past): Promise<string | null> {
+  return (past.name ??= loadName(symbol).catch(() => {
+    past.name = undefined;
+    return null;
+  }));
+}
+
 /** Everyone who asks for a stock's minutes within this time gets the same answer: they all ask at once when the prices come back after a failure. */
 const SHARED_MS = 2_000;
 const shared = new Map<string, { at: number; data: Promise<Today> }>();
@@ -83,6 +92,6 @@ export function loadToday(symbol: string): Promise<Today> {
 
 export async function loadHistory(symbol: string, frame: Frame): Promise<History> {
   const past = pastOf(symbol, etDay(Date.now()));
-  const [{ pivot, missed }, candles, today, days] = await Promise.all([past.hours, candlesBefore(symbol, frame, past), loadToday(symbol), frame === 240 ? closesBefore(symbol, past) : undefined]);
-  return { symbol, frame, pivot, missed, candles, ...(days && { days }), ...today };
+  const [{ pivot, missed }, candles, today, name, days] = await Promise.all([past.hours, candlesBefore(symbol, frame, past), loadToday(symbol), nameOf(symbol, past), frame === 240 ? closesBefore(symbol, past) : undefined]);
+  return { symbol, frame, pivot, missed, name, candles, ...(days && { days }), ...today };
 }

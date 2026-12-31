@@ -63,6 +63,9 @@
 }
 /* One width whatever the digits, so a new price never changes its size. */
 .tag[data-part="price"] { width: calc(var(--axis, 60px) - 6px); padding: 0; transform: translateY(var(--price-y, 0)); background: var(--chat-text); color: var(--chat-bg); }
+/* With the time left under it. */
+.tag[data-part="price"]:has(small) { flex-direction: column; gap: 3px; height: 37px; border-radius: 11px; }
+.tag[data-part="price"] small { color: inherit; opacity: 0.8; }
 .tag[data-part="pivot"] { transform: translateY(var(--pivot-y, 0)); background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); color: var(--chat-text); border: 1px solid color-mix(in srgb, var(--chat-text) 45%, var(--chat-bg)); }
 .tag small { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; color: var(--chat-muted); }
 .over[data-ease] :is(.bead, .thread, .tag) { transition: transform 0.26s cubic-bezier(0.22, 0.8, 0.3, 1); }
@@ -178,7 +181,7 @@
 /* Room for the longest numbers, so a switch keeps its width from one candle to the next. */
 .low .chip b { min-width: 3.2ch; }
 .low .chip[data-study="volume"] b { min-width: 6.2ch; }
-.low .chip[data-study="volume"] span { min-width: 12.5ch; }
+.low .chip[data-study="volume"] span { min-width: 25ch; }
 .low > div:first-child { height: var(--volume, 0px); }
 .low > div:last-child { height: var(--strip, 0px); }
 /* Without the strip the two switches share the line over volume. */
