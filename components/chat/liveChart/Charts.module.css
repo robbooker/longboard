@@ -1,0 +1,47 @@
+/* One chart or two side by side, and the watchlist over the lower left corner. */
+.charts {
+  --panel: var(--chat-panel, var(--chat-bg)); --edge: var(--chat-line, color-mix(in srgb, var(--chat-text) 14%, transparent));
+  position: relative; display: flex; flex: 1; gap: 2px; width: 100%; height: 100%; min-width: 0; min-height: 260px; background: var(--edge); color: var(--chat-text);
+  font: 400 calc(14px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui, sans-serif); font-variant-numeric: tabular-nums;
+}
+.pane { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
+/* With two, the one the watchlist opens stocks in. */
+.pane[data-active]::after { content: ""; position: absolute; inset: 0; border: 2px solid color-mix(in srgb, var(--chat-palm, var(--chat-text)) 55%, transparent); pointer-events: none; z-index: 5; }
+
+.tab, .watch { position: absolute; left: 6px; z-index: 6; background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); border: 1px solid var(--edge); }
+/* Closed, it stands in the row of times, over none of the candles. */
+.tab {
+  appearance: none; bottom: 2px; display: inline-flex; align-items: center; gap: 6px; height: 23px; padding: 0 10px; border-radius: 8px; color: var(--chat-text); cursor: pointer;
+  font: inherit; font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 650; line-height: 1;
+}
+/* Small to look at, big enough for a thumb. */
+.tab::after { content: ""; position: absolute; inset: -11px -8px -3px; }
+.tab i { font-style: normal; font-size: 0.85em; color: var(--chat-muted); }
+.watch {
+  bottom: 6px; display: flex; flex-direction: column; width: calc(236px * var(--chat-text-scale, 1)); max-width: calc(100% - 12px); max-height: min(420px, calc(100% - 12px)); box-sizing: border-box; padding: 6px; border-radius: 14px;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--chat-shadow, #000) 60%, transparent), 0 12px 28px -12px var(--chat-shadow, rgba(0, 0, 0, 0.28));
+}
+.watch header { display: flex; align-items: center; justify-content: space-between; padding-left: 8px; }
+.watch h3 { margin: 0; font: inherit; font-weight: 700; }
+.watch p { margin: 4px 8px 6px; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); }
+.watch ul { margin: 2px 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.watch li { display: flex; border-radius: 9px; }
+.watch li[data-on] { background: color-mix(in srgb, var(--chat-text) 9%, transparent); }
+.watch button { appearance: none; min-width: 30px; height: 32px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; line-height: 1; cursor: pointer; }
+.watch button:hover { background: color-mix(in srgb, var(--chat-text) 9%, transparent); }
+.watch :is(button, input):focus-visible, .tab:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: -1px; }
+.watch li button:first-child { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto 4.9em; align-items: center; gap: 8px; text-align: right; }
+.watch li b { text-align: left; font-weight: 680; }
+.watch li em { font-style: normal; font-weight: 600; color: var(--chat-success); }
+.watch li em[data-dir="down"] { color: var(--chat-error); }
+.watch li button:last-child, .watch header button { color: var(--chat-muted); font-size: calc(17px * var(--chat-text-scale, 1)); }
+.watch form { display: flex; gap: 4px; margin-top: 2px; }
+.watch input { flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--edge); border-radius: 9px; background: var(--chat-bg); color: var(--chat-text); font: inherit; }
+.watch input::placeholder { color: var(--chat-muted); opacity: 1; }
+.watch form button { font-weight: 650; border: 1px solid var(--edge); white-space: nowrap; }
+@media (pointer: coarse) {
+  .watch button, .watch input { height: 42px; }
+  .watch button { min-width: 40px; }
+  /* Smaller letters would make a phone zoom in. */
+  .watch input { font-size: max(16px, calc(14px * var(--chat-text-scale, 1))); }
+}

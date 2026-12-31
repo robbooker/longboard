@@ -104,6 +104,7 @@
 .chart .turn button { min-width: 30px; height: 30px; padding: 0 4px; border: 0; border-radius: 10px; background: none; box-shadow: none; }
 .chart .turn button:hover { background: color-mix(in srgb, var(--chat-text) 10%, transparent); }
 .turn > button:not(.frame, :has(svg)) { font-size: calc(19px * var(--chat-text-scale, 1)); }
+.chart .turn > button[aria-pressed="true"] { background: color-mix(in srgb, var(--chat-text) 14%, transparent); }
 /* One width for every name, so the arrows stay under the pointer from one chart to the next. */
 .chart .turn .frame { min-width: 4.9em; font-size: calc(13px * var(--chat-text-scale, 1)); white-space: nowrap; }
 .chart .turn .frame[aria-expanded="true"] { background: color-mix(in srgb, var(--chat-text) 10%, transparent); }

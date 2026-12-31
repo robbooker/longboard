@@ -12,6 +12,8 @@ export type Bar = { t: number; o: number; h: number; l: number; c: number; v: nu
 export type BarRow = [number, number, number, number, number, number];
 /** A minute still being built from prices has no volume yet and is replaced by the finished one. */
 export type Minutes = Map<number, Bar & { done: boolean }>;
+/** How many decimals a price is written with. */
+export const decimalsOf = (price: number) => (price < 1 ? 4 : price < 10 ? 3 : 2);
 /** `daily` is the daily chart's 200 SMA, which only a 4-hour candle carries. */
 export type Candle = Bar & Willy & { sma: number | null; vwap: number | null; ema: number | null; daily: number | null };
 /** A finished day: its start in UTC milliseconds and its official close. */
