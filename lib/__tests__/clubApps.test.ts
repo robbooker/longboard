@@ -222,7 +222,7 @@ describe("Booker Stock Club apps: one place for the words", () => {
   it("the Apps rows, the pages and the TV band read their words from content/bscOfferCopy.ts", () => {
     const root = join(__dirname, "..", "..");
     expect(chatAppsIn([...CLUB_APP_IDS]).map((a) => [a.label, a.description])).toEqual(CLUB_APP_IDS.map((id) => [COPY.CLUB_APP_ROWS[id].label, COPY.CLUB_APP_ROWS[id].description]));
-    for (const file of ["components/chat/clubApps/ClubAppPage.tsx", "components/tv/TvTraining.tsx"]) {
+    for (const file of ["components/chat/clubApps/ClubAppPage.tsx", "components/chat/clubApps/BigTrades.tsx", "components/tv/TvTraining.tsx"]) {
       const src = readFileSync(join(root, file), "utf8");
       expect(src, file).toContain('from "@/content/bscOfferCopy"');
       // No sentence typed into the component itself: text between tags is only {expressions}.

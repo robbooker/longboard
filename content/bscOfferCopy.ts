@@ -64,6 +64,17 @@ export const BIG_TRADES = {
   kicker: "Coming January 1",
   lede: "Rob's monthly newsletter for Inner Circle members.",
   when: "The first issue comes out January 1.",
+  /** The small line above the title once an issue is out. */
+  outKicker: "For Inner Circle members",
+  issuesTitle: "Issues",
+  notReleased: "Not released: admins only",
+  back: "← Big Trades",
+  loading: "Getting the issues…",
+  listError: "Could not get the issues.",
+  tryAgain: "Try again",
+  signedOut: "You are signed out. Sign in to chat again to read this issue.",
+  noAccess: "Big Trades is for Inner Circle members.",
+  missing: "This issue is not available.",
   note: "For education only, not a recommendation to buy or sell anything.",
 } as const;
 
