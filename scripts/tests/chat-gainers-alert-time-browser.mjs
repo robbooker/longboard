@@ -62,8 +62,9 @@ const openRoom=async(room,ids)=>{
   await p.addStyleTag({content:'nextjs-portal{display:none!important}'});
   await pause(600);
 };
-// What the stamp must say, worked out in the page so it uses the same clock as the viewer.
-const expected=iso=>p.evaluate(iso=>{const d=new Date(iso);return `${new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric'}).format(d)}, ${new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d)}`;},iso);
+// What the stamp must say, worked out in the page so it uses the same clock as the viewer. An alert
+// from last year (this test on January 1) has its year too.
+const expected=iso=>p.evaluate(iso=>{const d=new Date(iso);return `${new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',...(d.getFullYear()!==new Date().getFullYear()&&{year:'numeric'})}).format(d)}, ${new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d)}`;},iso);
 // Everything the checks need about one message row.
 const look=id=>p.evaluate(id=>{
   const a=document.getElementById(`chat-message-${id}`);a.scrollIntoView({block:'center'});
@@ -84,7 +85,7 @@ const checkAlert=async(name,alert,continued,where)=>{
   assert.equal(s.continued,continued,`${name}: ${continued?'follows the alert before it, with no name line':'starts a group, with the name line'}`);
   assert.equal(s.times,1,`${name}: one time, so it is read out once`);
   assert.equal(s.text,want,`${name}: shows its date and time`);
-  assert.match(s.text,/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}$/,`${name}: like "Nov 10, 07:51"`);
+  assert.match(s.text,/^[A-Z][a-z]{2} \d{1,2}, (\d{4}, )?\d{2}:\d{2}$/,`${name}: like "Nov 10, 07:51"`);
   assert.equal(new Date(s.dateTime).getTime(),new Date(alert.created_at).getTime(),`${name}: the time is machine-readable`);
   assert.match(s.title,/\d{4}/,`${name}: the full date shows on hover`);
   assert.equal(s.inBody,continued,`${name}: the time is ${continued?'beside the text':'by the name'}`);

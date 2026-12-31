@@ -26,6 +26,12 @@ function bars(count, span, from, to) {
     for (let at = t + 10 * 24 * 60 * MINUTE; at < now - 60 * MINUTE; at += 60 * MINUTE) month.push(bar(at, 2.9));
     return [{ t: t - 180 * 24 * 60 * MINUTE, o: 3.6, h: 3.7, l: 3.5, c: 3.6, v: 1 }, { t, o: 3, h: 3.4, l: 2.6, c: 3, v: 1 }, ...month, { t: now - 60 * MINUTE, o: 9, h: 9, l: 9, c: 9, v: 1 }];
   }
+  if (span === 'day') {
+    // Every day the same close, so the daily 200 SMA is easy to tell.
+    const out = [];
+    for (let t = Date.parse(`${from}T05:00:00Z`); etDay(t) <= to; t += 24 * 60 * MINUTE) out.push({ t, o: 2.8, h: 2.9, l: 2.7, c: 2.8, v: 1 });
+    return out;
+  }
   const step = count * MINUTE;
   const start = Math.max(Date.parse(`${from}T00:00:00Z`), now - 6 * 24 * 60 * MINUTE);
   for (let t = Math.floor(start / step) * step; t < now; t += step) {

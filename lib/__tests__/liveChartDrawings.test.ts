@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MINUTE } from "@/lib/liveChart/bars";
-import { gripAt, indexAt, timeAt, type Drawing, type Note } from "@/lib/liveChart/drawings";
+import { arrowHead, gripAt, indexAt, timeAt, type Drawing, type Note } from "@/lib/liveChart/drawings";
 
 const OPEN = Date.parse("2026-12-30T14:30:00Z");
 // Three candles, a halt of ten candles, then two more.
@@ -8,6 +8,12 @@ const CANDLE = 2 * MINUTE;
 const candles = [0, 1, 2, 13, 14].map((i) => ({ t: OPEN + i * CANDLE }));
 
 describe("live chart drawings", () => {
+  it("points an arrow where it ends, with a smaller head on a short one", () => {
+    expect(arrowHead({ x: 0, y: 5 }, { x: 100, y: 5 }, 10)).toEqual([{ x: 100, y: 5 }, { x: 90, y: 9.5 }, { x: 90, y: 0.5 }]);
+    expect(arrowHead({ x: 0, y: 8 }, { x: 0, y: 0 }, 10)).toEqual([{ x: 0, y: 0 }, { x: 1.8, y: 4 }, { x: -1.8, y: 4 }]);
+    expect(arrowHead({ x: 3, y: 3 }, { x: 3, y: 3 }, 10)).toBeNull();
+  });
+
   it("stands on its candle, across a halt, and past both ends", () => {
     expect(candles.map(({ t }) => indexAt(candles, t))).toEqual([0, 1, 2, 3, 4]);
     expect(indexAt(candles, OPEN + 5 * CANDLE)).toBe(2);
@@ -31,6 +37,7 @@ describe("live chart drawings", () => {
     expect(gripAt("line", { x: 108, y: 62 }, a, b, 6)).toBe("b");
     expect(gripAt("line", { x: 60, y: 38 }, a, b, 6)).toBe("all");
     expect(gripAt("line", { x: 60, y: 55 }, a, b, 6)).toBeNull();
+    expect([{ x: 12, y: 11 }, { x: 108, y: 62 }, { x: 60, y: 38 }, { x: 60, y: 55 }].map((p) => gripAt("arrow", p, a, b, 6))).toEqual(["a", "b", "all", null]);
     expect(gripAt("line", { x: 160, y: 85 }, a, b, 6)).toBeNull(); // on the line, but past its end
     expect(gripAt("box", { x: 60, y: 12 }, a, b, 6)).toBe("all");
     expect(gripAt("box", { x: 60, y: 35 }, a, b, 6)).toBeNull(); // inside

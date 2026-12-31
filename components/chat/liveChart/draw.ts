@@ -1,5 +1,5 @@
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, Logical, SeriesAttachedParameter, Time } from "lightweight-charts";
-import { canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, indexAt, isShape, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Shape, type Spot } from "@/lib/liveChart/drawings";
+import { arrowHead, canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, indexAt, isShape, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Shape, type Spot } from "@/lib/liveChart/drawings";
 import type { Rgb } from "./plush";
 
 /** What the buttons need to know: the tool in hand, which drawing is picked, how many there are, and whether there is a step back. */
@@ -237,6 +237,20 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
       } else if (drawing.kind === "line") {
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
+      } else if (drawing.kind === "arrow") {
+        const head = arrowHead(a, b, 14 * rx);
+        if (!head) continue;
+        const [tip, left, right] = head;
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo((left.x + right.x) / 2, (left.y + right.y) / 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(tip.x, tip.y);
+        ctx.lineTo(left.x, left.y);
+        ctx.lineTo(right.x, right.y);
+        ctx.closePath();
+        ctx.fillStyle = css(line);
+        ctx.fill();
       } else {
         ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
         ctx.fillStyle = css(line, 0.13);
@@ -245,7 +259,8 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
       ctx.stroke();
       if (!chosen) continue;
       ctx.fillStyle = css(behind);
-      for (const p of drawing.kind === "level" ? [{ x: (scale.width() * rx) / 2, y: a.y }] : [a, b]) {
+      // An arrow's tip stays in sight: its handle is the tail's alone, though the tip can be dragged too.
+      for (const p of drawing.kind === "level" ? [{ x: (scale.width() * rx) / 2, y: a.y }] : drawing.kind === "arrow" ? [a] : [a, b]) {
         ctx.beginPath();
         ctx.arc(p.x, p.y, 5 * rx, 0, 2 * Math.PI);
         ctx.fill();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPrice, addRows, afterSplit, candlesOf, candleStart, easternClock, extended, frameName, frameOf, FRAMES, inOldShares, joined, reconcile, symbolOf, todayWithStudies, tradingHours, withStudies, type Bar, type FeedMessage, type Frame, type Minutes } from "@/lib/liveChart/bars";
+import { addPrice, addRows, afterSplit, candleLeft, candlesOf, candleStart, companyName, easternClock, extended, frameName, frameOf, FRAMES, inOldShares, joined, reconcile, symbolOf, todayWithStudies, withDaily, tradingHours, withStudies, type Bar, type FeedMessage, type DayClose, type Frame, type Minutes } from "@/lib/liveChart/bars";
 import type { Watch } from "@/lib/liveChart/watch";
 
 const mock = vi.hoisted(() => ({ auth: null as unknown, aggs: vi.fn(), get: vi.fn() }));
@@ -66,6 +66,12 @@ describe("live chart arithmetic", () => {
     expect(joined(bars, 240)).toEqual([{ t: OPEN - 90 * 60_000, o: 2, h: 6, l: 1, c: 6, v: 400 }]);
   });
 
+  it("says how long a candle has left, and names the company without its kind of share", () => {
+    expect([candleLeft(OPEN, 2), candleLeft(OPEN + 73_000, 2), candleLeft(at("2026-12-30T14:59:00Z"), 240)]).toEqual([120_000, 47_000, 2 * 3_600_000 + 60_000]);
+    expect(["Dragonfly Energy Holdings Corp. Common Stock (NV)", "Dogness (International) Corporation Class A Common Stock", "Alphabet Inc. Class C Capital Stock", "Alibaba Group Holding Limited American Depositary Shares, each represents eight Ordinary Shares", "ProShares  UltraPro QQQ", "Apple Inc."].map(companyName))
+      .toEqual(["Dragonfly Energy Holdings Corp.", "Dogness (International) Corporation", "Alphabet Inc.", "Alibaba Group Holding Limited", "ProShares UltraPro QQQ", "Apple Inc."]);
+  });
+
   it("starts the day of a split at a price of the new shares", () => {
     const next: [number, number, number, number, number, number] = [OPEN + 60_000, 1.62, 1.8, 1.6, 1.7, 9];
     expect(afterSplit([[OPEN, 0.32, 1.7, 0.32, 1.62, 5], next], 1.4)).toEqual([[OPEN, 1.62, 1.7, 1.62, 1.62, 5], next]);
@@ -98,6 +104,25 @@ describe("live chart arithmetic", () => {
     expect(second.vwap).toBeCloseTo((3 * 100 + 5 * 300) / 400, 10);
     // The same numbers as working the whole history out in one go.
     expect(withStudies([...yesterday, ...candlesOf(minutes)]).slice(-2)).toEqual([first, second]);
+  });
+
+  it("gives a 4-hour candle the daily chart's 200 SMA as it stood then", () => {
+    // 200 days that closed at 1, then December 29 at 41 and nothing yet for December 30.
+    const midnight = at("2026-12-29T05:00:00Z"), DAY = 86_400_000;
+    const days: DayClose[] = [...Array.from({ length: 200 }, (_, i): DayClose => [midnight - (200 - i) * DAY, 1]), [midnight, 41]];
+    const four = (day: string, close: number) => ["09", "13", "17", "21"].map((hour) => bar(at(`2026-12-${day}T${hour}:00:00Z`), close));
+    const daily = (closes: DayClose[]) => withDaily(withStudies([...four("29", 21), ...four("30", 11)]), closes).map((c) => c.daily && Number(c.daily.toFixed(6)));
+    // Before the open yesterday's; the price so far in the day; from 4 PM the official close, or the last price of the day while there is none.
+    expect(daily(days)).toEqual([1, 1.1, 1.1, 1.2, 1.2, 1.25, 1.25, 1.25]);
+    // 9 AM: the candle that began at 8 is still before the open. With nothing yet today there is nothing to say.
+    const nine: Minutes = new Map(), past = withStudies(four("29", 21));
+    expect(todayWithStudies(past, nine, 240, days)).toEqual([]);
+    addPrice(nine, at("2026-12-30T14:00:00Z"), 11);
+    expect(todayWithStudies(past, nine, 240, days).map((c) => c.daily)).toEqual([1.2]);
+    addPrice(nine, at("2026-12-30T14:30:00Z"), 11);
+    expect(todayWithStudies(past, nine, 240, days).map((c) => Number(c.daily!.toFixed(6)))).toEqual([1.25]);
+    expect(daily(days.slice(3))).toEqual([null, null, null, null, null, null, null, null]);
+    expect(withStudies([bar(OPEN, 1)])[0].daily).toBeNull();
   });
 
   it("starts the VWAP at 4 AM, not at midnight", () => {
@@ -527,6 +552,7 @@ describe("live chart routes", () => {
   const request = (query = "") => ({ nextUrl: new URL(`https://chat.example.test/api/chat/live-chart${query}`), signal: new AbortController().signal }) as never;
   beforeEach(() => {
     vi.useFakeTimers({ now: OPEN, toFake: ["Date"] });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [] })));
     mock.get.mockReset().mockImplementation(async (path: string) => ({ results: path.startsWith("/v3/reference/splits") ? [] : undefined }));
     mock.aggs.mockReset().mockImplementation(async (_symbol: string, _n: number, span: string) =>
       span === "hour" ? HOURS : [{ t: OPEN, o: 1, h: 2, l: 1, c: 2, v: 7 }]);
@@ -548,6 +574,29 @@ describe("live chart routes", () => {
     }
     expect(mock.aggs).not.toHaveBeenCalled();
     expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("gives a watchlist its prices, from one question, to those who may open the chart", async () => {
+    vi.resetModules();
+    const asked = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ results: [{ ticker: "DFLI", fmv: 5, session: { close: 4.9, previous_close: 4 } }, { ticker: "ABCD", session: { close: 2, previous_close: 2.5 } }, { ticker: "ZZZZ", error: "NOT_FOUND" }] }));
+    vi.stubGlobal("fetch", asked);
+    const { GET } = await import("@/app/api/chat/live-chart/quotes/route");
+    for (const auth of [{ ok: false, status: 401 }, signedIn(), signedIn({ admin: true }, { apiToken: true })]) {
+      mock.auth = auth;
+      expect((await GET(request("?symbols=DFLI"))).status).toBe(404);
+    }
+    mock.auth = signedIn({ member: ["bsc-inner-circle"] });
+    for (const wrong of ["", "?symbols=", "?symbols=DFLI,,", "?symbols=no%20good", `?symbols=${Array.from({ length: 51 }, (_, i) => `A${String.fromCharCode(65 + (i % 26))}${i < 26 ? "" : "B"}`).join()}`]) expect((await GET(request(wrong))).status, wrong).toBe(400);
+    expect(asked).not.toHaveBeenCalled();
+    const { quotes } = await (await GET(request("?symbols=dfli,ABCD,ZZZZ,DFLI"))).json();
+    expect(quotes).toEqual({ DFLI: { price: 5, change: 25 }, ABCD: { price: 2, change: expect.closeTo(-20, 6) }, ZZZZ: { price: null, change: null } });
+    await GET(request("?symbols=ABCD"));
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(String(asked.mock.calls[0][0])).not.toContain("apiKey");
+    vi.setSystemTime(OPEN + 2_000);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    asked.mockImplementation(async () => new Response("{}", { status: 500 }));
+    expect((await GET(request("?symbols=ABCD"))).status).toBe(503);
   });
 
   it("opens for the Inner Circle and above", async () => {
@@ -591,7 +640,7 @@ describe("live chart routes", () => {
     mock.auth = signedIn({ longboard: true });
     const response = await GET(request());
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({ symbol: "DFLI", frame: 2, day: "2026-12-30", now: OPEN, pivot: 2, missed: [{ price: 25, month: "Dec 23" }], candles: [[OPEN, 1, 2, 1, 2, 7]], minutes: [[OPEN, 1, 2, 1, 2, 7]] });
+    expect(await response.json()).toEqual({ symbol: "DFLI", frame: 2, day: "2026-12-30", now: OPEN, pivot: 2, missed: [{ price: 25, month: "Dec 23" }], name: null, candles: [[OPEN, 1, 2, 1, 2, 7]], minutes: [[OPEN, 1, 2, 1, 2, 7]] });
     expect(mock.aggs.mock.calls).toEqual([["DFLI", 1, "hour", "2023-11-26", "2026-12-30"], ["DFLI", 2, "minute", "2026-11-30", "2026-12-29"], ["DFLI", 1, "minute", "2026-12-30", "2026-12-30"]]);
     // Today's minutes are shared for two seconds, then read again; the days before are read once.
     await GET(request("?part=today"));
@@ -615,10 +664,14 @@ describe("live chart routes", () => {
     const candles = async (frame: string) => (await (await GET(request(`?frame=${frame}`))).json()).candles;
     expect(await candles("240")).toEqual([[at("2026-12-29T09:00:00Z"), 2, 5, 1, 4, 20], [at("2026-12-29T13:00:00Z"), 5, 6, 4, 5, 10]]);
     expect(await candles("60")).toHaveLength(3);
-    expect(mock.aggs.mock.calls.map(([, n, span]) => `${n} ${span}`)).toEqual(["1 hour", "1 minute"]);
+    expect(mock.aggs.mock.calls.map(([, n, span]) => `${n} ${span}`)).toEqual(["1 hour", "1 minute", "1 day"]);
+    // The daily closes behind the daily 200 SMA come with the 4-hour candles only, and end the day before.
+    expect(mock.aggs.mock.calls[2].slice(1)).toEqual([1, "day", "2023-01-30", "2026-12-29"]);
+    expect((await (await GET(request("?frame=240"))).json()).days).toEqual([[OPEN, 2]]);
+    expect((await (await GET(request("?frame=60"))).json()).days).toBeUndefined();
     await candles("15");
     await candles("15");
-    expect(mock.aggs.mock.calls.slice(2)).toEqual([["DFLI", 15, "minute", "2026-08-02", "2026-12-29"]]);
+    expect(mock.aggs.mock.calls.slice(3)).toEqual([["DFLI", 15, "minute", "2026-08-02", "2026-12-29"]]);
     for (const wrong of ["3", "", "240x"]) expect((await GET(request(`?frame=${wrong}`))).status, wrong).toBe(400);
   });
 

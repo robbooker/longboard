@@ -2,7 +2,7 @@
    solid panels and pills floating over it. Everything follows the look's own --chat-* colors and
    the chart's own box (a container), so one set of rules serves a page, a card and a phone. */
 .chart {
-  --sma: #2563eb; --vwap: #c026d3; --breach: #0b8a9e; --deep: #d6336c; --day: #b45309; --draw: #ea580c;
+  --sma: #2563eb; --daily: #6d28d9; --vwap: #c026d3; --breach: #0b8a9e; --deep: #d6336c; --day: #b45309; --draw: #ea580c; --pre: #f59e0b; --post: #6366f1;
   --panel: var(--chat-panel, var(--chat-bg));
   --edge: var(--chat-line, color-mix(in srgb, var(--chat-text) 14%, transparent));
   --float: 0 1px 2px color-mix(in srgb, var(--chat-shadow, #000) 60%, transparent), 0 12px 28px -12px var(--chat-shadow, rgba(0, 0, 0, 0.28));
@@ -15,7 +15,7 @@
   font-variant-numeric: tabular-nums; container-type: size; -webkit-tap-highlight-color: transparent;
 }
 /* Set by the chart when the look's own background is dark, whichever look or palette that is. */
-.chart[data-dark] { --sma: #60a5fa; --vwap: #e879f9; --breach: #2cc7da; --deep: #f472a0; --day: #fbbf24; --draw: #fb923c; }
+.chart[data-dark] { --sma: #60a5fa; --daily: #c4b5fd; --vwap: #e879f9; --breach: #2cc7da; --deep: #f472a0; --day: #fbbf24; --draw: #fb923c; --pre: #fbbf24; --post: #818cf8; }
 .plot, .box, .over { position: absolute; inset: 0; }
 .box:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: -3px; }
 /* The chart on show stays, faded, until the one asked for is here. */
@@ -27,8 +27,8 @@
 /* The drawing keeps its own layers to itself, so what floats is always over it. */
 .box { isolation: isolate; }
 
-/* The price numbers stop where volume and the strip begin: under there a price means nothing. */
-.veil { position: absolute; right: 0; bottom: var(--foot, 26px); width: var(--axis, 60px); height: calc(var(--volume, 0px) + var(--strip, 0px) + 6px); background: color-mix(in srgb, var(--chat-text) 4%, var(--chat-bg)); mask-image: linear-gradient(transparent, #000 12px); }
+/* Beside volume and the strip the pointer's price is not shown either: under there a price means nothing. */
+.box tr:first-child > td:last-child canvas + canvas { clip-path: inset(0 0 calc(var(--volume, 0px) + var(--strip, 0px) + 2px) 0); }
 /* What floats over the drawing. It is placed by the chart and never takes a click. */
 .over { overflow: hidden; pointer-events: none; }
 .over:not([data-ready]), .over [hidden] { display: none; }
@@ -63,6 +63,9 @@
 }
 /* One width whatever the digits, so a new price never changes its size. */
 .tag[data-part="price"] { width: calc(var(--axis, 60px) - 6px); padding: 0; transform: translateY(var(--price-y, 0)); background: var(--chat-text); color: var(--chat-bg); }
+/* With the time left under it. */
+.tag[data-part="price"]:has(small) { flex-direction: column; gap: 3px; height: 37px; border-radius: 11px; }
+.tag[data-part="price"] small { color: inherit; opacity: 0.8; }
 .tag[data-part="pivot"] { transform: translateY(var(--pivot-y, 0)); background: linear-gradient(var(--panel), var(--panel)) var(--chat-bg); color: var(--chat-text); border: 1px solid color-mix(in srgb, var(--chat-text) 45%, var(--chat-bg)); }
 .tag small { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; color: var(--chat-muted); }
 .over[data-ease] :is(.bead, .thread, .tag) { transition: transform 0.26s cubic-bezier(0.22, 0.8, 0.3, 1); }
@@ -104,6 +107,7 @@
 .chart .turn button { min-width: 30px; height: 30px; padding: 0 4px; border: 0; border-radius: 10px; background: none; box-shadow: none; }
 .chart .turn button:hover { background: color-mix(in srgb, var(--chat-text) 10%, transparent); }
 .turn > button:not(.frame, :has(svg)) { font-size: calc(19px * var(--chat-text-scale, 1)); }
+.chart .turn > button[aria-pressed="true"] { background: color-mix(in srgb, var(--chat-text) 14%, transparent); }
 /* One width for every name, so the arrows stay under the pointer from one chart to the next. */
 .chart .turn .frame { min-width: 4.9em; font-size: calc(13px * var(--chat-text-scale, 1)); white-space: nowrap; }
 .chart .turn .frame[aria-expanded="true"] { background: color-mix(in srgb, var(--chat-text) 10%, transparent); }
@@ -114,6 +118,11 @@
 }
 .chart .turn .frames button { justify-content: flex-start; padding: 0 14px; font-size: calc(14px * var(--chat-text-scale, 1)); font-weight: 550; }
 .chart .turn .frames button[aria-pressed="true"] { background: var(--chat-text); color: var(--chat-bg); }
+/* How strong the watermark is: a slider from nothing to dark. */
+.shade { display: grid; gap: 4px; width: 200px; padding: 8px 10px 4px; font-size: calc(13px * var(--chat-text-scale, 1)); font-weight: 600; }
+.shade input { width: 100%; height: 32px; margin: 0; accent-color: var(--chat-palm, currentColor); cursor: pointer; }
+.shade span { display: flex; justify-content: space-between; color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 500; }
+.shade b { font-weight: inherit; }
 /* The drawing tools: a pencil, which opens the rest beside it. */
 .draw { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 14px; pointer-events: auto; margin-right: auto; }
 .chart .draw button { position: relative; min-width: 30px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 10px; background: none; box-shadow: none; }
@@ -152,11 +161,15 @@
 .chip[aria-pressed="false"] i { color: var(--chat-muted); opacity: 0.6; }
 .chip[data-study="vwap"] i, .plot [data-color="vwap"] { color: var(--vwap); }
 .chip[data-study="sma"] i, .plot [data-color="sma"] { color: var(--sma); }
+.chip[data-study="daily"] i, .plot [data-color="daily"] { color: var(--daily); }
 .chip[data-study="ema"] i { color: var(--chat-text); height: 2px; }
 .chip[data-study="pivot"] i { color: var(--chat-text); background: radial-gradient(circle, currentColor 1.6px, transparent 2px) 0 50% / 6px 4px repeat-x; }
 .chip[data-study="missed"] i { color: var(--chat-muted); height: 2px; background: linear-gradient(90deg, currentColor 6px, transparent 6px 10px, currentColor 10px); }
 .chip[data-study="willy"] i { color: var(--breach); height: 9px; border-radius: 0 0 5px 5px; background: linear-gradient(currentColor 2px, color-mix(in srgb, currentColor 30%, transparent) 2px); }
 .chip[data-study="volume"] i { color: var(--chat-muted); height: 10px; background: linear-gradient(90deg, currentColor 4px, transparent 4px 6px, currentColor 6px 10px, transparent 10px 12px, currentColor 12px) bottom / 100% 100%; clip-path: polygon(0 40%, 25% 40%, 25% 0, 63% 0, 63% 60%, 100% 60%, 100% 100%, 0 100%); }
+.chip[data-study="session"] i { height: 10px; background: linear-gradient(90deg, var(--pre) 33%, color-mix(in srgb, var(--chat-text) 18%, transparent) 33% 67%, var(--post) 67%); }
+.plot [data-color="pre"] { color: var(--pre); }
+.plot [data-color="post"] { color: var(--post); }
 .plot [data-color="ema"] { color: var(--chat-text); }
 .plot [data-color="breach"] { color: var(--breach); }
 .plot [data-color="deep"] { color: var(--deep); }
@@ -168,7 +181,7 @@
 /* Room for the longest numbers, so a switch keeps its width from one candle to the next. */
 .low .chip b { min-width: 3.2ch; }
 .low .chip[data-study="volume"] b { min-width: 6.2ch; }
-.low .chip[data-study="volume"] span { min-width: 12.5ch; }
+.low .chip[data-study="volume"] span { min-width: 25ch; }
 .low > div:first-child { height: var(--volume, 0px); }
 .low > div:last-child { height: var(--strip, 0px); }
 /* Without the strip the two switches share the line over volume. */
@@ -243,6 +256,13 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .over[data-ease] :is(.bead, .thread, .tag), .chart button, .tools { transition: none; }
+}
+/* All eight drawing buttons fit beside a phone's price scale. */
+@media (pointer: coarse) {
+  @container (max-width: 560px) {
+    .draw { gap: 0; flex-wrap: wrap; }
+    .chart .draw button { width: 35px; min-width: 35px; }
+  }
 }
 /* A small card or a phone: the two extra numbers go; nothing gets smaller. */
 @container (max-width: 560px) {

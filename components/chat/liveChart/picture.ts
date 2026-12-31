@@ -61,10 +61,7 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
   ctx.fillStyle = back;
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(drawing, 0, 0, width, drawing.height / scale);
-  // Beside volume and the strip a price means nothing.
-  const axis = room("--axis"), low = room("--volume") + room("--strip") + 6;
-  ctx.fillStyle = back;
-  ctx.fillRect(width - axis, height - room("--foot") - low, axis, low);
+  const axis = room("--axis");
 
   // The newest price.
   const bead = part("bead"), price = part("price"), pivot = part("pivot");
@@ -92,9 +89,10 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
     ctx.textAlign = "center";
   }
   if (price && !price.hidden) {
-    const { x, y, w, h } = spot(price);
+    // Without the time left under it: a picture keeps no time.
+    const { x, y, w } = spot(price), h = 22;
     pill(x, y, w, h, h / 2, strong);
-    write([{ text: price.textContent ?? "", color: back, weight: 650, size: 12 }], x + w / 2, y + h / 2 + 0.5);
+    write([{ text: price.firstChild?.textContent ?? "", color: back, weight: 650, size: 12 }], x + w / 2, y + h / 2 + 0.5);
   }
   ctx.textAlign = "left";
 
@@ -108,7 +106,7 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
   }
 
   /** The study's mark, as it is drawn on the chart. */
-  const ink: Record<string, Rgb> = { vwap: colors.vwap, sma: colors.sma, willy: colors.breach, missed: colors.muted, volume: colors.muted };
+  const ink: Record<string, Rgb> = { vwap: colors.vwap, sma: colors.sma, daily: colors.daily, willy: colors.breach, missed: colors.muted, volume: colors.muted };
   const MARK = 16;
   const mark = (id: string, x: number, y: number) => {
     ctx.beginPath();
@@ -116,7 +114,7 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
     ctx.moveTo(x, y);
     ctx.lineTo(x + MARK, y);
     ctx.strokeStyle = css(ink[id] ?? colors.text);
-    ctx.lineWidth = id === "vwap" || id === "sma" ? 3.5 : 2;
+    ctx.lineWidth = id === "vwap" || id === "sma" || id === "daily" ? 3.5 : 2;
     ctx.stroke();
     ctx.setLineDash([]);
   };

@@ -12,7 +12,12 @@ export type Bar = { t: number; o: number; h: number; l: number; c: number; v: nu
 export type BarRow = [number, number, number, number, number, number];
 /** A minute still being built from prices has no volume yet and is replaced by the finished one. */
 export type Minutes = Map<number, Bar & { done: boolean }>;
-export type Candle = Bar & Willy & { sma: number | null; vwap: number | null; ema: number | null };
+/** How many decimals a price is written with. */
+export const decimalsOf = (price: number) => (price < 1 ? 4 : price < 10 ? 3 : 2);
+/** `daily` is the daily chart's 200 SMA, which only a 4-hour candle carries. */
+export type Candle = Bar & Willy & { sma: number | null; vwap: number | null; ema: number | null; daily: number | null };
+/** A finished day: its start in UTC milliseconds and its official close. */
+export type DayClose = [t: number, close: number];
 
 /** The stock a chart opens on until another is chosen. */
 export const SYMBOL = "DFLI";
@@ -51,7 +56,7 @@ const farApart = (a: number, b: number) => Math.max(a / b, b / a) >= 2;
 /** Whether finished candles are still in the shares from before today's split. */
 export const inOldShares = (past: readonly { c: number }[] | undefined, { split }: Today) => !!split && !!past?.length && Math.abs(past[past.length - 1].c / split - 1) > 0.1;
 /** `candles` are the finished days', in the `frame` asked for. */
-export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; candles: BarRow[] };
+export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; /** The company, when its name is known. */ name: string | null; candles: BarRow[]; /** With 4-hour candles only. */ days?: DayClose[] };
 export type FeedMessage = { type: "price"; t: number; price: number } | { type: "minute"; bar: BarRow } | { type: "feed"; up: boolean };
 
 export const toRow = (b: Bar): BarRow => [b.t, b.o, b.h, b.l, b.c, b.v];
@@ -75,6 +80,10 @@ export function easternClock(ms: number): number {
 
 /** The start of the candle (or minute) that `t` falls in, counted from midnight in New York. */
 export const candleStart = (t: number, frame: number) => t - (easternClock(t) % (frame * MINUTE));
+/** A company's name without the kind of share it is: "Joby Aviation, Inc. Common Stock" is "Joby Aviation, Inc." */
+export const companyName = (name: string) => name.replace(/\s+/g, " ").replace(/ (Class [A-Z] )?(Common (Stock|Shares?)|Capital Stock|Ordinary Shares?|American Depositary (Shares?|Receipts?))\b.*$/i, "").replace(/ Class [A-Z]$/i, "").trim();
+/** Milliseconds until the candle being made now is finished. */
+export const candleLeft = (now: number, frame: number) => candleStart(now, frame) + frame * MINUTE - now;
 /** A number for each New York day. */
 export const easternDay = (ms: number) => Math.floor(easternClock(ms) / (24 * HOUR));
 /** Minutes since midnight in New York. */
@@ -150,14 +159,39 @@ export function withStudies(bars: Bar[], finished = true): Candle[] {
     return { sma: i >= SMA_LENGTH - 1 ? sum / SMA_LENGTH : null, vwap: volume > 0 ? value / volume : null, ema: i >= EMA_LENGTH - 1 ? ema : null };
   });
   const willy = willyOf(bars, lines.map((line) => line.sma), tradingDay, finished);
-  return bars.map((bar, i) => ({ ...bar, ...lines[i], ...willy[i] }));
+  return bars.map((bar, i) => ({ ...bar, ...lines[i], daily: null, ...willy[i] }));
+}
+
+/**
+ * The daily chart's 200 SMA at each candle, as the daily chart had it then: until the market opens it is
+ * yesterday's; during the day the price so far stands in for the day's close; from 4 PM it is the day's own. `now` is the newest minute there is.
+ */
+export function withDaily(candles: Candle[], days: DayClose[], now?: number): Candle[] {
+  const sums = [0], dates: number[] = [];
+  for (const [t, close] of days) {
+    dates.push(easternDay(t));
+    sums.push(sums[sums.length - 1] + close);
+  }
+  /** The closes from `from` up to `to`, added up. */
+  const between = (from: number, to: number) => sums[to] - sums[from];
+  let before = 0, regular: { day: number; close: number } | null = null;
+  return candles.map((candle) => {
+    const day = easternDay(candle.t), minute = easternMinute(candle.t);
+    while (before < dates.length && dates[before] < day) before++;
+    let close: number | null = null;
+    if (minute >= 960) close = dates[before] === day ? days[before][1] : regular?.day === day ? regular.close : null;
+    else if (minute + 240 > 570 && !(now !== undefined && day === easternDay(now) && easternMinute(now) < 570)) regular = { day, close: (close = candle.c) };
+    const needed = close === null ? SMA_LENGTH : SMA_LENGTH - 1;
+    return { ...candle, daily: before < needed ? null : (between(before - needed, before) + (close ?? 0)) / SMA_LENGTH };
+  });
 }
 
 /** Today's candles with their studies, which still reach back into the days before. */
-export function todayWithStudies(past: Bar[], minutes: Minutes, frame: Frame = 2): Candle[] {
+export function todayWithStudies(past: Bar[], minutes: Minutes, frame: Frame = 2, days: DayClose[] = []): Candle[] {
   const before = past.slice(-(SMA_LENGTH - 1 + WILLY_WARMUP));
   const today = candlesOf(minutes, frame);
   const last = today[today.length - 1];
   const finished = !!last && !!minutes.get(last.t + (frame - 1) * MINUTE)?.done;
-  return withStudies([...before, ...today], finished).slice(before.length);
+  const candles = withStudies([...before, ...today], finished).slice(before.length);
+  return frame === 240 ? withDaily(candles, days, last?.t === undefined ? undefined : Math.max(...minutes.keys())) : candles;
 }

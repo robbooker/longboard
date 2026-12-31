@@ -1,27 +1,29 @@
-// How the live chart is drawn: the hours outside the regular session as haze (on a chart of 4-hour
-// candles, where each month begins instead), soft volume, the
-// study lines, the monthly pivots as rows of dots and dashes, the candles as small rounded bodies,
+// How the live chart is drawn: the parts of the day, each on its own shade (on a chart of 4-hour candles,
+// where each month begins instead), soft volume, the study lines, the monthly pivots as rows of dots and dashes,
+// the candles as small rounded bodies,
 // and Willy as a strip of water under them. A candle that closed at or above its open is glass (a
 // pale body with a rim); one that closed lower is solid, so the two differ by more than their color.
 // Every mark is drawn where its number says: nothing is smoothed, and a wick always runs from the
 // body to the high and the low. A study that is switched off is not drawn and does not move the scale.
-import type { CustomData, CustomSeriesOptions, CustomSeriesPricePlotValues, CustomSeriesWhitespaceData, ICustomSeriesPaneRenderer, ICustomSeriesPaneView, PaneRendererCustomData, Time } from "lightweight-charts";
-import { easternClock, easternDay, easternMinute, type Candle, type Frame } from "@/lib/liveChart/bars";
+import type { CustomData, CustomSeriesOptions, CustomSeriesPricePlotValues, CustomSeriesWhitespaceData, ICustomSeriesPaneRenderer, ICustomSeriesPaneView, ISeriesPrimitive, PaneRendererCustomData, Time } from "lightweight-charts";
+import { easternClock, easternDay, easternMinute, frameName, type Candle, type Frame } from "@/lib/liveChart/bars";
 import { BIG_VOLUME, FLOOR, SURFACE, type WillyMark } from "@/lib/liveChart/willy";
 import type { MissedPivot } from "@/lib/monthlyPivots";
 
 export type Rgb = readonly [number, number, number];
 export type Item = CustomData<Time> & { candle: Candle };
-export const STUDIES = ["vwap", "sma", "ema", "pivot", "missed", "willy", "volume"] as const;
+export const STUDIES = ["vwap", "sma", "daily", "ema", "pivot", "missed", "willy", "volume", "session"] as const;
 export type Study = (typeof STUDIES)[number];
 /** Where things ended up, in pixels from the pane's top left, for what floats over the drawing. */
 export type Placed = { x: number | null; price: number | null; pivot: number | null; space: number; width: number; height: number };
 export type Scene = {
-  colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "vwap" | "ema" | "breach" | "deep" | "day" | "draw", Rgb>;
+  colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "daily" | "vwap" | "ema" | "breach" | "deep" | "day" | "draw" | "pre" | "post", Rgb>;
   dark: boolean;
   font: string;
   fontSize: number;
   digits: number;
+  /** The name written faintly behind everything, and how strong it is: 0 (none) to 1. */
+  watermark: { symbol: string; name: string | null; shade: number };
   on: Record<Study, boolean>;
   frame: Frame;
   pivot: number | null;
@@ -33,6 +35,10 @@ export type Scene = {
   /** The heights at the bottom that volume and the Willy strip stand in; 0 when one is off or does not fit. */
   volume: number;
   strip: number;
+  /** The part of the day at the right edge, as `hours` numbers it. The price numbers stand on its shade. */
+  edge: () => 0 | 1 | 2;
+  /** The newest value of each line, tagged beside the price numbers, and the heights that other tags cover there. */
+  tags: () => { values: { y: number; value: number; color: Rgb; plain?: boolean }[]; price: number | null; taken: [number, number][] };
   placed: (at: Placed) => void;
 };
 type Data = PaneRendererCustomData<Time, Item>;
@@ -53,7 +59,94 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 const monthNamed = (name: string) => (2000 + Number(name.slice(4))) * 12 + MONTHS.findIndex((month) => month.startsWith(name.slice(0, 3)));
 /** A chart that shows months at a time: a day is only a few candles. */
 export const long = (frame: Frame) => frame >= 240;
-export const HOURS = ["", "Pre-market", "After hours"] as const;
+export const HOURS = ["Regular hours", "Pre-market", "After hours"] as const;
+/** The shade behind a part of the day: warm before the open, cool after the close, none in the regular hours. */
+const tint = ({ on, dark, colors, frame }: Scene, part: 0 | 1 | 2) => (part && on.session && !long(frame) ? rgba(part === 1 ? colors.pre : colors.post, dark ? 0.09 : 0.07) : null);
+
+/** The water of the Willy strip from x to x + w, with its top at `water` and its bottom at H. */
+function pour(ctx: CanvasRenderingContext2D, { colors: { back, breach, deep, text }, dark }: Scene, x: number, w: number, water: number, H: number, ry: number) {
+  const strip = H - water, pad = 7 * ry, depth = (v: number) => water + pad + (-v / 100) * (strip - 2 * pad);
+  const surface = Math.round(depth(SURFACE)), floor = Math.round(depth(FLOOR));
+  const fill = (color: string | CanvasGradient, y: number, h: number) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  fill(rgba(back, dark ? 0.35 : 0.5), water, strip);
+  const sea = ctx.createLinearGradient(0, surface, 0, H);
+  sea.addColorStop(0, rgba(breach, 0.07));
+  sea.addColorStop(1, rgba(breach, dark ? 0.3 : 0.22));
+  fill(sea, surface, H - surface);
+  fill(rgba(deep, 0.13), floor, H - floor);
+  fill(rgba(text, 0.14), water, Math.max(1, Math.round(ry)));
+  return { depth, surface, floor };
+}
+
+/** The newest value of each line, as a small tag at its height. Tags that would meet move apart, away from the price. */
+function tag(ctx: CanvasRenderingContext2D, scene: Scene, W: number, floor: number, width: number, rx: number, ry: number) {
+  const { values, price, taken } = scene.tags(), tall = scene.fontSize + 6, half = tall / 2, middle = price ?? 0;
+  const put = (list: typeof values, way: 1 | -1) => {
+    const filled = taken.map(([a, b]) => [a, b] as const);
+    for (const { y: at, value, color, plain } of list) {
+      let y = at;
+      for (let moved = true; moved; ) {
+        moved = false;
+        for (const [a, b] of filled) if (y + half > a && y - half < b) { y = way === 1 ? b + half + 0.01 : a - half - 0.01; moved = true; }
+      }
+      if (y - half < 0 || y + half > floor) continue;
+      filled.push([y - half - 1, y + half + 1]);
+      ctx.beginPath();
+      ctx.roundRect(3 * rx, Math.round((y - half) * ry), W - 6 * rx, Math.round(tall * ry), half * ry);
+      ctx.fillStyle = rgba(plain ? scene.colors.back : color);
+      ctx.fill();
+      if (plain) {
+        ctx.strokeStyle = rgba(color, 0.7);
+        ctx.lineWidth = Math.max(1, Math.round(ry));
+        ctx.stroke();
+      }
+      ctx.fillStyle = rgba(plain ? color : scene.colors.back);
+      ctx.fillText(value.toFixed(scene.digits), W / 2, (y + 0.5) * ry, (width - 10) * rx);
+    }
+  };
+  ctx.save();
+  ctx.font = `650 ${scene.fontSize * ry}px ${scene.font}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  put(values.filter(({ y }) => y < middle).sort((a, b) => b.y - a.y), -1);
+  put(values.filter(({ y }) => y >= middle).sort((a, b) => a.y - b.y), 1);
+  ctx.restore();
+}
+
+/**
+ * The strip with the price numbers, on the same ground as the chart beside it. The numbers stop where
+ * volume and the Willy strip begin: under there a price means nothing.
+ */
+export function plushEdge(scene: Scene): ISeriesPrimitive<Time> {
+  const views = [{
+    renderer: () => ({
+      draw: (target: Target) => target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize: { width: W, height: H }, horizontalPixelRatio: rx, verticalPixelRatio: ry }) => {
+        const water = H - Math.round(scene.strip * ry), low = water - (scene.volume + 6) * ry;
+        ctx.save();
+        if (scene.strip + scene.volume > 0) {
+          const gone = ctx.createLinearGradient(0, low, 0, low + 12 * ry);
+          gone.addColorStop(0, "rgba(0,0,0,0)");
+          gone.addColorStop(1, "#000");
+          ctx.globalCompositeOperation = "destination-out";
+          ctx.fillStyle = gone;
+          ctx.fillRect(0, low, W, H - low);
+          ctx.globalCompositeOperation = "source-over";
+        }
+        if (scene.strip > 0) pour(ctx, scene, 0, W, water, H, ry);
+        const shade = tint(scene, scene.edge());
+        if (shade) {
+          // Under the numbers, which are drawn already.
+          ctx.globalCompositeOperation = "destination-over";
+          ctx.fillStyle = shade;
+          ctx.fillRect(0, 0, W, H);
+        }
+        ctx.restore();
+        tag(ctx, scene, W, scene.strip + scene.volume > 0 ? low / ry : H / ry, W / rx, rx, ry);
+      }),
+    }),
+  }];
+  return { priceAxisPaneViews: () => views };
+}
 /** The marks as members know them, on the chart and in words. */
 export const MARKS: Record<WillyMark, { tag: string; words: string }> = {
   free: { tag: "FREE", words: "Free Willy" },
@@ -75,7 +168,7 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     if (!visibleRange || visibleRange.to <= visibleRange.from) return;
     const { from, to } = visibleRange;
     const { on } = scene;
-    const { up, down, text, back, muted, sma, vwap, ema, breach, deep, day } = scene.colors;
+    const { up, down, text, back, muted, sma, daily, vwap, ema, breach, deep, day } = scene.colors;
     const candle = (i: number) => bars[i].originalData.candle;
     const first = bars[from].x;
     const X = (i: number) => Math.round((first + (i - from) * barSpacing) * rx);
@@ -99,22 +192,44 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       return low === 0 ? 0 : Math.max(0, X(low) - half);
     };
 
-    // The hours outside 9:30 to 4, each with its name, and a fine line where one day ends.
-    const haze = ctx.createLinearGradient(0, 0, 0, H);
-    haze.addColorStop(0, rgba(text, 0.035));
-    haze.addColorStop(1, rgba(text, 0.1));
+    // The watermark: the symbol, and under it the time frame, in the middle of the room the candles have.
+    if (scene.watermark.shade > 0) {
+      const { symbol, name, shade } = scene.watermark, room = ground - ceiling;
+      const face = (weight: number, size: number) => { ctx.font = `${weight} ${size}px ${scene.font}`; };
+      face(750, 100);
+      const size = Math.min(room * 0.4, 170 * ry, (W * 0.62 * 100) / ctx.measureText(symbol).width);
+      if (size >= 12 * ry) {
+        ctx.save();
+        ctx.fillStyle = rgba(text, shade * 0.4);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        face(750, size);
+        ctx.fillText(symbol, W / 2, ceiling + room / 2 - size * 0.14);
+        const under = name ? `${name} · ${frameName(scene.frame)}` : frameName(scene.frame);
+        face(600, 100);
+        face(600, Math.min(size * 0.2, (W * 0.7 * 100) / ctx.measureText(under).width));
+        ctx.fillText(under, W / 2, ceiling + room / 2 + size * 0.5);
+        ctx.restore();
+      }
+    }
+
+    // The parts of the day, each with its shade and its name, and a fine line where one day ends.
     ctx.font = small;
     ctx.textBaseline = "top";
     for (let i = from + 1, start = from; i <= to; i++) {
       const a = candle(start).t, b = i < to ? candle(i).t : null;
       const nextDay = b !== null && (months ? monthOf(b) !== monthOf(a) : easternDay(b) !== easternDay(a));
-      const outside = months ? 0 : hours(a, scene.frame);
-      if (b !== null && (months || hours(b, scene.frame) === outside) && !nextDay) continue;
-      const x0 = X(start) - half, x1 = X(i - 1) + half;
-      if (outside || months) {
-        ctx.fillStyle = haze;
-        if (outside) ctx.fillRect(x0, 0, x1 - x0, H);
-        const name = months ? MONTHS[monthOf(a) % 12] : HOURS[outside], x = Math.max(x0, 0) + 10 * rx;
+      const part = months ? 0 : hours(a, scene.frame);
+      if (b !== null && (months || hours(b, scene.frame) === part) && !nextDay) continue;
+      // The newest part goes on to the edge.
+      const x0 = X(start) - half, x1 = b === null ? W : X(i - 1) + half;
+      if (on.session || months) {
+        const shade = tint(scene, part);
+        if (shade) {
+          ctx.fillStyle = shade;
+          ctx.fillRect(x0, 0, x1 - x0, H);
+        }
+        const name = months ? MONTHS[monthOf(a) % 12] : HOURS[part], x = Math.max(x0, 0) + 10 * rx;
         if (x + ctx.measureText(name).width < x1 - 6 * rx) {
           ctx.fillStyle = rgba(muted);
           ctx.fillText(name, x, ceiling);
@@ -262,6 +377,20 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       ctx.stroke(path);
     };
     if (on.sma) study(trace((c) => c.sma, price), sma);
+    if (on.daily) {
+      study(trace((c) => c.daily, price), daily);
+      // Often far from the candles: when it is out of sight, its place is named at the edge it is beyond.
+      const value = candle(to - 1).daily, y = value === null ? null : price(value);
+      if (value !== null && y !== null && (y < ceiling || y > ground)) {
+        const row = (scene.fontSize + 6) * ry;
+        ctx.font = small;
+        ctx.textAlign = "right";
+        ctx.textBaseline = y < ceiling ? "top" : "bottom";
+        ctx.fillStyle = rgba(daily);
+        ctx.fillText(`${y < ceiling ? "↑" : "↓"} Daily 200 SMA  ${value.toFixed(scene.digits)}`, W - 8 * rx, y < ceiling ? ceiling + row : ground - 6 * ry - row);
+        ctx.textAlign = "left";
+      }
+    }
     if (on.vwap) study(trace((c) => c.vwap, price, true), vwap);
     // The 9 EMA runs through the candles, so it is one fine line under them.
     if (on.ema) {
@@ -361,22 +490,10 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
 
     // Willy, as water. 0 is the top of the strip and -100 the bottom: above the surface (-20) is air, and
     // the water darkens down to the floor (-80). The line is exact: it only changes color where it crosses.
-    const pad = 7 * ry, depth = (v: number) => water + pad + (-v / 100) * (strip - 2 * pad);
-    const surface = Math.round(depth(SURFACE)), floor = Math.round(depth(FLOOR));
-    ctx.fillStyle = rgba(back, scene.dark ? 0.35 : 0.5);
-    ctx.fillRect(0, water, W, strip);
-    // Heavy volume while above the surface, behind everything.
+    const { depth, surface, floor } = pour(ctx, scene, 0, W, water, H, ry);
+    // Heavy volume while above the surface, behind the lines.
     ctx.fillStyle = rgba(day, 0.2);
     for (let i = from; i < to; i++) if (candle(i).heavy) ctx.fillRect(X(i) - half, water, 2 * half, strip);
-    const sea = ctx.createLinearGradient(0, surface, 0, H);
-    sea.addColorStop(0, rgba(breach, 0.07));
-    sea.addColorStop(1, rgba(breach, scene.dark ? 0.3 : 0.22));
-    ctx.fillStyle = sea;
-    ctx.fillRect(0, surface, W, H - surface);
-    ctx.fillStyle = rgba(deep, 0.13);
-    ctx.fillRect(0, floor, W, H - floor);
-    ctx.fillStyle = rgba(text, 0.14);
-    ctx.fillRect(0, water, W, Math.max(1, Math.round(ry)));
     ctx.lineWidth = Math.max(1, Math.round(ry));
     ctx.lineCap = "butt";
     for (const [y, color, dash] of [[surface, breach, []], [floor, deep, [4 * rx, 4 * rx]]] as const) {
