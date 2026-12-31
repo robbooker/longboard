@@ -372,6 +372,22 @@ try {
   assert.equal(await flip(), 'false');
   assert.notEqual(await marked(), shaded, 'the parts of the day are switched off');
   assert.equal(await flip(), 'true');
+  // Volume and Free Willy have their own numbers at the right, and a part that is off has none.
+  const numbers = () => page.evaluate(async (s) => {
+    const own = CanvasRenderingContext2D.prototype.fillText, axis = document.querySelector(`${s} td:last-child canvas`).width, said = new Set();
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) { if (this.canvas.width === axis) said.add(text); return own.call(this, text, ...rest); };
+    const press = () => document.querySelector(`${s} [data-study="session"]`).click();
+    const wait = () => new Promise((r) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : r()); next(); });
+    press(); await wait(); press(); await wait();
+    CanvasRenderingContext2D.prototype.fillText = own;
+    return { volume: [...said].filter((one) => /^[\d.]+[KMB]?$/.test(one) && !/\.\d\d/.test(one)), depth: [...said].filter((one) => one.startsWith('−')) };
+  }, CHART);
+  const shownThere = await numbers();
+  assert(shownThere.volume.length >= 1, `volume has its numbers: ${JSON.stringify(shownThere)}`);
+  assert.deepEqual(shownThere.depth.sort(), ['−20', '−50', '−80']);
+  await page.click(`${CHART} [data-study="volume"]`);
+  assert.deepEqual((await numbers()).volume, [], 'none without volume');
+  await page.click(`${CHART} [data-study="volume"]`);
   assert.equal(await shade('End'), '100');
   assert.notEqual(await marked(), bare, 'the watermark is drawn');
   assert.equal(await shade('ArrowLeft'), '99');

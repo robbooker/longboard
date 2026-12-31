@@ -139,7 +139,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
   const black: Rgb = [0, 0, 0];
   const scene: Scene = {
     colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, daily: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black, pre: black, post: black },
-    dark: false, font: "sans-serif", fontSize: 11, digits: 2, watermark: { symbol, name: null, shade: shade / 100 }, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
+    dark: false, font: "sans-serif", fontSize: 11, digits: 2, watermark: { symbol, name: null, shade: shade / 100 }, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, levels: [], placed,
     tags: () => {
       const last = shown[shown.length - 1], { colors, on: show } = scene;
       const y = (value: number | null) => (value === null ? null : series.priceToCoordinate(value));
