@@ -14,7 +14,7 @@ export type Pen = {
 /** The note being written, and where it stands. A new one has no `id` yet. */
 type Writing = Pick<Note, "text" | "x" | "y" | "w" | "of"> & { id: string | null };
 /** `left` and `top` are where the box stood when the press began, `x` and `y` where it is now. */
-type Drag = { id: string; from: Point; left: number; top: number; x: number; y: number; moved: boolean; picked: boolean };
+type Drag = { note: Note; id: string; from: Point; left: number; top: number; x: number; y: number; moved: boolean; picked: boolean };
 const DRAG = 4;
 /** A new note has at least this much room to its right, or it starts further left. */
 const ROOM = 200;
@@ -51,7 +51,10 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
   useEffect(() => {
     const read = () => setNotes(drawingsOf(symbol).filter(isNote));
     read();
-    return hearDrawings((changed) => { if (changed === symbol || changed === null) read(); });
+    return hearDrawings((changed, switched) => {
+      if (switched) { setDrag(null); setWriting(null); }
+      if (changed === symbol || changed === null) read();
+    });
   }, [symbol]);
   /** The room beside the prices and above the times, where a hand can put a note. */
   const room = () => {
@@ -102,8 +105,8 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
     setWriting(null);
     if (!keep || text === (before?.text ?? "")) return;
     if (!text) return changeDrawings(symbol, list.filter((one) => one.id !== id));
-    if (id === null) {
-      const note: Note = { id: crypto.randomUUID(), kind: "text", text, x, y, w, of };
+    if (id === null || !before) {
+      const note: Note = { id: id ?? crypto.randomUUID(), kind: "text", text, x, y, w, of };
       changeDrawings(symbol, [...list, note]);
       return picks ? pick(note.id) : undefined;
     }
@@ -124,7 +127,7 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
     if (!event.isPrimary || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const { left, top } = spotOf(event.currentTarget);
-    setDrag({ id: note.id, from: { x: event.clientX, y: event.clientY }, left, top, x: left, y: top, moved: false, picked: picked === note.id });
+    setDrag({ note, id: note.id, from: { x: event.clientX, y: event.clientY }, left, top, x: left, y: top, moved: false, picked: picked === note.id });
   };
   /** The drag as it stands with the pointer here. Counted from where it began, so no step on the way can be missed. */
   const dragged = (event: PointerEvent<HTMLElement>, from: Drag): Drag => {
@@ -139,7 +142,8 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
     const last = dragged(event, drag);
     setDrag(null);
     if (last.moved) {
-      changeDrawings(symbol, drawingsOf(symbol).map((one) => (one.id === note.id ? { ...note, x: last.x, y: last.y, of: size() } : one)));
+      const list = drawingsOf(symbol), moved = { ...note, x: last.x, y: last.y, of: size() };
+      changeDrawings(symbol, list.some((one) => one.id === note.id) ? list.map((one) => one.id === note.id ? moved : one) : [...list, moved]);
     } else if (drag.picked) return edit(note, event.currentTarget);
     pick(note.id);
   };
@@ -166,10 +170,12 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
       />
     </div>
   );
+  // Keep the pointer target and editor mounted even if another device removed the note.
+  const shown = drag && !notes.some((one) => one.id === drag.id) ? [...notes, drag.note] : notes;
   return (
     <div ref={area} className={s.texts} data-drawing={drawing || undefined}>
-      {notes.map((note) => {
-        if (writing?.id === note.id) return paper(writing);
+      {shown.map((note) => {
+        if (writing?.id === note.id) return null;
         const at = drag?.id === note.id && drag.moved ? drag : null;
         return (
           <div
@@ -185,7 +191,7 @@ export default function Notes({ symbol, picked, pick, drawing, writes, ref }: { 
           </div>
         );
       })}
-      {writing && writing.id === null && paper(writing)}
+      {writing && paper(writing)}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, Logical, SeriesAttachedParameter, Time } from "lightweight-charts";
-import { arrowHead, canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, indexAt, isShape, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Shape, type Spot } from "@/lib/liveChart/drawings";
+import { arrowHead, canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, openDrawings, indexAt, isShape, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Shape, type Spot } from "@/lib/liveChart/drawings";
 import { alertLines, type AlertHooks } from "./alertLines";
 import { listen } from "./alertStore";
 import type { Rgb } from "./plush";
@@ -35,7 +35,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     const kept = drawingsOf(symbol);
     if (!action) return kept;
     const { drawing, fresh } = action;
-    return fresh ? [...kept, drawing] : kept.map((one) => (one.id === drawing.id ? drawing : one));
+    return fresh || !kept.some((one) => one.id === drawing.id) ? [...kept, drawing] : kept.map((one) => (one.id === drawing.id ? drawing : one));
   };
   function tell() {
     const list = drawingsOf(symbol);
@@ -352,7 +352,11 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   for (const name of ["touchstart", "touchmove"] as const) box.addEventListener(name, mineAlone, { passive: false, capture: true });
   document.addEventListener("pointerdown", elsewhere, true);
   document.addEventListener("keydown", key);
-  const deaf = hearDrawings((changed) => { if (changed === symbol || changed === null) tell(); });
+  const close = openDrawings(symbol);
+  const deaf = hearDrawings((changed, switched) => {
+    if (switched) dropped();
+    if (changed === symbol || changed === null) tell();
+  });
   tell();
 
   return {
@@ -377,6 +381,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
       follow(false);
       pen(false);
       deaf();
+      close();
       unlisten();
       place.menu(null);
       place.levels([]);
