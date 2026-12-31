@@ -6,6 +6,9 @@ begin
  or to_regclass('public.chat_push_jobs') is null
  or to_regprocedure('public.queue_chat_club_pick_push(uuid)') is null then return; end if;
 
+ -- Live traffic takes jobs before subscriptions. Take them in the same order, or the two can deadlock.
+ lock table public.chat_push_jobs, public.chat_push_subscriptions in access exclusive mode;
+
  alter table public.chat_push_subscriptions
   add column if not exists dm boolean not null default true,
   add column if not exists room boolean not null default true,
@@ -56,9 +59,17 @@ returns void language sql set search_path to '' as $fn$
  from public.chat_push_subscriptions s where s.account_id=actor and s.chart
  on conflict(subscription_id,kind,source_id) do nothing;
 $fn$;
-revoke all on function public.filter_chat_push_job(), public.set_chat_push_choice(uuid,text,text,boolean),
+-- A suspended or deleted sign-in cannot open the app, so it gets no chart alerts. auth.users is closed to
+-- service_role, so this answers yes or no for one account and nothing else.
+create or replace function public.chat_push_signin_open(p_account uuid) returns boolean
+language plpgsql stable security definer set search_path to '' as $fn$
+begin
+ return not exists(select 1 from public.chat_accounts a join auth.users u on u.id=a.longboard_user_id
+  where a.id=p_account and (u.deleted_at is not null or u.banned_until>now()));
+end $fn$;
+revoke all on function public.chat_push_signin_open(uuid), public.filter_chat_push_job(), public.set_chat_push_choice(uuid,text,text,boolean),
  public.queue_chat_chart_push(uuid,uuid,text,text,text,numeric) from public,anon,authenticated;
-grant execute on function public.filter_chat_push_job(), public.set_chat_push_choice(uuid,text,text,boolean),
+grant execute on function public.chat_push_signin_open(uuid), public.filter_chat_push_job(), public.set_chat_push_choice(uuid,text,text,boolean),
  public.queue_chat_chart_push(uuid,uuid,text,text,text,numeric) to service_role;
 
 -- CREATE OR REPLACE retains the deployed owners and ACLs.
@@ -123,7 +134,8 @@ begin
  result:=jsonb_build_object('url',destination,'kind',j.kind,'preview',s.preview_mode,'subscription',jsonb_build_object('endpoint',s.endpoint,'keys',jsonb_build_object('p256dh',s.p256dh,'auth',s.auth)));
  if j.kind='chart' then
   -- Read the recipient's current profile, verified tier and active grants at send time.
-  if exists(select 1 from public.chat_bot_accounts b where b.account_id=s.account_id) then return null; end if;
+  if exists(select 1 from public.chat_bot_accounts b where b.account_id=s.account_id)
+   or not public.chat_push_signin_open(s.account_id) then return null; end if;
   return result||jsonb_build_object('chart',j.chart_event,'access',jsonb_build_object(
    'longboard',exists(select 1 from public.chat_accounts a join public.profiles p on p.id=a.longboard_user_id where a.id=s.account_id),
    'admin',false,'shortscout',public.chat_account_has_ss_mastermind(s.account_id,true),

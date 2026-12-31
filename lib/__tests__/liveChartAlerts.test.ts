@@ -148,6 +148,24 @@ describe("the watcher", () => {
     expect(channel.mock.calls[0][0]).toContain(member);
     expect(publish.mock.calls).toEqual([["chart-alert", { id }]]);
   });
+  it("shares one push run between alerts that fire together, with a last pass for the late ones", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ ...row, id: `${i}`, account_id: `${i}` }));
+    database(many, ...many.map(() => [row]), ...many.map(() => ({ id: member })), []);
+    snapshots.mockResolvedValue([tick(6)]);
+    let active = 0, most = 0;
+    drain.mockImplementation(async () => {
+      most = Math.max(most, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      active--;
+    });
+    const run = watchAlerts();
+    await vi.advanceTimersByTimeAsync(4000);
+    await run;
+    expect(admin().rpc).toHaveBeenCalledTimes(20);
+    expect(most).toBe(1);
+    expect(drain).toHaveBeenCalledTimes(2);
+    drain.mockReset();
+  });
   it("still tells both members when queueing fails", async () => {
     database([row, { ...row, id: member, account_id: "two" }], [row], [row], { id: member }, { id }, []);
     admin().rpc.mockImplementation(() => { throw new Error("unavailable"); });

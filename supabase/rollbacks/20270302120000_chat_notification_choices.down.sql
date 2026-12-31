@@ -7,7 +7,7 @@ begin
  or to_regprocedure('public.queue_chat_club_pick_push(uuid)') is null then return; end if;
  if not exists(select from pg_attribute where attrelid='public.chat_push_jobs'::regclass and attname='chart_event' and not attisdropped) then return; end if;
  drop trigger if exists filter_chat_push_job on public.chat_push_jobs;
- drop function if exists public.filter_chat_push_job(), public.set_chat_push_choice(uuid,text,text,boolean),
+ drop function if exists public.chat_push_signin_open(uuid), public.filter_chat_push_job(), public.set_chat_push_choice(uuid,text,text,boolean),
   public.queue_chat_chart_push(uuid,uuid,text,text,text,numeric);
  delete from public.chat_push_jobs where kind='chart';
  alter table public.chat_push_jobs drop column chart_event, drop constraint chat_push_jobs_kind_check,

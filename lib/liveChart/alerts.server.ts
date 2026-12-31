@@ -26,6 +26,23 @@ function tellMember(member: string, id: string) {
   telling.add(done);
 }
 
+let sending: Promise<void> | undefined, more = false;
+/** One push run at a time here: when fifty alerts fire together they share it. One asking late gets another pass. */
+function sendWaiting() {
+  more = true;
+  sending ??= (async () => {
+    try {
+      while (more) {
+        more = false;
+        await drainChatPushJobs();
+      }
+    } finally {
+      sending = undefined;
+    }
+  })();
+  return sending;
+}
+
 // Start independently of realtime and the polling loop. Only the winning claim gets here.
 function queuePush(db: Db, row: Armed, now: number) {
   const queued = (async () => {
@@ -35,7 +52,7 @@ function queuePush(db: Db, row: Armed, now: number) {
     }).abortSignal(AbortSignal.timeout(TELL_MS));
     if (error) throw error;
     // A price alert is worth little a minute late, so it is sent now. Whatever this misses waits for the push worker.
-    await Promise.race([drainChatPushJobs(), new Promise((resolve) => setTimeout(resolve, SEND_MS))]);
+    await Promise.race([sendWaiting(), new Promise((resolve) => setTimeout(resolve, SEND_MS))]);
   })().catch(() => console.info("[chart-alerts] push not queued")).finally(() => telling.delete(queued));
   telling.add(queued);
 }

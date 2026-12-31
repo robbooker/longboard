@@ -26,7 +26,7 @@ await db.exec(up+'\n-- apply over legacy rows');
 await db.exec(up+'\n-- repeat');
 const prefs = () => query('select endpoint,dm,room,club_pick,gainers,chart from chat_push_subscriptions order by endpoint');
 eq(await prefs(),['older','phone'].map(endpoint=>({endpoint,dm:true,room:true,club_pick:true,gainers:endpoint==='phone',chart:false})), 'legacy choices');
-for (const fn of ['filter_chat_push_job','set_chat_push_choice','queue_chat_chart_push','save_chat_push_subscription','claim_chat_push_job','prepare_chat_push_job']) {
+for (const fn of ['chat_push_signin_open','filter_chat_push_job','set_chat_push_choice','queue_chat_chart_push','save_chat_push_subscription','claim_chat_push_job','prepare_chat_push_job']) {
   eq(await one(`select proconfig,has_function_privilege('anon',oid,'execute') a,has_function_privilege('authenticated',oid,'execute') b,has_function_privilege('service_role',oid,'execute') c from pg_proc where proname=$1`,[fn]),
     {proconfig:['search_path=""'],a:false,b:false,c:true},fn);
 }
@@ -81,6 +81,12 @@ const data=await prepare(job);
 eq(data.chart,{account,symbol:'DFLI',price:4.25});
 eq(data.access.longboard,true);
 await db.exec('reset role');
+for (const [change,back] of [["banned_until=now()+interval '1 day'",'banned_until=null'],['deleted_at=now()','deleted_at=null']]) {
+  await query(`update auth.users set ${change} where id=$1`,[account]);
+  eq(await prepare(job),null,'suspended or deleted sign-in');
+  await query(`update auth.users set ${back} where id=$1`,[account]);
+}
+eq((await prepare(job)).kind,'chart','suspension over');
 await query('update chat_accounts set longboard_user_id=null where id=$1',[account]);
 eq((await prepare(job)).access.longboard,false,'lost profile is visible at send time');
 await db.exec(down+'\n-- roll back pending jobs');
