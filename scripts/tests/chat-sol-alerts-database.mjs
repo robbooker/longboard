@@ -195,6 +195,8 @@ assert.equal(
   ).ok,
   false,
 );
+// The BSC Inner Circle room (20270226120000) changed the same functions later; it comes off first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270226120000_chat_inner_circle_room.down.sql`, "utf8"));
 // The mobile fixture caches identical SQL strings, so mark each deliberate replay.
 await db.exec("-- retry rollback\n" + down);
 assert.equal(await count("longboard_chat_room_state where room_slug='sol-alerts'"), 0);
