@@ -346,11 +346,13 @@ Allowed crossings: none.
 
 The live chart: who may open it, its bars and studies, and where its prices come from.
 
-Lives in: `lib/liveChart/`, `components/chat/liveChart/`, `app/api/chat/live-chart/`.
+Lives in: `lib/liveChart/`, `components/chat/liveChart/`, `app/api/chat/live-chart/`, `app/api/cron/chart-alerts/`.
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
 | `components/chat/liveChart/LiveChart.tsx` | The chart, as a page, a card and a pane | Only `PublicChat.tsx` and `cardComponents.tsx` |
+| `components/chat/liveChart/PriceAlerts.tsx` | Price alerts across chat | Only `PublicChat.tsx` |
+| `components/chat/liveChart/LiveChart.module.css` | Load alert styles with chat | Only `PublicChat.tsx` |
 | `lib/liveChart/access.ts` | Who may open the live chart | Only `lib/chatApps.server.ts` |
 | `lib/liveChart/link.ts` | Which chart a link asks for | Only `lib/chatLoginPage.ts` and `PublicChat.tsx` |
 

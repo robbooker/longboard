@@ -44,7 +44,7 @@ const sql = async (text, args = []) => {
 };
 await sql("update profiles set role='admin' where email='alice@example.test'");
 
-const PATHS = ['/api/chat/live-chart', '/api/chat/live-chart?part=today', '/api/chat/live-chart/stream'];
+const PATHS = ['/api/chat/live-chart/alerts', '/api/chat/live-chart', '/api/chat/live-chart?part=today', '/api/chat/live-chart/stream'];
 for (const path of PATHS) assert.equal((await fetch(base + path)).status, 404, `signed out: ${path}`);
 
 const browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
@@ -185,6 +185,27 @@ try {
   await frame(phone, '240');
   await shot(phone, 'live-chart-phone-4-hour');
   await phone.evaluate(() => localStorage.removeItem('liveChart.frames'));
+  await phone.setViewport({ width: 360, height: 844, isMobile: true, hasTouch: true });
+  await phone.tap(CHART + ' [aria-label="Drawing tools"]');
+  await phone.waitForSelector(CHART + ' [aria-label="Alert"]');
+  const target = await phone.$eval(CHART, (chart) => {
+    const r = chart.getBoundingClientRect(), tools = [...chart.querySelectorAll('[aria-label="Drawing"] button')];
+    return { x: r.left + r.width * 0.62, y: r.top + r.height * 0.47,
+      fit: tools.length === 9 && tools.every((b) => b.getBoundingClientRect().right <= r.right && b.offsetTop === tools[0].offsetTop) };
+  });
+  assert(target.fit, 'all nine buttons fit');
+  await phone.tap(CHART + ' [aria-label="Alert"]');
+  for (const [type, dy] of [['touchStart', 0], ['touchMove', 24], ['touchEnd', 24]]) {
+    await thumb.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: target.x, y: target.y + dy }] });
+  }
+  const line = '[data-alert-line]:not([data-alert-line="preview"])';
+  await phone.waitForSelector(line);
+  const remove = phone.waitForResponse((r) => r.url().includes('/live-chart/alerts?') && r.request().method() === 'DELETE' && r.ok());
+  const touchLine = await phone.$eval(line, (e) => e.getBoundingClientRect().top);
+  await phone.touchscreen.tap(Math.round(target.x), Math.round(touchLine));
+  await phone.waitForSelector(CHART + ' [aria-label="Remove alert"]');
+  await phone.tap(CHART + ' [aria-label="Remove alert"]');
+  await remove;
   await phone.close();
 
   await page.goto(`${base}/chat/dual`, { waitUntil: 'domcontentloaded' });
@@ -527,6 +548,52 @@ try {
   await press('Delete this drawing');
   await page.waitForFunction((s) => !document.querySelector(`${s} textarea`), {}, CHART);
   assert.deepEqual(await drawn(), drawn4, 'the others are all still there');
+  // A reload restores the server's line. Only an actual sound start counts.
+  say({ crossing: 4.12 });
+  await shown(page, '4.120');
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  await page.mouse.click(...spot(0.55, 0.38), { button: 'right' });
+  await page.waitForSelector(CHART + ' [role="menuitem"]');
+  assert.equal(await page.$eval(CHART + ' [role="menuitem"]', (e) => e.textContent), 'Alert');
+  await page.click(CHART + ' [role="menuitem"]');
+  await page.mouse.move(...spot(0.55, 0.49));
+  await page.waitForSelector('[data-alert-line="preview"]');
+  await page.mouse.click(...spot(0.55, 0.49));
+  await page.waitForSelector(line);
+  const armed = await page.$eval(line, (e) => ({ id: e.dataset.alertLine, price: Number(e.textContent) }));
+  assert.notEqual(armed.price, 4.12);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-alert-line="' + armed.id + '"]');
+  await page.evaluate(() => {
+    window.rings = 0;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      if (this.frequency.value === 659 || this.frequency.value === 440) window.rings++;
+      return start.apply(this, args);
+    };
+  });
+  await page.keyboard.press('Shift');
+  say({ crossing: armed.price > 4.12 ? armed.price + 0.1 : armed.price - 0.1 });
+  // The fixture has no live channel. Coming back asks the signed-in route.
+  await page.waitForFunction(() => {
+    if (document.querySelector('[data-price-alert]')) return true;
+    window.dispatchEvent(new Event('focus'));
+    return false;
+  }, { polling: 1500 });
+  assert.match(await page.$eval('[data-price-alert]', (e) => e.textContent), /DFLI reached .*Now .* ET/);
+  await page.waitForFunction(() => window.rings === 1);
+  await page.evaluate(() => window.dispatchEvent(new Event('chart-alert')));
+  await page.waitForSelector(line, { hidden: true });
+  const closed = page.waitForResponse((r) => r.url().endsWith('/live-chart/alerts') && r.request().method() === 'PATCH' && r.ok());
+  await page.click('[aria-label="Close price alert"]');
+  await closed;
+  assert.equal(await page.evaluate(() => window.rings), 1);
+  const again = page.waitForResponse((r) => r.url().endsWith('/live-chart/alerts') && r.request().method() === 'GET' && r.ok());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.deepEqual((await (await again).json()).fired, []);
+  await page.waitForSelector(CHART + ' [data-live-price]');
+  assert.equal(await page.$('[data-price-alert]'), null);
+  say({ crossing: null });
   await context.close();
 
   // 9. Members: with the Inner Circle, and with the club alone.

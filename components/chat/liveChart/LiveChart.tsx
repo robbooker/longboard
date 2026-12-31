@@ -1,5 +1,7 @@
 "use client";
 import { useContext, useEffect, useRef, useState } from "react";
+import { useChatIdentity } from "../ChatUpdates";
+import { account, needsRead, readAlerts } from "./alertStore";
 import { CardPlace } from "../cards/cardPlace";
 import Pane, { chosenSymbols, type Asked } from "./Pane";
 import { keptWatch } from "@/lib/liveChart/watchlist";
@@ -23,6 +25,23 @@ function splitPlaces(): Record<string, boolean> {
 export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const place = useContext(CardPlace), second = `${place}:2`;
   const room = useRef<HTMLDivElement>(null);
+  const me = useChatIdentity()?.accountId;
+  // A pop-out has the lines but no page-wide pop-ups or sound.
+  useEffect(() => {
+    if (!me || !room.current?.closest('[data-popout="true"]')) return;
+    account(me);
+    const read = () => { void readAlerts(); };
+    read();
+    window.addEventListener("focus", read);
+    window.addEventListener("chart-alert", read);
+    const timer = setInterval(() => { if (needsRead()) read(); }, 30000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", read);
+      window.removeEventListener("chart-alert", read);
+      account("");
+    };
+  }, [me]);
   const [wide, setWide] = useState(false);
   const [split, setSplit] = useState(false);
   const [active, setActive] = useState<0 | 1>(0);

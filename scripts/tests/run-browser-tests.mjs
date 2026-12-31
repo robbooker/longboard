@@ -124,7 +124,7 @@ function sharedFixture(t) {
   return name;
 }
 
-const WARM = ['/chat/quad', '/chat/features', '/api/chat/activity', '/api/chat/history', '/api/chat/inbox', '/api/chat/thread',
+const WARM = ['/api/chat/live-chart/alerts', '/chat/quad', '/chat/features', '/api/chat/activity', '/api/chat/history', '/api/chat/inbox', '/api/chat/thread',
   '/api/chat/thread-counts', '/api/chat/room-members', '/api/chat/message-pins', '/api/chat/pins', '/api/chat/mentions',
   '/api/chat/member', '/api/chat/reactions', '/api/chat/quad-options', '/api/chat/opening', '/api/chat/dm-members',
   '/api/chat/search', '/api/chat/features', '/api/chat/version', '/api/chat', '/api/chat/updates', '/api/chat/summary',

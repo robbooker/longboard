@@ -1,10 +1,12 @@
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, Logical, SeriesAttachedParameter, Time } from "lightweight-charts";
 import { arrowHead, canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, indexAt, isShape, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Shape, type Spot } from "@/lib/liveChart/drawings";
+import { alertLines, type AlertHooks } from "./alertLines";
+import { listen } from "./alertStore";
 import type { Rgb } from "./plush";
 
 /** What the buttons need to know: the tool in hand, which drawing is picked, how many there are, and whether there is a step back. */
-export type Drawn = { tool: Kind | null; picked: string | null; count: number; back: boolean };
-type Place = { symbol: string; candles: () => { t: number }[]; /** How many minutes a candle is. */ frame: () => number; /** The bottom of the prices, in pixels. */ floor: () => number; colors: () => { line: Rgb; back: Rgb }; digits: () => number; /** A note was asked for at this point. */ write: (at: Point) => void };
+export type Drawn = { tool: Kind | "alert" | null; picked: string | null; alert?: string | null; count: number; back: boolean };
+type Place = AlertHooks & { symbol: string; candles: () => { t: number }[]; /** How many minutes a candle is. */ frame: () => number; /** The bottom of the prices, in pixels. */ floor: () => number; colors: () => { line: Rgb; back: Rgb }; digits: () => number; /** A note was asked for at this point. */ write: (at: Point) => void };
 /** `b` waits for a second click when the first was not a drag. */
 type Action = { grip: Grip; drawing: Shape; from: Point; at: Spot; index: number; fresh: boolean; moved: boolean; waiting: boolean };
 
@@ -15,7 +17,7 @@ const css = ([r, g, b]: Rgb, alpha = 1) => `rgba(${r},${g},${b},${alpha})`;
 export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box: HTMLElement, place: Place, told: (drawn: Drawn) => void) {
   const scale = chart.timeScale();
   const { symbol } = place;
-  let tool: Kind | null = null;
+  let tool: Kind | "alert" | null = null;
   let picked: string | null = null;
   let action: Action | null = null;
   /** The last press was on a drawing or with a tool, not on the candles. */
@@ -38,18 +40,18 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   function tell() {
     const list = drawingsOf(symbol);
     if (picked && !action && !list.some(({ id }) => id === picked)) picked = null;
-    told({ tool, picked, count: list.length, back: canUndo(symbol) });
+    told({ tool, picked, alert: bells.selected(), count: list.length, back: canUndo(symbol) });
     redraw();
   }
   /** While something is drawn or moved the chart itself stays still. */
   function hold() {
-    const free = !tool && !action;
+    const free = !tool && !action && !bells.active();
     chart.applyOptions({ handleScroll: { pressedMouseMove: free, horzTouchDrag: free, vertTouchDrag: false } });
     box.style.touchAction = free ? "" : "none";
     box.style.cursor = tool === "text" ? "text" : tool ? "crosshair" : "";
   }
 
-  const point = (event: PointerEvent): Point => {
+  const point = (event: MouseEvent): Point => {
     const { left, top } = box.getBoundingClientRect();
     return { x: event.clientX - left, y: event.clientY - top };
   };
@@ -59,6 +61,17 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     if (logical === null || price === null) return null;
     const index = Math.round(logical);
     return { index, at: { t: timeAt(place.candles(), index, place.frame()), price } };
+  }
+  const bells = alertLines(symbol, box, place, y, (p) => spot(p)?.at.price, place.digits, place.floor);
+  function menu(event: MouseEvent) {
+    const p = point(event);
+    if (!inside(p) || !place.candles().length) return;
+    event.preventDefault();
+    take(null);
+    bells.menu(p, () => take("alert"));
+  }
+  function hover(event: PointerEvent) {
+    if (tool === "alert" && !bells.active() && inside(point(event))) bells.move(point(event));
   }
   function under(p: Point, reach: number): { drawing: Shape; grip: Grip } | null {
     if (!inside(p)) return null;
@@ -115,6 +128,11 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     tell();
   }
   function dropped() {
+    if (bells.active()) {
+      bells.reset();
+      end();
+      return tell();
+    }
     if (!action) return;
     if (action.fresh) picked = null;
     end();
@@ -130,9 +148,22 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
       action.waiting = false;
       return;
     }
-    if (action || !inside(p)) return;
+    if (action || bells.active() || !inside(p)) return;
     const here = spot(p);
     if (!here) return;
+    const line = !tool && bells.hit(p, event.pointerType === "mouse" ? REACH : THUMB);
+    if (tool === "alert" || line) {
+      mine = true;
+      picked = null;
+      bells.start(p, line || undefined);
+      hold();
+      follow(true);
+      return tell();
+    }
+    if (bells.selected()) {
+      bells.reset();
+      tell();
+    }
     if (tool === "text") {
       // On letting go: until then a press would take the keyboard away from the note again.
       mine = true;
@@ -154,6 +185,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     }
   }
   function moved(event: PointerEvent) {
+    if (bells.active() && event.isPrimary) return bells.move(point(event));
     if (!action || !event.isPrimary) return;
     const p = point(event), here = spot(p);
     if (!here) return;
@@ -169,6 +201,12 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     redraw();
   }
   function letGo(event: PointerEvent) {
+    if (bells.active() && event.isPrimary) {
+      bells.finish();
+      tool = null;
+      end();
+      return tell();
+    }
     if (!action || !event.isPrimary) return;
     // A click, not a drag: the other end follows the pointer until the next click.
     if (action.fresh && action.drawing.kind !== "level" && !action.moved) action.waiting = true;
@@ -177,31 +215,33 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   function key(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
     if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
-    if (event.key === "Escape" && (action || tool || picked)) {
+    if (event.key === "Escape" && (action || tool || picked || bells.selected())) {
       dropped();
       picked = null;
       take(null);
-    } else if ((event.key === "Delete" || event.key === "Backspace") && picked && !action) remove();
+    } else if ((event.key === "Delete" || event.key === "Backspace") && (picked || bells.selected()) && !action) remove();
     else return;
     event.preventDefault();
   }
   // A thumb on a drawing is not the chart's: held still, it would turn the chart to reading candles and leave it there.
   const mineAlone = (event: TouchEvent) => {
-    if (!action && tool !== "text") return;
+    if (!action && !bells.active() && tool !== "text") return;
     event.stopPropagation();
     if (event.cancelable) event.preventDefault();
   };
   // A press anywhere else lets go of the drawing, so Delete never reaches it from another chart or the page.
   const section = box.closest("[data-live-chart]");
   const elsewhere = (event: PointerEvent) => {
-    if (!picked || action || (event.target instanceof Node && section?.contains(event.target))) return;
+    if ((!picked && !bells.selected()) || action || bells.active() || (event.target instanceof Node && section?.contains(event.target))) return;
     picked = null;
+    bells.reset();
     tell();
   };
 
   /** Take a tool in hand, or put it down. */
-  function take(next: Kind | null) {
-    if (action) dropped();
+  function take(next: Drawn["tool"]) {
+    if (action || bells.active()) dropped();
+    bells.reset();
     tool = next;
     if (next) picked = null;
     hold();
@@ -209,6 +249,12 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   }
   /** Delete the picked drawing, or all of them when none is. */
   function remove() {
+    const id = bells.selected();
+    if (id) {
+      if (bells.active()) end();
+      bells.remove(id);
+      return tell();
+    }
     const list = drawingsOf(symbol), gone = picked;
     if (action || !list.length) return;
     picked = null;
@@ -217,6 +263,7 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
 
   /** Draws them all. A picture of the chart shows none as picked. */
   function paint(ctx: CanvasRenderingContext2D, rx: number, ry: number, picture = false) {
+    if (!picture) bells.paint();
     const { line, back: behind } = place.colors();
     ctx.save();
     ctx.beginPath();
@@ -271,7 +318,12 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   }
   const lines: ISeriesPrimitive<Time> = {
     attached: ({ requestUpdate }: SeriesAttachedParameter<Time>) => { redraw = requestUpdate; },
-    hitTest: (px, py) => (!tool && !action && under({ x: px, y: py }, REACH) ? { cursorStyle: "pointer", externalId: "drawing", zOrder: "top" } : null),
+    hitTest(px, py) {
+      if (tool || action) return null;
+      const p = { x: px, y: py };
+      if (inside(p) && bells.hit(p, REACH)) return { cursorStyle: "ns-resize", externalId: "alert", zOrder: "top" };
+      return under(p, REACH) ? { cursorStyle: "pointer", externalId: "drawing", zOrder: "top" } : null;
+    },
     paneViews: () => [{
       zOrder: () => "top",
       renderer: () => ({
@@ -288,6 +340,14 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
     })),
   };
   series.attachPrimitive(lines);
+  const unlisten = listen(() => {
+    const moving = bells.active();
+    bells.refresh();
+    if (moving && !bells.active()) end();
+    tell();
+  });
+  box.addEventListener("contextmenu", menu);
+  box.addEventListener("pointermove", hover);
   box.addEventListener("pointerdown", pressed, true);
   for (const name of ["touchstart", "touchmove"] as const) box.addEventListener(name, mineAlone, { passive: false, capture: true });
   document.addEventListener("pointerdown", elsewhere, true);
@@ -317,6 +377,11 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
       follow(false);
       pen(false);
       deaf();
+      unlisten();
+      place.menu(null);
+      place.levels([]);
+      box.removeEventListener("contextmenu", menu);
+      box.removeEventListener("pointermove", hover);
       box.removeEventListener("pointerdown", pressed, true);
       for (const name of ["touchstart", "touchmove"] as const) box.removeEventListener(name, mineAlone, true);
       document.removeEventListener("pointerdown", elsewhere, true);

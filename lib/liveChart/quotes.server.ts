@@ -1,15 +1,16 @@
 import { companyName } from "./bars";
+import type { Tick } from "./alerts";
 import type { Quote } from "./quotes";
 
 /** Everyone who asks for a stock within this time gets the same answer. */
 const SHARED_MS = 2_000;
 const LIMIT_MS = 5_000;
-type Snapshot = { ticker?: string; name?: string; fmv?: number; session?: { close?: number; previous_close?: number } };
+type Snapshot = Tick & { ticker?: string; name?: string; session?: { close?: number; previous_close?: number } };
 
 const shared = new Map<string, { at: number; quote: Promise<Quote> }>();
 const good = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
-async function snapshots(symbols: string[]): Promise<Snapshot[]> {
+export async function snapshots(symbols: string[]): Promise<Snapshot[]> {
   const response = await fetch(`https://api.polygon.io/v3/snapshot?ticker.any_of=${encodeURIComponent(symbols.join(","))}&limit=250`, { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS), headers: { Authorization: `Bearer ${process.env.POLYGON_API_KEY}` } });
   if (!response.ok) throw new Error(String(response.status));
   const { results } = (await response.json()) as { results?: Snapshot[] };
