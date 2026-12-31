@@ -553,8 +553,8 @@ try {
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-note][data-t]`);
-  const again = await note();
-  assert(Math.abs(again.x - held.x) < 12 && Math.abs(again.y - held.y) < 12, `an older note stays where it was: ${JSON.stringify([held, again])}`);
+  const stood = await note();
+  assert(Math.abs(stood.x - held.x) < 12 && Math.abs(stood.y - held.y) < 12, `an older note stays where it was: ${JSON.stringify([held, stood])}`);
   await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings')).accounts)[0].changes.length === 0);
   // The bin, while a note is being written, throws away that note and nothing else.
   const drawn4 = await drawn();
