@@ -16,13 +16,18 @@ beforeEach(() => {
   mock.table.mockReset().mockResolvedValue({ day: "2026-12-31", rows: ["WXYZ", "ABCD", "MNOP", "ABCD"].map((sym) => ({ sym })) });
 });
 
-it("gives today's symbols A to Z, once each, to whoever has the Gainers room", async () => {
+it("gives today's symbols A to Z, once each, and the newest one, to whoever has the Gainers room", async () => {
   for (const access of [{ longboard: true }, { member: ["ic"] }, { member: ["gainers"] }]) {
     signIn(access);
     const res = await get();
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(await res.json()).toEqual({ symbols: ["ABCD", "MNOP", "WXYZ"] });
+    expect(await res.json()).toEqual({ symbols: ["ABCD", "MNOP", "WXYZ"], latest: "WXYZ" });
   }
+});
+it("has no newest one before the first alert of the day", async () => {
+  signIn({ longboard: true });
+  mock.table.mockResolvedValue({ day: "2026-12-31", rows: [] });
+  expect(await (await get()).json()).toEqual({ symbols: [], latest: null });
 });
 it("reads nothing for anyone else", async () => {
   signIn({ member: ["rockwell"] });

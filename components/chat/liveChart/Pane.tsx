@@ -493,29 +493,29 @@ const ICONS = {
 const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
 const TOOLS: [Kind, string][] = [["line", "Trend line"], ["arrow", "Arrow"], ["level", "Price level"], ["box", "Box"], ["text", "Text"]];
 
-/** Today's gainers so far, A to Z, asked for each time the symbol box opens. The last answer shows meanwhile. */
+/** Today's gainers so far, A to Z, and the newest of them, asked for each time the symbol box opens. The last answer shows meanwhile. */
 function useGainers(open: boolean) {
-  const [symbols, setSymbols] = useState<string[]>([]);
+  const [gainers, setGainers] = useState<{ symbols: string[]; latest?: string | null }>({ symbols: [] });
   useEffect(() => {
     if (!open) return;
     const asking = new AbortController();
     void fetch("/api/chat/gainers/symbols", { cache: "no-store", signal: asking.signal })
-      .then(async (answer) => { if (answer.ok) setSymbols(((await answer.json()) as { symbols: string[] }).symbols); })
+      .then(async (answer) => { if (answer.ok) setGainers((await answer.json()) as { symbols: string[]; latest?: string | null }); })
       .catch(() => { /* the box still takes any symbol */ });
     return () => asking.abort();
   }, [open]);
-  return symbols;
+  return gainers;
 }
 
 /**
- * The stock's symbol, which opens a box to type another one in, over a list of today's gainers. Enter shows
- * the one typed; Escape, or leaving the box, changes nothing.
+ * The stock's symbol, which opens a box to type another one in, over a list of today's gainers with the newest
+ * one first. Enter shows the one typed; Escape, or leaving the box, changes nothing.
  */
 function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
   const button = useRef<HTMLButtonElement>(null), form = useRef<HTMLFormElement>(null);
-  const gainers = useGainers(typed !== null);
+  const { symbols: gainers, latest } = useGainers(typed !== null);
   const close = (focus: boolean) => {
     setTyped(null);
     setWrong(false);
@@ -532,7 +532,8 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
     if (next !== symbol) pick(next);
   };
   // The symbol on show is in the box to be typed over: it narrows nothing.
-  const listed = typed === symbol ? gainers : gainers.filter((one) => one.startsWith(typed.trim()));
+  const all = typed === symbol, listed = all ? gainers : gainers.filter((one) => one.startsWith(typed.trim()));
+  const row = (one: string) => <button key={one} type="button" aria-pressed={one === symbol} onClick={() => show(one)}>{one}</button>;
   /** Down and Up go from the box through the list. */
   const step = (by: 1 | -1) => {
     const stops = [...form.current!.querySelectorAll<HTMLElement>("input, button")];
@@ -567,8 +568,9 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
       {listed.length > 0 && (
         // A press here must not take the focus from the box first: that would close it.
         <div ref={keepsSwipes} className={s.gainers} role="group" aria-label="Today's gainers" onMouseDown={(event) => event.preventDefault()}>
+          {all && latest && <><small>Latest gainer</small>{row(latest)}</>}
           <small>Today&apos;s gainers</small>
-          {listed.map((one) => <button key={one} type="button" aria-pressed={one === symbol} onClick={() => show(one)}>{one}</button>)}
+          {listed.map(row)}
         </div>
       )}
     </form>
