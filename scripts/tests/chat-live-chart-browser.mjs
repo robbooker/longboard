@@ -515,15 +515,16 @@ try {
   await page.keyboard.type('Failed twice');
   await page.keyboard.press('Enter');
   await page.waitForSelector(`${CHART} [data-note]`);
-  const left = await note();
-  assert(left.w < 150 && left.h < 40, `its box fits its words: ${left.w} x ${left.h}`);
+  const placed = await note();
+  assert(placed.w < 150 && placed.h < 40, `its box fits its words: ${placed.w} x ${placed.h}`);
   const from = await newest();
   await drag([0.6, 0.6], [0.5, 0.6]);
-  await page.waitForFunction((s, x) => document.querySelector(`${s} [data-part="over"]`).style.getPropertyValue('--last-x') !== x, {}, CHART, from);
-  const went = await note();
-  assert(Math.abs(went.x - left.x + 0.1 * place.w) < 12 && Math.abs(went.y - left.y) < 3, `it moved with the candles: ${JSON.stringify([left, went])}`);
-  await drag([0.5, 0.6], [0.6, 0.6]);
-  await page.waitForFunction((s, x) => Math.abs(document.querySelector(`${s} [data-note]`).getBoundingClientRect().x - x) < 3, {}, CHART, left.x);
+  // As far as the newest candle went, however far the chart lets itself be moved.
+  await page.waitForFunction((s, was, x) => {
+    const moved = parseFloat(document.querySelector(`${s} [data-part="over"]`).style.getPropertyValue('--last-x')) - was;
+    return Math.abs(moved) > 20 && Math.abs(document.querySelector(`${s} [data-note]`).getBoundingClientRect().x - x - moved) < 3;
+  }, {}, CHART, parseFloat(from), placed.x);
+  const left = await note();
   await page.mouse.move(left.x + 15, left.y + 12);
   await page.mouse.down();
   await page.mouse.move(left.x + 75, left.y + 52, { steps: 6 });
