@@ -25,6 +25,7 @@ export default function ChatHeaderMenu({ children, trigger: icon }: { trigger?: 
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented || event.target !== document.body) return;
       event.preventDefault();
+      event.stopPropagation(); // one Escape closes the menu only, not a reply thread behind it as well
       setOpen(false);
       trigger.current?.focus();
     }
