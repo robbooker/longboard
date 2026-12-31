@@ -252,10 +252,8 @@
   cursor: pointer;
 }
 
+/* Its place and width come from the report page's own back link. */
 .back {
-  display: block;
   width: 100%;
-  max-width: 720px;
-  margin-inline: auto;
   text-align: left;
 }

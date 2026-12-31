@@ -64,6 +64,8 @@ async function shot(page, name) {
 
 async function readPage(page, app) {
   await page.waitForSelector(`[data-club-app="${app}"] h1`, { visible: true });
+  // Big Trades knows what to say once its list of issues has arrived.
+  if (app === 'big-trades') await page.waitForSelector('[data-big-trades="ready"]');
   return page.$eval(`[data-club-app="${app}"]`, (el) => ({
     title: el.querySelector('h1')?.textContent?.trim(),
     kicker: el.querySelector('[data-club-app-kicker]')?.textContent?.trim(),

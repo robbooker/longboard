@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Report } from "@/components/chat/clubReports/Research";
+import report from "@/components/chat/clubReports/Report.module.css";
 import { BIG_TRADES } from "@/content/bscOfferCopy";
 import type { BigTradesIssue } from "@/lib/bigTrades/issues";
 import styles from "./ClubAppPage.module.css";
@@ -36,19 +37,20 @@ export default function BigTrades({ compact }: { compact: boolean }) {
   if (open)
     return (
       <Report name={"big-trades-" + open} url={"/api/chat/big-trades/" + open} messages={MESSAGES}>
-        <button type="button" className={styles.back} onClick={() => setOpen(null)} data-big-trades-back>
+        <button type="button" className={`${report.back} ${styles.back}`} onClick={() => setOpen(null)} data-big-trades-back>
           {BIG_TRADES.back}
         </button>
       </Report>
     );
 
   const issues = list.kind === "ready" ? list.issues : [];
-  const out = issues.some((issue) => issue.released);
+  // "Coming" only once we know that no issue is out.
+  const coming = list.kind === "ready" && !issues.some((issue) => issue.released);
   return (
     <div className={`${styles.page} ${compact ? styles.compact : ""}`} data-club-app="big-trades" data-big-trades={list.kind}>
       <div className={styles.inner}>
-        <Header kicker={out ? BIG_TRADES.outKicker : BIG_TRADES.kicker} title={BIG_TRADES.title} lede={BIG_TRADES.lede} coming={!out} />
-        {list.kind === "ready" && !out && (
+        <Header kicker={coming ? BIG_TRADES.kicker : BIG_TRADES.outKicker} title={BIG_TRADES.title} lede={BIG_TRADES.lede} coming={coming} />
+        {coming && (
           <p className={styles.when} data-club-app-when>
             {BIG_TRADES.when}
           </p>
