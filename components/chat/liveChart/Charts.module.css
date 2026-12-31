@@ -12,6 +12,17 @@
 /* A price alert that goes off here: at the bottom, over none of the buttons and beside the prices. */
 .alerts { position: absolute; z-index: 7; bottom: calc(40px + env(safe-area-inset-bottom)); right: 84px; width: min(320px, calc(100% - 100px)); display: flex; flex-direction: column-reverse; gap: 10px; pointer-events: none; }
 .pane { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
+.charts[data-two] { gap: 0; }
+/* The left chart gets its part of the width and the right one the rest; neither gets too small to read. */
+.charts[data-two] > .pane { flex-grow: calc(1 - var(--share)); min-width: 300px; }
+.charts[data-two] > .pane:first-child { flex-grow: var(--share); }
+.divider { position: relative; flex: none; width: 7px; z-index: 6; cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* Wider to take hold of than it looks. */
+.divider::before { content: ""; position: absolute; inset: 0 -3px; }
+.divider::after { content: ""; position: absolute; left: 2px; top: calc(50% - 18px); width: 3px; height: 36px; border-radius: 2px; background: var(--chat-muted); }
+.divider:hover::after, .divider:active::after, .divider:focus-visible::after { background: var(--chat-palm, var(--chat-text)); }
+.divider:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: -1px; }
+@media (pointer: coarse) { .divider::before { inset: 0 -10px; } }
 /* With two, the one the watchlist opens stocks in. */
 .pane[data-active]::after { content: ""; position: absolute; inset: 0; border: 2px solid color-mix(in srgb, var(--chat-palm, var(--chat-text)) 55%, transparent); pointer-events: none; z-index: 5; }
 

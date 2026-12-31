@@ -446,6 +446,31 @@ try {
   await page.evaluate(() => localStorage.removeItem('liveChart.watchlist'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await stocks('DFLI,ABCD');
+  // The line between them moves: more room for one, never too little for the other, and it is kept.
+  const line = '[aria-label="Room for each chart"]';
+  const widths = () => page.$$eval(CHART, (all) => all.map((e) => Math.round(e.getBoundingClientRect().width)));
+  const pull = async (by) => {
+    const [x, y] = await page.$eval(line, (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by, y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const even = await widths();
+  assert(Math.abs(even[0] - even[1]) <= 1, `two of the same width at first: ${even}`);
+  await pull(-60);
+  const uneven = await widths();
+  assert(Math.abs(even[0] - uneven[0] - 60) <= 2 && Math.abs(uneven[1] - even[1] - 60) <= 2, `one gave the other its room: ${even} to ${uneven}`);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await stocks('DFLI,ABCD');
+  assert.deepEqual(await widths(), uneven, 'the widths were kept');
+  await pull(-2000);
+  assert.equal((await widths())[0], 300, 'never too small to read');
+  await page.focus(line);
+  await page.keyboard.press('ArrowRight');
+  assert((await widths())[0] > 300, 'the arrow keys move it too');
+  await page.click(line, { count: 2 });
+  assert.deepEqual(await widths(), even, 'a double click makes them even again');
   await push('Close this chart');
   await stocks('DFLI');
   await push('Watchlist', 'text');
