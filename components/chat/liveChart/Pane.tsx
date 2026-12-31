@@ -509,11 +509,29 @@ function useGainers(open: boolean) {
 
 /**
  * The stock's symbol, which opens a box to type another one in, over a list of today's gainers with the newest
- * one first. Enter shows the one typed; Escape, or leaving the box, changes nothing.
+ * one first. Enter shows the one typed; Escape, or leaving the box, changes nothing. A letter typed with no
+ * box to go to (`hears`) opens it too, as its first letter. A symbol never starts with a digit, so those do nothing.
  */
-function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string) => void }) {
+function SymbolPicker({ symbol, pick, hears }: { symbol: string; pick: (symbol: string) => void; hears: (target: EventTarget | null) => boolean }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
+  /** Opened by its first letter: the next one goes behind it, not over it. */
+  const begun = useRef(false), hearing = useRef(hears);
+  hearing.current = hears;
+  const closed = typed === null;
+  useEffect(() => {
+    if (!closed) return;
+    // Heard first, so a list that keeps its keys to itself does not keep these.
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing || !/^[a-z]$/i.test(event.key) || !hearing.current(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      begun.current = true;
+      setTyped(event.key.toUpperCase());
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [closed]);
   const button = useRef<HTMLButtonElement>(null), form = useRef<HTMLFormElement>(null);
   const { symbols: gainers, latest } = useGainers(typed !== null);
   const close = (focus: boolean) => {
@@ -524,7 +542,7 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
   if (typed === null)
     return (
       <h2>
-        <button ref={button} type="button" className={s.symbol} title="Change the symbol" aria-label={`${symbol}, change the symbol`} onClick={() => setTyped(symbol)}>{symbol}</button>
+        <button ref={button} type="button" className={s.symbol} title="Change the symbol" aria-label={`${symbol}, change the symbol`} onClick={() => { begun.current = false; setTyped(symbol); }}>{symbol}</button>
       </h2>
     );
   const show = (next: string) => {
@@ -561,7 +579,7 @@ function SymbolPicker({ symbol, pick }: { symbol: string; pick: (symbol: string)
       }}
     >
       <input
-        autoFocus value={typed} onFocus={(event) => event.target.select()} aria-label="Symbol" aria-invalid={wrong} placeholder="Symbol" maxLength={12}
+        autoFocus value={typed} onFocus={(event) => { if (!begun.current) event.target.select(); }} aria-label="Symbol" aria-invalid={wrong} placeholder="Symbol" maxLength={12}
         autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} enterKeyHint="go"
         onChange={(event) => { setTyped(event.target.value.toUpperCase()); setWrong(false); }}
       />
@@ -715,6 +733,8 @@ type Props = {
   /** The stock to open on when this is not to be the one last chosen anywhere. */
   first?: () => string | undefined;
   showing: (symbol: string) => void;
+  /** Whether a letter typed there is the start of a symbol for this chart. */
+  hears: (target: EventTarget | null) => boolean;
   /** The button for a second chart, or on the second chart the one that closes it. */
   split?: { on: boolean; second: boolean; turn: (on: boolean) => void };
   /** The charts over the whole window. The second of two has no button of its own. */
@@ -722,7 +742,7 @@ type Props = {
 };
 
 /** A live chart of one stock with its studies, each with its own switch (lib/liveChart/bars.ts and willy.ts say how each is worked out). */
-export default function Pane({ visible, place, asked: wants, first, showing, split, full }: Props) {
+export default function Pane({ visible, place, asked: wants, first, showing, hears, split, full }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const made = useRef<ReturnType<typeof makeChart> | null>(null);
   const [symbol, setSymbol] = useState(() => asked(place)?.symbol ?? symbolOf(first?.() ?? "") ?? firstSymbol(place));
@@ -974,7 +994,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
       {now && <Notes key={symbol} ref={pen} chart={() => made.current?.hand} symbol={symbol} picked={drawn.picked} pick={(id) => made.current?.hand.pick(id)} drawing={drawn.tool !== null} writes={setWriting} />}
       <div className={s.head} data-part="head">
         <header ref={title} className={s.top}>
-          <SymbolPicker symbol={symbol} pick={setSymbol} />
+          <SymbolPicker symbol={symbol} pick={setSymbol} hears={hears} />
           {now && <strong className={s.price} data-live-price>{money(now.price)}</strong>}
           {now && <span className={s.state} data-live-state={status.state}>{said(status)}</span>}
         </header>

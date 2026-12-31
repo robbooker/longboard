@@ -290,6 +290,15 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction((s) => !document.querySelector(s), {}, LIST);
   await title('ABCD');
+  // With no box open, a letter starts a symbol, even the one on show again. A digit does nothing.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.type('7');
+  assert.equal(await page.$(`${CHART} input[aria-label="Symbol"]`), null, 'a digit opens nothing');
+  await page.keyboard.type('abx');
+  assert.equal(await page.$eval(`${CHART} input[aria-label="Symbol"]`, (e) => e.value), 'ABX', 'every letter is in the box');
+  assert.deepEqual(await listed(), ['ABXY'], 'and narrows the list');
+  await page.keyboard.press('Escape');
+  await title('ABCD');
   page.off('request', gainers);
   await page.setRequestInterception(false);
   await change('dfli');
