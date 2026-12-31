@@ -49,6 +49,8 @@ for (const path of PATHS) assert.equal((await fetch(base + path)).status, 404, `
 
 const browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
 const errors = [];
+// A step that waits in vain says what went wrong on the page.
+process.on('uncaughtExceptionMonitor', () => { if (errors.length) console.log(errors.join('\n')); });
 const watch = (page, who) => {
   page.on('pageerror', (e) => errors.push(`${who} pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(`${who} console: ${m.text()}`); });

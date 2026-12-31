@@ -115,7 +115,12 @@ export function watchChart(symbol: string, first: Frame, on: Handlers): Watch {
       reconcile(minutes, today!);
       addRows(minutes, meanwhile, Infinity);
       for (const bar of minutes.values()) at = Math.max(at ?? 0, bar.t);
-      on.draw(chart, "bars");
+      try {
+        on.draw(chart, "bars");
+      } catch (error) {
+        // Not a failed read: a fault in the drawing is said out loud, as it is when a price draws.
+        reportError(error);
+      }
       tell();
     } catch {
       if (!stopped && reading === request && !pasts.has(frame)) on.failed();
