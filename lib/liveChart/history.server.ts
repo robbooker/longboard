@@ -30,6 +30,7 @@ const splits = new Map<string, Split>();
 const SPLITS_KEPT = 500;
 /** The chart does not wait longer than this to hear of a split: the next read, a minute later, has it. */
 const SPLIT_WAIT_MS = 2_000;
+const NAME_WAIT_MS = 1_000;
 
 const shift = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 
@@ -87,12 +88,13 @@ function closesBefore(symbol: string, past: Past): Promise<DayClose[]> {
   return read;
 }
 
-/** The company's name. The chart does without it when it cannot be read. */
+/** The company's name. The chart does without it when it cannot be read, and does not wait long for it. */
 function nameOf(symbol: string, past: Past): Promise<string | null> {
-  return (past.name ??= loadName(symbol).catch(() => {
+  past.name ??= loadName(symbol).catch(() => {
     past.name = undefined;
     return null;
-  }));
+  });
+  return Promise.race([past.name, new Promise<null>((none) => { setTimeout(none, NAME_WAIT_MS, null); })]);
 }
 
 /** Everyone who asks for a stock's minutes within this time gets the same answer: they all ask at once when the prices come back after a failure. */

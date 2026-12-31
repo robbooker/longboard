@@ -114,6 +114,13 @@ describe("live chart arithmetic", () => {
     const daily = (closes: DayClose[]) => withDaily(withStudies([...four("29", 21), ...four("30", 11)]), closes).map((c) => c.daily && Number(c.daily.toFixed(6)));
     // Before the open yesterday's; the price so far in the day; from 4 PM the official close, or the last price of the day while there is none.
     expect(daily(days)).toEqual([1, 1.1, 1.1, 1.2, 1.2, 1.25, 1.25, 1.25]);
+    // 9 AM: the candle that began at 8 is still before the open. With nothing yet today there is nothing to say.
+    const nine: Minutes = new Map(), past = withStudies(four("29", 21));
+    expect(todayWithStudies(past, nine, 240, days)).toEqual([]);
+    addPrice(nine, at("2026-12-30T14:00:00Z"), 11);
+    expect(todayWithStudies(past, nine, 240, days).map((c) => c.daily)).toEqual([1.2]);
+    addPrice(nine, at("2026-12-30T14:30:00Z"), 11);
+    expect(todayWithStudies(past, nine, 240, days).map((c) => Number(c.daily!.toFixed(6)))).toEqual([1.25]);
     expect(daily(days.slice(3))).toEqual([null, null, null, null, null, null, null, null]);
     expect(withStudies([bar(OPEN, 1)])[0].daily).toBeNull();
   });

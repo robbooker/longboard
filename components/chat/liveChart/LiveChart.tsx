@@ -2,7 +2,8 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { CardPlace } from "../cards/cardPlace";
 import Pane, { chosenSymbols, type Asked } from "./Pane";
-import { keptWatch, Watchlist } from "./Watchlist";
+import { keptWatch } from "@/lib/liveChart/watchlist";
+import { Watchlist } from "./Watchlist";
 import s from "./Charts.module.css";
 
 /** Two charts side by side need this much width. With less there is one, and the second comes back with the room. */

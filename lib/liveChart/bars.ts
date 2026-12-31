@@ -164,9 +164,9 @@ export function withStudies(bars: Bar[], finished = true): Candle[] {
 
 /**
  * The daily chart's 200 SMA at each candle, as the daily chart had it then: until the market opens it is
- * yesterday's; during the day the price so far stands in for the day's close; from 4 PM it is the day's own.
+ * yesterday's; during the day the price so far stands in for the day's close; from 4 PM it is the day's own. `now` is the newest minute there is.
  */
-export function withDaily(candles: Candle[], days: DayClose[]): Candle[] {
+export function withDaily(candles: Candle[], days: DayClose[], now?: number): Candle[] {
   const sums = [0], dates: number[] = [];
   for (const [t, close] of days) {
     dates.push(easternDay(t));
@@ -180,7 +180,7 @@ export function withDaily(candles: Candle[], days: DayClose[]): Candle[] {
     while (before < dates.length && dates[before] < day) before++;
     let close: number | null = null;
     if (minute >= 960) close = dates[before] === day ? days[before][1] : regular?.day === day ? regular.close : null;
-    else if (minute + 240 > 570) regular = { day, close: (close = candle.c) };
+    else if (minute + 240 > 570 && !(now !== undefined && day === easternDay(now) && easternMinute(now) < 570)) regular = { day, close: (close = candle.c) };
     const needed = close === null ? SMA_LENGTH : SMA_LENGTH - 1;
     return { ...candle, daily: before < needed ? null : (between(before - needed, before) + (close ?? 0)) / SMA_LENGTH };
   });
@@ -193,5 +193,5 @@ export function todayWithStudies(past: Bar[], minutes: Minutes, frame: Frame = 2
   const last = today[today.length - 1];
   const finished = !!last && !!minutes.get(last.t + (frame - 1) * MINUTE)?.done;
   const candles = withStudies([...before, ...today], finished).slice(before.length);
-  return frame === 240 ? withDaily(candles, days) : candles;
+  return frame === 240 ? withDaily(candles, days, last?.t === undefined ? undefined : Math.max(...minutes.keys())) : candles;
 }

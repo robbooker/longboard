@@ -382,28 +382,28 @@ try {
     await page.keyboard.press('Enter');
   }
   assert.equal(await watched(), 'DFLI,ABCD', 'in the order they were added, each once');
-  await page.waitForFunction(() => /\d/.test(document.querySelector('[aria-label="Show DFLI"] span')?.textContent ?? ''));
+  await page.waitForFunction(() => /\d/.test(document.querySelector('[data-watch="DFLI"] span')?.textContent ?? ''));
   await push('Two stocks side by side');
   await stocks('ABCD,DFLI');
   await shot(page, 'live-chart-two');
-  await push('Show ABCD');
+  await push('ABCD', 'data-watch');
   await stocks('ABCD,ABCD');
   await page.mouse.click(300, 420);
-  await push('Show DFLI');
+  await push('DFLI', 'data-watch');
   await stocks('DFLI,ABCD');
   await push('Remove DFLI');
   await push('Minimize the watchlist');
   // It is on the account: a device that has no copy gets it from there.
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.watchlist')).unsaved === false);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.watchlist')).changes.length === 0);
   await page.evaluate(() => localStorage.removeItem('liveChart.watchlist'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await stocks('DFLI,ABCD');
   await push('Close this chart');
   await stocks('DFLI');
   await push('Watchlist', 'text');
-  await page.waitForSelector('[aria-label="Show ABCD"]');
+  await page.waitForSelector('[data-watch="ABCD"]');
   assert.equal(await watched(), 'ABCD', 'the list came from the account');
-  await push('Show ABCD');
+  await push('ABCD', 'data-watch');
   await stocks('ABCD');
   await push('Remove ABCD');
   await push('Minimize the watchlist');
@@ -500,14 +500,21 @@ try {
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.drawings')).DFLI[3]?.text === 'Failed twice, now under VWAP');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction((s) => document.querySelector(`${s} [data-note]`)?.textContent === 'Failed twice, now under VWAP', {}, CHART);
-  // Another size of window does not move it within the chart either.
-  const within = () => page.$eval(`${CHART} [data-note]`, (e, s) => { const r = e.getBoundingClientRect(), c = document.querySelector(s).getBoundingClientRect(); return [r.x - c.x, r.y - c.y, r.width, r.height].map(Math.round); }, CHART);
+  // In another size of window, and beside a second chart, it has the same place in proportion, and comes back to where it was.
+  const within = () => page.$eval(`${CHART} [data-note]`, (e, s) => { const r = e.getBoundingClientRect(), c = document.querySelector(s).getBoundingClientRect(); return [(r.x - c.x) / c.width, (r.y - c.y) / c.height].map((n) => Math.round(n * 100)); }, CHART);
   const held = await within(), { width, height } = page.viewport();
   await page.setViewport({ width: width + 140, height: height + 90 });
   await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width > w + 40, {}, CHART, place.w);
   assert.deepEqual(await within(), held, 'only a hand moves a note');
   await page.setViewport({ width, height });
   await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.w);
+  const alone = await note();
+  await push('Two stocks side by side');
+  await page.waitForFunction((s, w) => document.querySelector(s).getBoundingClientRect().width < w * 0.6, {}, CHART, place.w);
+  assert.deepEqual(await within(), held, 'the same place beside a second chart');
+  await push('Close this chart');
+  await page.waitForFunction((s, w) => Math.abs(document.querySelector(s).getBoundingClientRect().width - w) < 2, {}, CHART, place.w);
+  assert.deepEqual(await note(), alone, 'and back where it was');
   // The bin, while a note is being written, throws away that note and nothing else.
   const drawn4 = await drawn();
   await press('Drawing tools');

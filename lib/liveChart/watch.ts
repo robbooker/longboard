@@ -238,6 +238,5 @@ export function watchChart(symbol: string, first: Frame, on: Handlers): Watch {
     source?.close();
     next?.close();
   }
-  return {
-    time: serverNow, show, stop };
+  return { time: serverNow, show, stop };
 }

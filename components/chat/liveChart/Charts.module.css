@@ -45,3 +45,5 @@
   /* Smaller letters would make a phone zoom in. */
   .watch input { font-size: max(16px, calc(14px * var(--chat-text-scale, 1))); }
 }
+/* The box itself only takes the keyboard for what is in it. */
+.watch:focus { outline: none; }

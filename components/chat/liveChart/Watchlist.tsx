@@ -1,66 +1,41 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { decimalsOf, symbolOf } from "@/lib/liveChart/bars";
-import { MOST_WATCHED, watchable, type Quote } from "@/lib/liveChart/quotes";
+import { decimalsOf, symbolOf, tradingHours } from "@/lib/liveChart/bars";
+import { MOST_WATCHED, type Quote } from "@/lib/liveChart/quotes";
+import { changeWatch, hearWatch, keptWatch, openWatch, syncWatch, type Watch } from "@/lib/liveChart/watchlist";
 import s from "./Charts.module.css";
 
-/**
- * The member's own list of stocks, in the order they were added. It is kept on their account, with a copy on this
- * device that shows at once; `unsaved` is a change the account has not got yet. Whether it is open belongs to the device.
- */
-const WATCH = "liveChart.watchlist", CHANGED = "liveChart.watchlist.changed";
-type Watch = { symbols: string[]; open: boolean; unsaved: boolean };
-export function keptWatch(): Watch {
-  try {
-    const { symbols, open, unsaved } = JSON.parse(localStorage.getItem(WATCH) ?? "{}");
-    return { symbols: watchable(symbols) ?? [], open: open === true, unsaved: unsaved === true };
-  } catch {
-    return { symbols: [], open: false, unsaved: false };
-  }
-}
-function keepWatch(next: Partial<Watch>) {
-  try {
-    localStorage.setItem(WATCH, JSON.stringify({ ...keptWatch(), ...next }));
-  } catch { /* the list lasts until the page is closed */ }
-  window.dispatchEvent(new Event(CHANGED));
-}
-
-const PATH = "/api/chat/live-chart/watchlist";
-/** One talk with the account at a time, so an older list never lands on a newer one. */
-let talk: Promise<void> = Promise.resolve();
-/** Send the account a change made here, or else take its list, which another device may have changed. */
-function sync() {
-  talk = talk.then(async () => {
-    const { symbols, unsaved } = keptWatch(), names = symbols.join();
-    const answer = await fetch(PATH, { cache: "no-store", signal: AbortSignal.timeout(10_000), ...(unsaved && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ symbols }) }) });
-    if (!answer.ok) return;
-    const theirs = watchable(((await answer.json()) as { symbols: unknown }).symbols), now = keptWatch();
-    // Changed here meanwhile: that change has its own turn after this one.
-    if (!theirs || now.symbols.join() !== names || now.unsaved !== unsaved) return;
-    if (unsaved || theirs.join() !== names) keepWatch({ symbols: theirs, unsaved: false });
-  }).catch(() => { /* the copy on this device stays, and is sent the next time */ });
-}
-
 const EVERY_MS = 3_000;
+/** While the market is closed prices hardly move. */
+const CLOSED_MS = 60_000;
+/** Every open list on the page has the same stocks, so one question serves them all. */
+let asked: { names: string; at: number; answer: Promise<Record<string, Quote> | null> } | null = null;
+function newest(names: string) {
+  if (asked?.names !== names || Date.now() - asked.at > EVERY_MS - 500) {
+    const answer = fetch(`/api/chat/live-chart/quotes?symbols=${encodeURIComponent(names)}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) })
+      .then(async (r) => (r.ok ? ((await r.json()) as { quotes: Record<string, Quote> }).quotes : null)).catch(() => null);
+    asked = { names, at: Date.now(), answer };
+  }
+  return asked.answer;
+}
 /** The newest price of each stock, while the list is open and looked at. */
 function useQuotes(symbols: string[], listening: boolean) {
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const names = symbols.join(",");
   useEffect(() => {
     if (!listening || !names) return;
-    const gone = new AbortController();
-    let next: ReturnType<typeof setTimeout> | undefined;
+    let gone = false, next: ReturnType<typeof setTimeout> | undefined;
     const ask = async () => {
-      if (!document.hidden) {
-        try {
-          const answer = await fetch(`/api/chat/live-chart/quotes?symbols=${encodeURIComponent(names)}`, { cache: "no-store", signal: gone.signal });
-          if (answer.ok) setQuotes(((await answer.json()) as { quotes: Record<string, Quote> }).quotes);
-        } catch { /* the last prices stay until the next answer */ }
-      }
-      if (!gone.signal.aborted) next = setTimeout(ask, EVERY_MS);
+      clearTimeout(next);
+      // Without an answer the last prices stay until the next one.
+      const answer = document.hidden ? null : await newest(names);
+      if (gone) return;
+      if (answer) setQuotes(answer);
+      clearTimeout(next);
+      next = setTimeout(ask, answer && !tradingHours(Date.now()) ? CLOSED_MS : EVERY_MS);
     };
     void ask();
-    return () => { gone.abort(); clearTimeout(next); };
+    return () => { gone = true; clearTimeout(next); };
   }, [names, listening]);
   return quotes;
 }
@@ -69,38 +44,38 @@ const percent = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}$
 
 /** A tab at the lower left of the chart that opens the member's watchlist. A press on a stock shows it. */
 export function Watchlist({ visible, symbol, pick }: { visible: boolean; symbol: string | undefined; pick: (symbol: string) => void }) {
-  const [{ symbols, open }, setWatch] = useState<Watch>({ symbols: [], open: false, unsaved: false });
+  const [{ symbols, open }, setWatch] = useState<Watch>({ symbols: [], open: false });
   const [typed, setTyped] = useState("");
   const [wrong, setWrong] = useState<string | null>(null);
-  const tab = useRef<HTMLButtonElement>(null);
+  const tab = useRef<HTMLButtonElement>(null), box = useRef<HTMLElement>(null);
+  /** Opened from this chart, so the keyboard goes along. */
+  const mine = useRef(false);
   // After the first paint, and again when another chart on the page changes it.
   useEffect(() => {
     const read = () => setWatch(keptWatch());
-    const back = () => { if (!document.hidden) sync(); };
+    const back = () => { if (!document.hidden) void syncWatch(); };
     read();
-    sync();
-    window.addEventListener(CHANGED, read);
-    window.addEventListener("storage", read);
+    void syncWatch();
+    const deaf = hearWatch(read);
     document.addEventListener("visibilitychange", back);
-    return () => { window.removeEventListener(CHANGED, read); window.removeEventListener("storage", read); document.removeEventListener("visibilitychange", back); };
+    return () => { deaf(); document.removeEventListener("visibilitychange", back); };
   }, []);
   const quotes = useQuotes(symbols, open && visible);
-  const list = (next: string[]) => {
-    setWatch({ symbols: next, open, unsaved: true });
-    keepWatch({ symbols: next, unsaved: true });
-    sync();
-  };
+  useEffect(() => {
+    if (open && mine.current) box.current?.focus();
+    mine.current = false;
+  }, [open]);
   const show = (next: boolean) => {
-    setWatch({ symbols, open: next, unsaved: false });
-    keepWatch({ open: next });
-    if (next) sync();
+    mine.current = next;
+    openWatch(next);
+    if (next) void syncWatch();
   };
   const add = (one: string) => {
     if (symbols.includes(one)) return setWrong(`${one} is on the list already.`);
     if (symbols.length >= MOST_WATCHED) return setWrong(`The list holds ${MOST_WATCHED} stocks.`);
     setTyped("");
     setWrong(null);
-    list([...symbols, one]);
+    changeWatch(one, true);
   };
   const close = () => {
     show(false);
@@ -110,7 +85,7 @@ export function Watchlist({ visible, symbol, pick }: { visible: boolean; symbol:
     return <button ref={tab} type="button" className={s.tab} aria-expanded={false} onClick={() => show(true)}>Watchlist<i aria-hidden="true">▴</i></button>;
   return (
     <section
-      className={s.watch} aria-label="Watchlist"
+      ref={box} tabIndex={-1} className={s.watch} aria-label="Watchlist"
       onKeyDown={(event) => {
         // The keys belong to this box, not to the page's shortcuts.
         event.stopPropagation();
@@ -127,12 +102,12 @@ export function Watchlist({ visible, symbol, pick }: { visible: boolean; symbol:
             const quote = quotes[one];
             return (
               <li key={one} data-on={one === symbol || undefined}>
-                <button type="button" aria-label={`Show ${one}`} onClick={() => pick(one)}>
+                <button type="button" data-watch={one} title={`Show ${one}`} onClick={() => pick(one)}>
                   <b>{one}</b>
                   {quote && <span>{quote.price === null ? "No price" : quote.price.toFixed(decimalsOf(quote.price))}</span>}
                   {quote && quote.change !== null && <em data-dir={quote.change < 0 ? "down" : "up"}>{percent(quote.change)}</em>}
                 </button>
-                <button type="button" aria-label={`Remove ${one}`} title={`Remove ${one}`} onClick={() => { setWrong(null); list(symbols.filter((other) => other !== one)); }}>×</button>
+                <button type="button" aria-label={`Remove ${one}`} title={`Remove ${one}`} onClick={() => { setWrong(null); changeWatch(one, false); box.current?.focus(); }}>×</button>
               </li>
             );
           })}
