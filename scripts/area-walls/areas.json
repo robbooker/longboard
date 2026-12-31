@@ -305,8 +305,8 @@
         { "file": "components/chat/liveChart/LiveChart.tsx", "offers": "The chart, as a page, a card and a pane.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
         { "file": "components/chat/liveChart/PriceAlerts.tsx", "offers": "Price alerts across chat.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
         { "file": "components/chat/liveChart/LiveChart.module.css", "offers": "Load alert styles with chat.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
-        { "file": "lib/liveChart/access.ts", "offers": "Who may open the live chart, asked by the Apps list.", "onlyFrom": ["lib/chatApps.server.ts"] },
-        { "file": "lib/liveChart/link.ts", "offers": "Which chart a link asks for, so it comes through the sign-in and opens the chart page.", "onlyFrom": ["lib/chatLoginPage.ts", "components/chat/PublicChat.tsx"] }
+        { "file": "lib/liveChart/access.ts", "offers": "Who may open the live chart, asked by the Apps list.", "onlyFrom": ["lib/chatApps.server.ts", "lib/chatPush.ts", "app/api/chat/push/route.ts"] },
+        { "file": "lib/liveChart/link.ts", "offers": "Which chart a link asks for, so it comes through the sign-in and opens the chart page.", "onlyFrom": ["lib/chatLoginPage.ts", "components/chat/PublicChat.tsx", "lib/chatPush.ts"] }
       ],
       "allowed": []
     },
