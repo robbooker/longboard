@@ -287,6 +287,8 @@
   .values .chip b { display: none; }
   .card .lines { display: flex; }
 }
+/* When the tools need a second row, the first one stays together at the left, and so do the switches. */
+@container (min-width: 561px) { .head, .values { justify-content: flex-start; } }
 /* A small card or a phone: the switches stay on one line, which moves sideways under a thumb. */
 @container (max-width: 560px) {
   .values { flex-wrap: nowrap; justify-content: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; pointer-events: auto; padding: 0 2px 6px; margin-bottom: -6px; }

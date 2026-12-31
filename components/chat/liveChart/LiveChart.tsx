@@ -1,5 +1,5 @@
 "use client";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useChatIdentity } from "../ChatUpdates";
 import { account, needsRead, readAlerts } from "./alertStore";
 import { CardPlace } from "../cards/cardPlace";
@@ -53,6 +53,31 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
     size.observe(room.current!);
     return () => size.disconnect();
   }, [place]);
+  // Over the whole window, in the browser's top layer: no card or menu around the chart can cover it or cut it off.
+  const [full, setFull] = useState(false);
+  const whole = full && visible;
+  useEffect(() => { if (!visible) setFull(false); }, [visible]);
+  useLayoutEffect(() => {
+    const all = room.current;
+    if (!whole || !all) return;
+    all.showPopover?.();
+    window.dispatchEvent(new Event("liveChart.full"));
+    // Escape first closes what is open in the chart, or puts the tool down.
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      const inside = event.target instanceof Element && event.target.closest("input, textarea, select, [role=menu], [aria-label=Watchlist]");
+      if (inside || all.querySelector('[aria-expanded="true"]:not([aria-label="Drawing tools"]), [role=menu], [aria-label="Drawing"] [aria-pressed="true"], [data-picked]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setFull(false);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      // Once the page is itself again, the pop-ups go back to their own corner.
+      queueMicrotask(() => window.dispatchEvent(new Event("liveChart.full")));
+    };
+  }, [whole]);
   const two = split && wide;
   const places = two ? [place, second] : [place];
   const at = two ? active : 0, on = symbols[places[at]];
@@ -64,7 +89,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
     } catch { /* the choice lasts until the page is closed */ }
   };
   return (
-    <div ref={room} className={s.charts} data-two={two || undefined}>
+    <div ref={room} className={s.charts} data-two={two || undefined} data-full={whole || undefined} popover={whole ? "manual" : undefined}>
       {places.map((one, i) => (
         <div key={one} className={s.pane} data-active={(two && at === i) || undefined} onPointerDownCapture={() => setActive(i as 0 | 1)} onFocusCapture={() => setActive(i as 0 | 1)}>
           <Pane
@@ -72,10 +97,12 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
             // The second chart opens on a stock from the watchlist that is not on show already.
             first={i ? () => chosenSymbols()[second] ?? keptWatch().symbols.find((symbol) => symbol !== symbols[place]) : undefined}
             showing={(symbol) => setSymbols((before) => (before[one] === symbol ? before : { ...before, [one]: symbol }))}
+            full={i ? undefined : { on: whole, turn: setFull }}
             split={!wide ? undefined : { on: two, second: i === 1, turn }}
           />
         </div>
       ))}
+      {whole && <div className={s.alerts} data-chart-alerts />}
       <Watchlist visible={visible} symbol={on} pick={(symbol) => setAsked((before) => ({ symbol, place: places[at], n: (before?.n ?? 0) + 1 }))} />
     </div>
   );

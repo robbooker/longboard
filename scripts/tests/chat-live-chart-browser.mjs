@@ -217,6 +217,25 @@ try {
   price(4.4, Date.now() + MINUTE);
   await shown(page, '4.400');
   await shot(page, 'live-chart-dual');
+  // From a card, and from the page further on, the chart covers the whole window and goes back to where it was.
+  const wholeWindow = async (where) => {
+    const size = () => page.$eval(CHART, (e) => { const r = e.closest('[data-live-chart]').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); });
+    const was = await size();
+    await page.click(`${CHART} [aria-label="Full page"]`);
+    await page.waitForSelector('[data-full]');
+    assert.deepEqual(await page.$eval('[data-full]', (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width - innerWidth, r.height - innerHeight].map(Math.round); }), [0, 0, 0, 0], `${where}: it covers the window`);
+    assert.equal(await page.evaluate(() => [[8, 8], [innerWidth - 8, 8], [8, innerHeight - 8], [innerWidth - 8, innerHeight - 8], [innerWidth / 2, innerHeight / 2]].every(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-full]'))), true, `${where}: nothing lies over it`);
+    await page.click(`${CHART} [aria-label="Drawing tools"]`);
+    await page.click(`${CHART} [aria-label="Box"]`);
+    await page.keyboard.press('Escape');
+    assert(await page.$('[data-full]'), `${where}: Escape puts the tool down first`);
+    await page.click(`${CHART} [aria-label="Drawing tools"]`);
+    await shot(page, `live-chart-full-${where}`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('[data-full]'));
+    assert.deepEqual(await size(), was, `${where}: back in its place`);
+  };
+  await wholeWindow('card');
 
   // 6. The pane changes to another stock; the page keeps its own.
   const change = async (to) => {
@@ -609,6 +628,8 @@ try {
       return start.apply(this, args);
     };
   });
+  await wholeWindow('page');
+  await page.click(`${CHART} [aria-label="Full page"]`);
   await page.keyboard.press('Shift');
   say({ crossing: armed.price > 4.12 ? armed.price + 0.1 : armed.price - 0.1 });
   // The fixture has no live channel. Coming back asks the signed-in route.
@@ -618,6 +639,7 @@ try {
     return false;
   }, { polling: 1500 });
   assert.match(await page.$eval('[data-price-alert]', (e) => e.textContent), /DFLI reached .*Now .* ET/);
+  assert(await page.$('[data-full] [data-chart-alerts] [data-price-alert]'), 'the pop-up is on the full page');
   await page.waitForFunction(() => window.rings === 1);
   await page.evaluate(() => window.dispatchEvent(new Event('chart-alert')));
   await page.waitForSelector(line, { hidden: true });

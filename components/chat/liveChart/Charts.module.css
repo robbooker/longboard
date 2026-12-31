@@ -4,6 +4,13 @@
   position: relative; display: flex; flex: 1; gap: 2px; width: 100%; height: 100%; min-width: 0; min-height: 260px; background: var(--edge); color: var(--chat-text);
   font: 400 calc(14px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui, sans-serif); font-variant-numeric: tabular-nums;
 }
+/* The whole window. The browser's own look for what is on top is taken off again. */
+.charts[data-full] {
+  position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; overflow: hidden; box-sizing: border-box; z-index: 90;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: linear-gradient(var(--edge), var(--edge)) var(--chat-bg);
+}
+/* A price alert that goes off here: at the bottom, over none of the buttons and beside the prices. */
+.alerts { position: absolute; z-index: 7; bottom: calc(40px + env(safe-area-inset-bottom)); right: 84px; width: min(320px, calc(100% - 100px)); display: flex; flex-direction: column-reverse; gap: 10px; pointer-events: none; }
 .pane { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
 /* With two, the one the watchlist opens stocks in. */
 .pane[data-active]::after { content: ""; position: absolute; inset: 0; border: 2px solid color-mix(in srgb, var(--chat-palm, var(--chat-text)) 55%, transparent); pointer-events: none; z-index: 5; }
