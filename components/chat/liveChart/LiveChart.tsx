@@ -91,6 +91,15 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
       localStorage.setItem(SPLIT, JSON.stringify({ ...splitPlaces(), [place]: next }));
     } catch { /* the choice lasts until the page is closed */ }
   };
+  /**
+   * Whether a letter typed there is for the charts: not one meant for a box, a menu or a dialog. The chart's
+   * own page has all the letters typed on it; a card beside others has them after a press in it.
+   */
+  const hears = (target: EventTarget | null) => {
+    if (!visible || !(target instanceof HTMLElement) || target.isContentEditable || target.closest("input:not([type=range]), textarea, select, dialog, [role=menu], [role=listbox], [role=dialog]")) return false;
+    if (room.current?.contains(target)) return true;
+    return (whole || place === "page") && !document.querySelector("dialog[open], [aria-modal=true]");
+  };
   return (
     <div ref={room} className={s.charts} data-two={two || undefined} data-full={whole || undefined} style={{ "--share": share } as CSSProperties} popover={whole ? "manual" : undefined}>
       {places.map((one, i) => (
@@ -101,6 +110,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
             visible={visible} place={one} asked={asked?.place === one ? asked : null}
             // The second chart opens on a stock from the watchlist that is not on show already.
             first={i ? () => chosenSymbols()[second] ?? keptWatch().symbols.find((symbol) => symbol !== symbols[place]) : undefined}
+            hears={(target) => at === i && hears(target)}
             showing={(symbol) => setSymbols((before) => (before[one] === symbol ? before : { ...before, [one]: symbol }))}
             full={i ? undefined : { on: whole, turn: setFull }}
             split={!wide ? undefined : { on: two, second: i === 1, turn }}
