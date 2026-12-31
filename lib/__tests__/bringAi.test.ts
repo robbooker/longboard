@@ -10,7 +10,7 @@ import { canBringAi } from "@/lib/bringAi/access";
 import { authorize, manage } from "@/lib/bringAi/browser";
 import { displayRooms } from "@/lib/bringAi/yourAiState";
 import { registration, exchange, documentAllowed, resourceInfo, serverInfo } from "@/lib/bringAi/oauth";
-import { issuer, resource } from "@/lib/bringAi/server";
+import { issuer, resource, sameOrigin } from "@/lib/bringAi/server";
 import { mcp, tools } from "@/lib/bringAi/mcp";
 import { chatSecretHash, chatLoginChallenge, newChatLoginSecret } from "@/lib/chatLoginProof";
 import { shortscoutChatEntitlements } from "@/lib/shortscoutPolicy";
@@ -1316,6 +1316,16 @@ scenario("signed-out approval preserves the request during the trial", async () 
   expect(html).toContain("Sign in to chat in a new tab, then come back here and reload this page.");
   expect(html).toContain('target="_blank"');
   expect(html).not.toContain("Your Bot");
+});
+
+it("takes browser calls from the app's own two addresses only", () => {
+  const from = (origin: string, host: string) => sameOrigin(new Request(host + "/api/ai/settings", { headers: { origin } }));
+  const app = "https://app.robbooker.com";
+  expect(from(issuer, issuer)).toBe(true);
+  expect(from(app, app)).toBe(true);
+  expect(from(app, issuer)).toBe(false);
+  for (const origin of ["https://tv.robbooker.com", "https://app.robbooker.com.evil.test", "http://app.robbooker.com", "null"])
+    for (const host of [issuer, app]) expect(from(origin, host)).toBe(false);
 });
 
 // Private chat. All browser calls use the same fresh session adapter as settings.

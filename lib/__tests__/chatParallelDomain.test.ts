@@ -9,6 +9,10 @@ beforeEach(() => { vi.clearAllMocks(); mock.insert.mockResolvedValue({ error: nu
 describe('parallel chat login entry', () => {
   it.each([
     ['https://chat.robbooker.com', 'https://chat.robbooker.com'],
+    ['https://app.robbooker.com', 'https://app.robbooker.com'],
+    ['https://app.robbooker.com.evil.example', null],
+    ['http://app.robbooker.com', null],
+    ['https://tv.robbooker.com', null],
     ['https://www.longboardai.com', null],
     ['https://longboardai.com', null],
     ['https://chat.robbooker.com.evil.example', null],

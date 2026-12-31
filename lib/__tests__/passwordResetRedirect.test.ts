@@ -11,7 +11,16 @@ describe("passwordResetRedirectTo", () => {
     );
   });
 
+  it("returns to the app address when requested on exactly that origin", () => {
+    expect(passwordResetRedirectTo("https://app.robbooker.com", "https://www.longboardai.com")).toBe(
+      "https://app.robbooker.com/onboarding?mode=reset",
+    );
+  });
+
   it.each([
+    "https://app.robbooker.com.evil.example",
+    "http://app.robbooker.com",
+    "https://tv.robbooker.com",
     "https://www.longboardai.com",
     "https://longboardai.com",
     "https://chat.robbooker.com.evil.example",

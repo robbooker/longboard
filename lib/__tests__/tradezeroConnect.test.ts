@@ -274,6 +274,16 @@ describe("#612 GET /api/trading-desk/tradezero/connect", () => {
     expect(setCookie.toLowerCase()).toContain("samesite=lax");
   });
 
+  it("on the app's other address, opens the desk at the address registered with TradeZero", async () => {
+    vi.stubEnv(TRADEZERO_REDIRECT_URI_ENV, "");
+    const res = await connectGET(new NextRequest("https://app.robbooker.com/api/trading-desk/tradezero/connect?env=paper"));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://chat.robbooker.com/chat?page=trading-desk");
+    expect(res.headers.get("set-cookie")).toBeNull();
+    const registered = await connectGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/connect?env=paper"));
+    expect(registered.status).toBe(302);
+  });
+
   it("allows another admin browser sign-in, returns 404 for members/bots/tokens or missing relay settings, and 400 on bad env", async () => {
     expect(
       (await connectGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/connect?env=margin"))).status,
