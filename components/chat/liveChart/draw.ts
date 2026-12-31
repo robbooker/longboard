@@ -1,12 +1,12 @@
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, Logical, SeriesAttachedParameter, Time } from "lightweight-charts";
-import { arrowHead, canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, openDrawings, indexAt, isShape, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Shape, type Spot } from "@/lib/liveChart/drawings";
+import { arrowHead, canUndo, changeDrawings, drawingsOf, gripAt, hearDrawings, openDrawings, indexAt, isShape, momentAt, placeAt, timeAt, undoDrawings, type Drawing, type Grip, type Kind, type Point, type Shape, type Spot } from "@/lib/liveChart/drawings";
 import { alertLines, type AlertHooks } from "./alertLines";
 import { listen } from "./alertStore";
 import type { Rgb } from "./plush";
 
 /** What the buttons need to know: the tool in hand, which drawing is picked, how many there are, and whether there is a step back. */
 export type Drawn = { tool: Kind | "alert" | null; picked: string | null; alert?: string | null; count: number; back: boolean };
-type Place = AlertHooks & { symbol: string; candles: () => { t: number }[]; /** How many minutes a candle is. */ frame: () => number; /** The bottom of the prices, in pixels. */ floor: () => number; colors: () => { line: Rgb; back: Rgb }; digits: () => number; /** A note was asked for at this point. */ write: (at: Point) => void };
+type Place = AlertHooks & { symbol: string; candles: () => { t: number }[]; /** How many minutes a candle is. */ frame: () => number; /** The bottom of the prices, in pixels. */ floor: () => number; colors: () => { line: Rgb; back: Rgb }; digits: () => number; /** A note was asked for at this point. */ write: (at: Point) => void; /** The chart was drawn again: the notes follow. */ redrawn: () => void };
 /** `b` waits for a second click when the first was not a drag. */
 type Action = { grip: Grip; drawing: Shape; from: Point; at: Spot; index: number; fresh: boolean; moved: boolean; waiting: boolean };
 
@@ -263,7 +263,10 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
 
   /** Draws them all. A picture of the chart shows none as picked. */
   function paint(ctx: CanvasRenderingContext2D, rx: number, ry: number, picture = false) {
-    if (!picture) bells.paint();
+    if (!picture) {
+      bells.paint();
+      place.redrawn();
+    }
     const { line, back: behind } = place.colors();
     ctx.save();
     ctx.beginPath();
@@ -359,8 +362,22 @@ export function handDrawings(chart: IChartApi, series: ISeriesApi<"Custom">, box
   });
   tell();
 
+  /** The width of a candle and where the first one stands, or null before there is one. */
+  const across = () => {
+    const first = scale.logicalToCoordinate(0 as Logical), second = scale.logicalToCoordinate(1 as Logical);
+    return first === null || second === null || first === second || !place.candles().length ? null : { first, step: second - first };
+  };
   return {
     take,
+    /** The time and price under a point of the chart, and the other way round. Null: nothing is drawn yet. */
+    spotAt(p: Point): Spot | null {
+      const wide = across(), price = series.coordinateToPrice(p.y);
+      return wide && price !== null ? { t: momentAt(place.candles(), (p.x - wide.first) / wide.step, place.frame()), price } : null;
+    },
+    pointAt(at: Spot): Point | null {
+      const wide = across(), top = y(at.price);
+      return wide && top !== null ? { x: wide.first + placeAt(place.candles(), at.t, place.frame()) * wide.step, y: top } : null;
+    },
     /** Pick one, as a click on it does. */
     pick(id: string) {
       take(null);

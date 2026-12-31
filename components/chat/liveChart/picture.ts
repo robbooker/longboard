@@ -96,7 +96,11 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
   }
   ctx.textAlign = "left";
 
-  // The notes, where they stand.
+  // The notes, where they stand, cut off where the prices and the times begin.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, box.width - (parseFloat(getComputedStyle(section).getPropertyValue("--axis")) || 60), box.height - (parseFloat(getComputedStyle(section).getPropertyValue("--foot")) || 26));
+  ctx.clip();
   for (const note of section.querySelectorAll<HTMLElement>("[data-note]")) {
     const { x, y, w, h } = spot(note), look = getComputedStyle(note);
     pill(x + 0.75, y + 0.75, w - 1.5, h - 1.5, 10, back, css(colors.draw), 1.5);
@@ -104,6 +108,7 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
     ctx.fillStyle = strong;
     for (const line of linesOf(note.firstElementChild ?? note)) ctx.fillText(line.text, line.x - box.left, line.y - box.top + line.height / 2 + 0.5);
   }
+  ctx.restore();
 
   /** The study's mark, as it is drawn on the chart. */
   const ink: Record<string, Rgb> = { vwap: colors.vwap, sma: colors.sma, daily: colors.daily, willy: colors.breach, missed: colors.muted, volume: colors.muted };

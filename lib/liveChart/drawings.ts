@@ -1,7 +1,6 @@
-// What is put on the live chart by hand: trend lines, arrows, price levels, boxes and text notes. A shape is
-// held by time and price, so it stays on its candles as the chart moves. A note is held by its place
-// in the chart's window, so it stays where it was left until someone moves it. Each stock has its
-// own, shared by the member’s charts.
+// What is put on the live chart by hand: trend lines, arrows, price levels, boxes and text notes. Each is
+// held by time and price, so it stays on its candles as the chart moves. Each stock has its own,
+// shared by the member's charts.
 import { MINUTE } from "./bars";
 import type { Shape } from "./drawingTypes";
 export * from "./drawingTypes";
@@ -45,6 +44,16 @@ function fromLine(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
   const along = length ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0;
   return far(p, { x: a.x + along * dx, y: a.y + along * dy });
+}
+
+/** As indexAt and timeAt, with the part of a candle's width between: a note stays exactly where it was let go. */
+export function placeAt(candles: Timed, t: number, frame = 2): number {
+  const index = indexAt(candles, t, frame);
+  return index + Math.min(Math.max((t - timeAt(candles, index, frame)) / (frame * MINUTE), 0), 0.999);
+}
+export function momentAt(candles: Timed, place: number, frame = 2): number {
+  const index = Math.floor(place);
+  return Math.round(timeAt(candles, index, frame) + (place - index) * frame * MINUTE);
 }
 
 /** The part of a drawing within `reach` pixels of `p`, or null. `a` and `b` are where its corners are on the screen. */

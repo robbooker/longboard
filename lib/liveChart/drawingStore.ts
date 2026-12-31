@@ -22,10 +22,12 @@ function read(): Device | Lists {
   return {};
 }
 
-function save() {
+/** `taken`: the lists with no owner are in the copy already. Taken in twice, an old id would become two drawings. */
+function save(taken = false) {
   if (!me) return;
   const device = read();
   const accounts = "accounts" in device && device.accounts && !Array.isArray(device.accounts) ? device.accounts : {};
+  if (!taken) adopt(device, copy);
   accounts[me] = copy;
   try {
     localStorage.setItem(KEPT, JSON.stringify({ accounts }));
@@ -45,29 +47,39 @@ function owned(owner: string): Copy {
     if (Array.isArray(data?.changes)) kept.changes = data.changes.filter((one) =>
       one && typeof one.revision === "string" && typeof one.symbol === "string" && symbolOf(one.symbol) === one.symbol &&
       uuid(one.id) && (one.drawing === null || (drawing(one.drawing) && one.drawing.id === one.id)));
+    adopt(device, kept);
     return kept;
   }
-  // Claim every old stock together, including charts that haven't been opened yet.
   const old = empty();
+  adopt(device, old);
+  return old;
+}
+/**
+ * Lists by stock with no owner: from before accounts, or from a window that still runs that version. They are the work of whoever is
+ * signed in. Every stock at once, also the ones whose chart is not open. True: there were some.
+ */
+function adopt(device: Device | Lists, into: Copy): boolean {
   const used = new Set<string>();
+  let some = false;
   for (const [key, list] of Object.entries(device)) {
-    const symbol = symbolOf(key);
+    const symbol = key === "accounts" ? null : symbolOf(key);
     if (!symbol || !Array.isArray(list)) continue;
     for (const item of list.filter(drawing)) {
       const one = uuid(item.id) && !used.has(item.id.toLowerCase()) ? item : { ...item, id: crypto.randomUUID() };
       used.add(one.id.toLowerCase());
-      (old.lists[symbol] ??= []).push(one);
-      old.changes.push(waiting(symbol, one.id, one));
+      into.lists[symbol] = overlay(into.lists[symbol] ?? [], [{ symbol, id: one.id, drawing: one }]);
+      into.changes = [...into.changes.filter(({ id }) => id !== one.id), waiting(symbol, one.id, one)];
+      some = true;
     }
   }
-  return old;
+  return some;
 }
 
 export const drawingsOf = (symbol: string): Drawing[] => copy.lists[symbol] ?? [];
 // The database can return the same fields in a different order.
 function same(a: Drawing, b: Drawing) {
   if (a.kind !== b.kind || a.id !== b.id) return false;
-  if (a.kind === "text") return b.kind === "text" && a.text === b.text && a.x === b.x && a.y === b.y && a.w === b.w && a.of?.w === b.of?.w && a.of?.h === b.of?.h;
+  if (a.kind === "text") return b.kind === "text" && a.text === b.text && a.x === b.x && a.y === b.y && a.w === b.w && a.of?.w === b.of?.w && a.of?.h === b.of?.h && a.at?.t === b.at?.t && a.at?.price === b.at?.price;
   return b.kind !== "text" && a.a.t === b.a.t && a.a.price === b.a.price && a.b.t === b.b.t && a.b.price === b.b.price;
 }
 function overlay(list: Drawing[], changes: Change[]) {
@@ -95,6 +107,8 @@ function keep(symbol: string, list: Drawing[]) {
   void syncDrawings(symbol);
 }
 
+/** A change that is not the member's own doing: nothing to step back to. */
+export const settleDrawings = keep;
 export function changeDrawings(symbol: string, list: Drawing[]) {
   before.set(symbol, [...(before.get(symbol) ?? []).slice(-49), drawingsOf(symbol)]);
   keep(symbol, list);
@@ -118,7 +132,7 @@ function identify(owner: string) {
     copy.lists[symbol] = overlay(list, early.filter((one) => one.symbol === symbol));
   }
   copy.changes.push(...early);
-  save();
+  save(true);
   heard.forEach((hear) => hear(null, switched));
 }
 
@@ -129,15 +143,8 @@ async function request(symbols: string[], sent: Waiting[] = []) {
       body: JSON.stringify({ me, changes: sent.map(({ symbol, id, drawing }) => ({ symbol, id, drawing })) }) }),
   });
   const said = await answer.json();
-  if (typeof said?.me !== "string") {
-    if (answer.status === 404 && me) {
-      me = null;
-      copy = empty();
-      before.clear();
-      heard.forEach((hear) => hear(null, true));
-    }
-    throw new Error();
-  }
+  // Nobody named, so nobody else signed in: what is here stays, and waits for the next time.
+  if (typeof said?.me !== "string") throw new Error();
   const changed = me !== said.me;
   identify(said.me);
   if (sent.length && changed) return null;
@@ -210,6 +217,10 @@ function refresh() {
     if (JSON.stringify(drawingsOf(symbol)) !== JSON.stringify(next.lists[symbol] ?? [])) before.delete(symbol);
   }
   copy = next;
+  if (adopt(read(), empty())) {
+    save(true);
+    void syncDrawings();
+  }
   tell(null);
 }
 export function hearDrawings(tell: Listener): () => void {
