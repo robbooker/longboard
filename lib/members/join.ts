@@ -2,6 +2,7 @@ import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from "
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { clientIpFromHeaders } from "@/lib/clientIp";
+import { accountCodeSignInEnabled } from "@/lib/accountCodeSignIn";
 import { isLongboardEmail } from "@/lib/longboardEmail";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
 import { CODE_DIGITS, JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
@@ -131,7 +132,37 @@ export type JoinStatus =
   | { status: "ready"; email?: string }
   | { status: "pending" }
   | { status: "inactive" }
-  | { status: "longboard_account" };
+  | { status: "longboard_account" }
+  | { status: "account"; id: string; email: string };
+
+/** Internal only. Repeat after proof of email in case access changed since the send. */
+export async function profileStatus(db: SupabaseClient, email: string): Promise<JoinStatus> {
+  const refused = { status: "longboard_account" } as const;
+  if (!accountCodeSignInEnabled()) return await isLongboardEmail(db, email) ? refused : { status: "ready" };
+
+  const profile = await db.from("profiles").select("id,email,role")
+    .ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`)).maybeSingle();
+  if (profile.error) throw new Error("status_unavailable");
+  if (!profile.data) return { status: "ready" };
+  const { id, role } = profile.data;
+  if (!id || role !== "user" || profile.data.email.toLowerCase() !== email) return refused;
+
+  const [manager, account, person, auth] = await Promise.all([
+    db.from("chat_member_managers").select("user_id").eq("user_id", id).maybeSingle(),
+    db.from("chat_accounts").select("id").eq("longboard_user_id", id).maybeSingle(),
+    db.from("member_people").select("chat_account_id").eq("email", email).maybeSingle(),
+    db.auth.admin.getUserById(id),
+  ]);
+  if (manager.error || account.error || person.error || auth.error) throw new Error("status_unavailable");
+  const user = auth.data.user;
+  if (manager.data || user?.id !== id || user.email?.toLowerCase() !== email ||
+      (user.banned_until != null && !(Date.parse(user.banned_until) <= Date.now()))) return refused;
+  // Check both the profile id and any linked chat identities, as in member management.
+  const ids = [id, account.data?.id, person.data?.chat_account_id].filter(Boolean);
+  const bots = await db.from("chat_bot_accounts").select("account_id").in("account_id", ids);
+  if (bots.error || !Array.isArray(bots.data)) throw new Error("status_unavailable");
+  return bots.data.length ? refused : { status: "account", id, email };
+}
 
 /** Whether this email (or checkout session) has access for this door yet. */
 export async function joinStatus(db: SupabaseClient, by: { email?: string; sessionId?: string }, door: JoinDoorKey = "club"): Promise<JoinStatus> {
@@ -152,7 +183,8 @@ export async function joinStatus(db: SupabaseClient, by: { email?: string; sessi
   const { data, error } = await db.rpc("member_email_entitlements", { p_email: email });
   if (error) throw new Error("status_unavailable");
   if (!doorHasEntitlement(door, memberKeys(data))) return { status: by.sessionId ? "inactive" : "pending" };
-  if (await isLongboardEmail(db, email)) return { status: "longboard_account" };
+  const profile = await profileStatus(db, email);
+  if (profile.status !== "ready") return profile;
   // The email comes back only to the holder of the checkout session id, to fill in the form.
   return by.sessionId ? { status: "ready", email } : { status: "ready" };
 }
@@ -164,7 +196,7 @@ export { isLongboardEmail };
 export async function createJoinCode(db: SupabaseClient, email: string, now = new Date()): Promise<{ ok: true; code: string; id: string } | { ok: false; error: "too_many_codes" | "unavailable" }> {
   const since = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
   const recent = await db.from("member_login_codes").select("id").eq("email", email).gt("created_at", since);
-  if (recent.error) return { ok: false, error: "unavailable" };
+  if (recent.error || !Array.isArray(recent.data)) return { ok: false, error: "unavailable" };
   if ((recent.data ?? []).length >= CODES_PER_HOUR) return { ok: false, error: "too_many_codes" };
   const id = randomUUID();
   const code = newJoinCode();
@@ -234,9 +266,17 @@ export async function redeemJoinCode(db: SupabaseClient, email: string, code: un
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+const accountMail = {
+  codeEmailEyebrow: "Member sign-in",
+  codeEmailTag: "account-sign-in",
+  codeEmailSubject: (code: string) => `${code} is your sign-in code`,
+  codeEmailText: (code: string) => `Your sign-in code is ${code}. It works for 10 minutes. If you didn't ask for it, you can ignore this email.`,
+  codeEmailHtmlNote: undefined,
+};
+
 /** Build the code email payload for a door. */
-export function buildJoinCodeEmail(code: string, door: JoinDoorKey = "club") {
-  const config = JOIN_DOORS[door];
+export function buildJoinCodeEmail(code: string, door: JoinDoorKey | "account" = "club") {
+  const config = door === "account" ? accountMail : JOIN_DOORS[door];
   const note = config.codeEmailHtmlNote ?? "It works for 10 minutes. If you didn't ask for it, you can ignore this email.";
   return {
     subject: config.codeEmailSubject(code),
@@ -266,7 +306,7 @@ function neverSent(error: unknown): boolean {
  * is certain nothing was sent: email is not set up, the request could not be made, or the provider
  * answered with an error. A timeout or a lost answer is "unknown".
  */
-export async function sendJoinCodeEmail(email: string, code: string, door: JoinDoorKey = "club"): Promise<JoinCodeSend> {
+export async function sendJoinCodeEmail(email: string, code: string, door: JoinDoorKey | "account" = "club"): Promise<JoinCodeSend> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.MEMBERS_FROM_EMAIL;
   if (!apiKey || !from) return "failed";

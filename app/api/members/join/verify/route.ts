@@ -1,10 +1,14 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { accountCodeSignInEnabled } from "@/lib/accountCodeSignIn";
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { CHAT_SESSION_COOKIE, CHAT_SESSION_MAX_AGE, chatCookieOptions } from "@/lib/chatLoginConfig";
-import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
+import { openAccountSession } from "@/lib/accountCodeSession";
+import { forgetChatSession } from "@/lib/chatSessionCache";
+import { validChatLoginSecret, chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, parseJoinDoor, parseJoinStage, parseOpenDoorName } from "@/lib/members/doors";
-import { claimJoinIpSlot, joinStatus, redeemJoinCode } from "@/lib/members/join";
+import { claimJoinIpSlot, profileStatus, joinStatus, redeemJoinCode } from "@/lib/members/join";
 import { suggestedName } from "@/lib/members/welcome";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +23,8 @@ export async function POST(request: NextRequest) {
   if (!requestOriginAllowed(request)) return json({ error: "origin_not_allowed" }, 403);
   const payload = await request.json().catch(() => null);
   const doorKey = parseJoinDoor(payload?.door);
+  const accountOnly = payload?.accountOnly === true;
+  if (accountOnly && (!accountCodeSignInEnabled() || payload.door !== undefined)) return json({ error: "invalid_door" }, 400);
   if (!doorKey) return json({ error: "invalid_door" }, 400);
   const door = JOIN_DOORS[doorKey];
   const stage = parseJoinStage(payload?.stage);
@@ -36,7 +42,21 @@ export async function POST(request: NextRequest) {
   if (slot === "ip_rate_limited") return json({ error: "too_many_tries" }, 429);
   if (slot !== "ok") return json({ error: "unavailable" }, 503);
   const checked = await redeemJoinCode(db, email, payload?.code);
+  // One answer at every door: "wrong" and "none sent" would say which emails can get a code.
+  if (accountCodeSignInEnabled() && checked !== "ok" && checked !== "unavailable" && checked !== "code_length") return json({ error: "code_refused" }, 400);
   if (checked !== "ok") return json({ error: checked }, checked === "unavailable" ? 503 : 400);
+  if (!door.open) {
+    try {
+      const target = accountOnly ? await profileStatus(db, email) : await joinStatus(db, { email }, doorKey);
+      if (target.status === "longboard_account") return json({ error: "longboard_account", loginUrl: doorLongboardLoginHref(doorKey, stage) }, 409);
+      if (target.status === "account") {
+        return await signInAccount(db, request, email, target.id, doorLandingPath(doorKey, stage));
+      }
+      if (accountOnly || target.status !== "ready") return json({ error: "no_access" }, 403);
+    } catch {
+      return json({ error: "unavailable" }, 503);
+    }
+  }
   const session = newChatLoginSecret();
   const expiresAt = new Date(Date.now() + CHAT_SESSION_MAX_AGE * 1000).toISOString();
   let data: { status?: string; member?: boolean; name?: string | null } | null = null;
@@ -53,14 +73,6 @@ export async function POST(request: NextRequest) {
     data = res.data;
     rpcError = res.error;
   } else {
-    let status;
-    try {
-      status = (await joinStatus(db, { email }, doorKey)).status;
-    } catch {
-      return json({ error: "unavailable" }, 503);
-    }
-    if (status === "longboard_account") return json({ error: "longboard_account", loginUrl: doorLongboardLoginHref(doorKey, stage) }, 409);
-    if (status !== "ready") return json({ error: "no_access" }, 403);
     const res = await db.rpc("member_open_chat_session", {
       p_email: email,
       p_session_hash: chatSecretHash(session),
@@ -96,5 +108,24 @@ export async function POST(request: NextRequest) {
     next: doorLandingPath(doorKey, stage),
   });
   response.cookies.set(CHAT_SESSION_COOKIE, session, { ...chatCookieOptions, maxAge: CHAT_SESSION_MAX_AGE });
+  return response;
+}
+
+async function signInAccount(db: SupabaseClient, request: NextRequest, email: string, profileId: string, next: string) {
+  const response = json({ ok: true, needsName: false, next });
+  const opened = await openAccountSession(db, response, email, profileId);
+  if (opened.result !== "ok") return opened.result === "refused" ? json({ error: "no_access" }, 403) : json({ error: "unavailable" }, 503);
+  // The chat session this browser had before must not take over again later.
+  const token = request.cookies.get(CHAT_SESSION_COOKIE)?.value;
+  if (validChatLoginSecret(token)) {
+    const digest = chatSecretHash(token);
+    const revoked = await db.from("chat_sessions").update({ revoked_at: new Date().toISOString() }).eq("token_hash", digest);
+    if (revoked.error) {
+      await opened.undo();
+      return json({ error: "unavailable" }, 503);
+    }
+    forgetChatSession(digest);
+  }
+  response.cookies.set(CHAT_SESSION_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
   return response;
 }
