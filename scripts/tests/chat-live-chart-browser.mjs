@@ -269,14 +269,14 @@ try {
   // Today's gainers under the symbol box: narrowed by what is typed, chosen with a click or the keys.
   await page.setRequestInterception(true);
   const gainers = (request) => (new URL(request.url()).pathname === '/api/chat/gainers/symbols'
-    ? request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ symbols: ['ABCD', 'ABXY', 'MNOP'] }) })
+    ? request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ symbols: ['ABCD', 'ABXY', 'MNOP'], latest: 'MNOP' }) })
     : request.continue());
   page.on('request', gainers);
   const LIST = `${CHART} [aria-label="Today's gainers"]`;
   const listed = () => page.$$eval(`${LIST} button`, (all) => all.map((one) => one.textContent));
   await page.click(`${CHART} h2 button`);
   await page.waitForSelector(LIST);
-  assert.deepEqual(await listed(), ['ABCD', 'ABXY', 'MNOP'], 'all of them, A to Z');
+  assert.deepEqual(await listed(), ['MNOP', 'ABCD', 'ABXY', 'MNOP'], 'the newest one, then all of them, A to Z');
   await shot(page, 'live-chart-gainers');
   await page.keyboard.type('ab');
   assert.deepEqual(await listed(), ['ABCD', 'ABXY'], 'what is typed narrows the list');
@@ -286,7 +286,7 @@ try {
   await page.click(`${CHART} h2 button`);
   await page.waitForSelector(LIST);
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'ABCD', 'Down goes into the list');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'MNOP', 'Down goes to the newest one');
   await page.keyboard.press('Escape');
   await page.waitForFunction((s) => !document.querySelector(s), {}, LIST);
   await title('ABCD');
@@ -375,9 +375,11 @@ try {
   // Volume and Free Willy have their own numbers at the right, and a part that is off has none.
   const numbers = () => page.evaluate(async (s) => {
     const own = CanvasRenderingContext2D.prototype.fillText, axis = document.querySelector(`${s} td:last-child canvas`).width, said = new Set();
+    const wait = () => new Promise((r) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : r()); next(); });
+    // The axis is drawn ahead of the chart, so the frame after a change still has the old numbers.
+    await wait();
     CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) { if (this.canvas.width === axis) said.add(text); return own.call(this, text, ...rest); };
     const press = () => document.querySelector(`${s} [data-study="session"]`).click();
-    const wait = () => new Promise((r) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : r()); next(); });
     press(); await wait(); press(); await wait();
     CanvasRenderingContext2D.prototype.fillText = own;
     return { volume: [...said].filter((one) => /^[\d.]+[KMB]?$/.test(one) && !/\.\d\d/.test(one)), depth: [...said].filter((one) => one.startsWith('−')) };
