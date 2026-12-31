@@ -43,6 +43,7 @@ const NAME = '20261201120000_chat_ic_short_sellers';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
 // The Mgmt chat room (20270124120000) redefines the room functions and room-slug checks later; it comes off first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270226120000_chat_inner_circle_room.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270218120000_chat_sol_alerts.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270124120000_chat_mgmt_room.down.sql`, 'utf8'));
 // #580 (SS Mastermind by hand), #572 (Rob Booker Bot), #569 (Options push) and #567 (Options Guy Alerts) changed functions and checks after this migration: roll them back first.

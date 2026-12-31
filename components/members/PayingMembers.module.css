@@ -57,6 +57,20 @@
 .person:hover, .filters button:hover, .numbers button:hover { border-color: var(--mm-focus); }
 .person > span:first-child strong { text-decoration: underline; }
 .detail { display: block; font-size: 14px; color: var(--mm-muted); }
+.tag {
+  display: inline-block;
+  margin: 0 0 4px 8px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* One color per product, told apart by color-blind readers too; the same on light and dark pages. */
+.tag[data-other-product="Longboard"] { background: #1c5cc8; color: #ffffff; }
+.tag[data-other-product="Mastermind"] { background: #c93756; color: #ffffff; }
+.tag[data-other-product="IC Short Sellers"] { background: #d99a00; color: #17211f; }
+.tag[data-other-product="Rockwell"] { background: #2aa3a3; color: #10201e; }
 .warning { color: var(--mm-danger); font-weight: 600; }
 .item { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
 .item + .item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mm-line); }

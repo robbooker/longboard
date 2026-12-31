@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   SECOND_PAYCHECK_WEBINAR,
   hasBriefingClosed,
+  offerLeftMs,
   safeHttpsUrl,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
@@ -442,18 +443,27 @@ function sanitizeCaptionTracks(tracks: readonly WebinarCaptionTrack[] | undefine
 export function buildWatchMediaPayload(
   media: WebinarMediaConfig,
   record: Pick<WatchRegistrationRecord, "maxPositionSeconds"> & { id?: string },
+  /** offerLeftMs(): at 0 the page says the price named in the video has ended, and sells at the new one. */
+  offerLeft: number | null = null,
 ): WatchMediaPayload {
+  const after = offerLeft === 0 ? media.afterOffer : undefined;
+  const offer = after ?? media;
   return {
     introVideoUrl: safeHttpsUrl(media.introVideoUrl),
     introVideoVerticalUrl: safeHttpsUrl(media.introVideoVerticalUrl),
     mainVideoUrl: safeHttpsUrl(media.mainVideoUrl),
     mainVideoVerticalUrl: safeHttpsUrl(media.mainVideoVerticalUrl),
-    offerAtSeconds: safeNonNegativeSeconds(media.offerAtSeconds),
-    offerAtSecondsVertical: safeNonNegativeSeconds(media.offerAtSecondsVertical),
+    offerAtSeconds: safeNonNegativeSeconds(offer.offerAtSeconds),
+    offerAtSecondsVertical: safeNonNegativeSeconds(after ? after.offerAtSeconds : media.offerAtSecondsVertical),
     // The checkout link carries this registration's id, so a buyer who pays with another email
     // still stops getting the follow-ups (lib/webinar/offerLink.ts).
-    offerUrl: offerUrlForRegistration(safeHttpsUrl(media.offerUrl), record.id),
-    offerLabel: media.offerLabel,
+    offerUrl: offerUrlForRegistration(safeHttpsUrl(offer.offerUrl), record.id),
+    offerLabel: offer.offerLabel,
+    offerNotice: after?.offerNotice ?? null,
+    offerEndsInMs: !after && media.afterOffer ? offerLeft : null,
+    // The checkout button's own place in the video, after both offers. The yearly box comes up before that,
+    // to say the price just named has ended, and waits until here with the new one (Liz, 12-30).
+    pricesAtSeconds: safeNonNegativeSeconds(media.offerAtSeconds),
     captions: sanitizeCaptionTracks(media.captions),
     resumeSeconds: Math.max(0, Math.min(MAX_WATCH_POSITION_SECONDS, record.maxPositionSeconds)),
   };
@@ -504,7 +514,7 @@ export async function resolveWatchPageData(
   if (!premiered) {
     return { ...base, premiered: false };
   }
-  return { ...base, premiered: true, ...buildWatchMediaPayload(media, record) };
+  return { ...base, premiered: true, ...buildWatchMediaPayload(media, record, offerLeftMs(now, config)) };
 }
 
 export type WatchStateReply =
@@ -579,7 +589,7 @@ export async function getWatchStateReply(
       viewerKey,
       serverNowIso: now.toISOString(),
       startsAtIso: config.startsAtIso,
-      ...buildWatchMediaPayload(media, record),
+      ...buildWatchMediaPayload(media, record, offerLeftMs(now, config)),
     },
   };
 }

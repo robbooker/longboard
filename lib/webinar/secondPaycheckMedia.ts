@@ -8,7 +8,8 @@
  * pre-premiere output.
  */
 
-import type { WebinarCaptionTrack } from "@/lib/webinar/watchShared";
+import { YEARLY_CLUB_PAYMENT_LINK, YEARLY_RENEWAL_LINE } from "@/lib/members/clubPricing";
+import type { WebinarCaptionTrack, WebinarOfferNotice } from "@/lib/webinar/watchShared";
 
 export interface WebinarMediaConfig {
   introVideoUrl: string | null;
@@ -22,6 +23,8 @@ export interface WebinarMediaConfig {
   offerAtSecondsVertical: number | null;
   offerUrl: string | null;
   offerLabel: string;
+  /** What is sold once the special price has ended (offerEndsAtIso), and what the page says about it. */
+  afterOffer?: { offerAtSeconds: number; offerUrl: string | null; offerLabel: string; offerNotice: WebinarOfferNotice };
   captions: WebinarCaptionTrack[];
 }
 
@@ -39,6 +42,19 @@ export const SECOND_PAYCHECK_MEDIA: WebinarMediaConfig = {
   offerAtSecondsVertical: 396,
   offerUrl: "https://buy.stripe.com/4gMeVd8iF3Vjdie0yy4Vy07",
   offerLabel: "Join the Booker Stock Club for $1",
+  // Liz 12-30: as soon as the video names the $1 price (5:01, the same in both cuts), it says that price has ended.
+  // The new prices and the button follow where the button always was, after both offers (6:36).
+  afterOffer: {
+    offerAtSeconds: 301,
+    offerUrl: YEARLY_CLUB_PAYMENT_LINK,
+    offerLabel: "Join for $99 a year",
+    offerNotice: {
+      title: "The special pricing in this video ended on 12/31/2026",
+      teaser: "Keep watching for the new pricing.",
+      text: "The special pricing has ended. It's now $99 a year. Add the Inner Circle for $299 a year.",
+      terms: YEARLY_RENEWAL_LINE,
+    },
+  },
   // The editor's SRT (BSC-Final.srt), as WebVTT. Same cut for both videos, so one file serves both.
   // Absolute on purpose: safeHttpsUrl drops relative paths. Watch links are on chat.robbooker.com, so same origin.
   captions: [

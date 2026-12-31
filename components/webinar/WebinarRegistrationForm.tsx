@@ -46,7 +46,7 @@ function readTracking(webinarSlug: string): TrackingPayload {
   return resolveSubmitTracking(webinarSlug, window.location.search, referrer);
 }
 
-export default function WebinarRegistrationForm({ config, onDemand = false }: { config: WebinarConfig; onDemand?: boolean }) {
+export default function WebinarRegistrationForm({ config, onDemand = false, limitedTime = true }: { config: WebinarConfig; onDemand?: boolean; limitedTime?: boolean }) {
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [wbHp, setWbHp] = useState("");
@@ -304,9 +304,11 @@ export default function WebinarRegistrationForm({ config, onDemand = false }: { 
             {onDemand ? (submitting ? "Getting your access…" : "Get instant access →") : submitting ? "Reserving your seat…" : "Reserve my seat for Friday →"}
           </button>
 
-          <p className={styles.formNote}>
-            <em>Available for a limited time only.</em>
-          </p>
+          {limitedTime && (
+            <p className={styles.formNote}>
+              <em>Available for a limited time only.</em>
+            </p>
+          )}
           <p className={styles.trustLine}>Free. No credit card needed.</p>
 
           <div className={styles.liveRegion} aria-live="polite">

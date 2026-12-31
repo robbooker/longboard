@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { OTHER_PRODUCTS, otherProducts, type OtherProduct } from "@/lib/members/otherProducts";
 import { payingMembers, type Grant } from "@/lib/members/paying";
 import type { MemberPurchase } from "@/lib/members/types";
 import { GET } from "@/app/api/admin/members/paying/route";
@@ -98,6 +101,81 @@ describe("paying members", () => {
   });
 });
 
+/** A database that answers select/eq/is/in from plain rows. */
+function rowsDb(tables: Record<string, Record<string, unknown>[]>, sizes: number[] = []) {
+  return {
+    from(table: string) {
+      let rows = tables[table] ?? [];
+      const query = {
+        select() { return query; }, neq() { return query; }, order() { return query; },
+        eq(column: string, value: unknown) { rows = rows.filter(r => !(column in r) || r[column] === value); return query; },
+        is(column: string, value: unknown) { rows = rows.filter(r => (r[column] ?? null) === value); return query; },
+        in(column: string, values: string[]) {
+          sizes.push(values.length);
+          rows = rows.filter(r => values.includes(String(r[column])));
+          return query;
+        },
+        range(start: number, end: number) { return { data: rows.slice(start, Math.min(start + 1000, end + 1)), error: null }; },
+        then(done: (read: { data: unknown[]; error: null }) => unknown) { return Promise.resolve({ data: rows.slice(0, 1000), error: null }).then(done); },
+      };
+      return query;
+    },
+  };
+}
+
+describe("a buyer's other products", () => {
+  const person = (id: string, chat_account_id: string | null = null) => ({ ...buyer(id), chat_account_id });
+  const access = (person_id: string, entitlement_key: string, more = {}) => ({ person_id, entitlement_key, ends_at: null, revoked_at: null, ...more });
+  const link = (lb_account_id: string, subject: string, revoked_at: string | null = null) => ({ lb_account_id, subject, revoked_at });
+
+  it("knows Longboard and Mastermind by the buyer's email, the team's list or their chat account, and the rest from access given by hand", async () => {
+    const people = [person("new", "club-1"), person("lb"), person("lb-chat", "club-2"), person("mm-link"), person("mm-direct", "club-3"), person("hand"), person("over"), person("lapsed"), person("plain"), person("mm-list"), person("lb-list")];
+    const db = rowsDb({
+      profiles: [["p-lb", "lb"], ["p-mm", "mm-link"], ["p-lapsed", "lapsed"], ["p-plain", "plain"], ["p-lb", "lb-list"]].map(([id, who]) => ({ id, email: buyer(who).email })),
+      chat_accounts: [{ id: "club-1", longboard_user_id: null }, { id: "club-2", longboard_user_id: "p-other" }, { id: "club-3", longboard_user_id: null }],
+      user_tags: [{ user_id: "p-lb", tag: "boardroom-cohort-1" }, { user_id: "p-other", tag: "boardroom-cohort-2" }, { user_id: "p-plain", tag: "beta" }],
+      chat_provider_identities: [{ account_id: "club-3", subject: "s-direct", provider: "shortscout" }],
+      chat_shortscout_membership_links: [link("p-mm", "s-mm"), link("p-lapsed", "s-lapsed"), link("p-plain", "s-mm", "2027-01-01")],
+      chat_shortscout_authorization: [
+        { subject: "s-mm", decision: "allow", membership_level: "mastermind" }, { subject: "s-direct", decision: "allow", membership_level: "mastermind" },
+        { subject: "s-lapsed", decision: "deny", membership_level: null },
+      ],
+      member_product_lists: [{ product: "ss-mastermind", email: buyer("mm-list").email }, { product: "ss-mastermind", email: buyer("lb-list").email }, { product: "ss-mastermind", email: "someone-else@example.test" }, { product: "another", email: buyer("plain").email }],
+    });
+    const grants = [
+      access("hand", "ss-mastermind"), access("hand", "ic"), access("hand", "rockwell"), access("hand", "gainers"),
+      access("over", "ic", { revoked_at: "2027-06-01T00:00:00Z" }), access("over", "rockwell", { ends_at: "2027-12-31T00:00:00Z" }), access("lb", "rockwell", { ends_at: "2028-02-01T00:00:00Z" }),
+      access("nobody", "ic"),
+    ];
+    const found = await otherProducts(db as unknown as SupabaseClient, people, grants, now);
+    expect(Object.fromEntries(found)).toEqual({
+      new: [], lb: ["Longboard", "Rockwell"], "lb-chat": ["Longboard"], "mm-link": ["Mastermind"], "mm-direct": ["Mastermind"],
+      hand: ["Mastermind", "IC Short Sellers", "Rockwell"], over: [], lapsed: [], plain: [], "mm-list": ["Mastermind"], "lb-list": ["Longboard", "Mastermind"],
+    });
+  });
+
+  it("fails rather than leave a tag out when a read fails", async () => {
+    const db = { from: () => ({ select() { return this; }, eq() { return this; }, in: () => ({ data: null, error: { message: "down" } }) }) };
+    await expect(otherProducts(db as unknown as SupabaseClient, [person("1")], [], now)).rejects.toThrow("members_unavailable");
+  });
+
+  it("puts the tags on the row, and separates people with other products from people with only the club", () => {
+    const rows = [once, purchase({ id: "b", person_id: "2" }), purchase({ id: "c", person_id: "3", refunded: true })];
+    const { members } = payingMembers(rows, ["1", "2", "3"].map(buyer), [], [], now, new Map([["1", ["Longboard"]], ["2", []], ["3", []]]));
+    const flags = Object.fromEntries(members.map(m => [m.memberKey, [m.other, m.flags.other, m.flags.onlyClub]]));
+    // Someone refunded, with nothing else, is neither.
+    expect(flags).toEqual({ "mp:1": [["Longboard"], true, false], "mp:2": [[], false, true], "mp:3": [[], false, false] });
+  });
+
+  it("finds people with Mastermind, with Longboard, and with both", () => {
+    const has = { 1: ["Longboard"], 2: ["Mastermind", "Rockwell"], 3: ["Longboard", "Mastermind"], 4: ["Rockwell"], 5: [] } as Record<string, OtherProduct[]>;
+    const ids = Object.keys(has);
+    const { members } = payingMembers(ids.map((id) => purchase({ id: `x${id}`, person_id: id })), ids.map(buyer), [], [], now, new Map(Object.entries(has)));
+    const found = (flag: "mastermind" | "longboard" | "mastermindAndLongboard") => members.filter((m) => m.flags[flag]).map((m) => m.memberKey).sort();
+    expect([found("mastermind"), found("longboard"), found("mastermindAndLongboard")]).toEqual([["mp:2", "mp:3"], ["mp:1", "mp:3"], ["mp:3"]]);
+  });
+});
+
 describe("GET paying members", () => {
   const request = new NextRequest("https://example.test/api/admin/members/paying");
   it.each([[401, "unauthenticated"], [403, "member_manager_only"]] as const)("rejects %i", async (status, error) => {
@@ -116,30 +194,28 @@ describe("GET paying members", () => {
       member_people: people, member_products: [],
       member_purchases: people.map(p => ({ ...once, id: p.id, person_id: p.id })),
       member_entitlements: people.map(p => ({
-        purchase_id: p.id, revoked_at: p.id === "1000" ? now.toISOString() : null,
+        person_id: p.id, entitlement_key: "club-room", purchase_id: p.id, revoked_at: p.id === "1000" ? now.toISOString() : null,
         revoked_by: p.id === "1000" ? "admin" : null, ends_at: null,
       })),
     };
     const sizes: number[] = [];
-    mocks.client.mockReturnValue({
-      from(table: string) {
-        const rows = tables[table];
-        return {
-          select() { return this; }, eq() { return this; }, neq() { return this; }, order() { return this; },
-          range(start: number, end: number) { return { data: rows.slice(start, Math.min(start + 1000, end + 1)) }; },
-          in(column: string, ids: string[]) {
-            sizes.push(ids.length);
-            return { data: rows.filter(r => ids.includes(String(r[column]))).slice(0, 1000) };
-          },
-        };
-      },
-    });
+    tables.profiles = [{ id: "p-7", email: buyer("7").email }];
+    tables.user_tags = [{ user_id: "p-7", tag: "boardroom-cohort-1" }];
+    mocks.client.mockReturnValue(rowsDb(tables, sizes));
     const response = await GET(request);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     const data = await response.json();
     expect(data.members).toHaveLength(1001);
     expect(data.counts.club).toBe(1000);
+    expect(data.members.filter((m: { other: string[] }) => m.other.length)).toMatchObject([{ memberKey: "mp:7", other: ["Longboard"] }]);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(60);
   });
+});
+
+it("gives every product's tag its own color on the paying members page", () => {
+  const css = readFileSync("components/members/PayingMembers.module.css", "utf8");
+  const colors = OTHER_PRODUCTS.map((product) => css.match(new RegExp(`\\.tag\\[data-other-product="${product}"\\] \\{ background: (#[0-9a-f]{6}); color: #[0-9a-f]{6}; \\}`))?.[1]);
+  expect(colors.every(Boolean)).toBe(true);
+  expect(new Set(colors).size).toBe(OTHER_PRODUCTS.length);
 });

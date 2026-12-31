@@ -12,7 +12,8 @@ type BandState = { kind: "idle" | "sending" | "done" } | { kind: "error"; messag
 const FAILED = "Something went wrong. Please try again.";
 
 /** The sign-up band: one email field and a button. The confirm email does the rest. */
-export function TvSubscribeBand({ source }: { source: "home" | "series" | "episode" }) {
+/** `line`: what the emails are about, on a page where "a new episode" would mean something else. */
+export function TvSubscribeBand({ source, line = "Get an email when a new episode comes out." }: { source: "home" | "series" | "episode"; line?: string }) {
   const [state, setState] = useState<BandState>({ kind: "idle" });
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -55,7 +56,7 @@ export function TvSubscribeBand({ source }: { source: "home" | "series" | "episo
         <h2 className={styles.h2} id="tv-subscribe-title">
           New episodes, by email
         </h2>
-        <p className={styles.soft}>Get an email when a new episode comes out.</p>
+        <p className={styles.soft}>{line}</p>
       </div>
       {state.kind === "done" ? (
         <p className={styles.subDone} role="status" data-tv-subscribe-done>

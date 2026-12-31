@@ -738,7 +738,7 @@ describe("#537 Webinars: the notice is copied, silently, into every other member
   const W_LIVE = "🔴 Webinars is live now. Watch live: https://chat.example.test/chat?room=webinars&stage=1";
   const W_ENDED = "The live video in Webinars has ended. The recording will follow.";
   // #541/#549/#550/#567: nor the Rockwell rooms, IC Short Sellers rooms, Options Alerts, or Public Webinar.
-  const others = CHAT_ROOMS.map((room) => room.slug).filter((slug) => !["webinars", "public-webinar", "admins", "gainers", "rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts","sol-alerts", "mgmt"].includes(slug));
+  const others = CHAT_ROOMS.map((room) => room.slug).filter((slug) => !["webinars", "public-webinar", "admins", "gainers", "rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts","sol-alerts", "bsc-inner-circle", "mgmt"].includes(slug));
 
   it("which rooms: every member room but Webinars itself, Admins, Mgmt chat and Gainers; no other room has copies", () => {
     expect(stageCopyRooms("webinars")).toEqual(others);
@@ -900,7 +900,7 @@ describe("#541 Rockwell: the notice is told in Rockwell Webinar and Rockwell Ann
     const webinar = [...db.rows.values()].find((row) => row.room === "webinars")!;
     expect([...webinar.copies.keys()]).not.toContain("rockwell");
     expect([...webinar.copies.keys()]).not.toContain("rockwell-announcements");
-    expect(webinar.copies.size).toBe(CHAT_ROOMS.length - 13); // not Webinars, Public Webinar, Admins, Mgmt chat, Gainers, the two Rockwell rooms, the four IC rooms, Options Alerts, or SOL Alerts
+    expect(webinar.copies.size).toBe(CHAT_ROOMS.length - 14); // not Webinars, Public Webinar, Admins, Mgmt chat, Gainers, the two Rockwell rooms, the four IC rooms, Options Alerts, SOL Alerts, or BSC Inner Circle
   });
 });
 

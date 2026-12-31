@@ -2,6 +2,8 @@ import {
   SECOND_PAYCHECK_WEBINAR,
   WEBINAR_RISK_DISCLOSURE,
   hasBriefingClosed,
+  briefingLabel,
+  hasOfferEnded,
   isBriefingOnDemand,
   onDemandWhenLabel,
   type WebinarConfig,
@@ -55,7 +57,7 @@ export default function WebinarLanding({
               <p className={styles.eyebrow}>
                 <span className={styles.eyebrowDot} aria-hidden="true" />
                 {onDemand
-                  ? `LIMITED-TIME BRIEFING • ${onDemandWhenLabel(config).replace(" · ", " • ").toUpperCase()}`
+                  ? `${briefingLabel(now ?? new Date(), config)} • ${onDemandWhenLabel(config).replace(" · ", " • ")}`.toUpperCase()
                   : `LIMITED-TIME BRIEFING • PREMIERES ${config.dateLabel.toUpperCase()}`}
               </p>
               <h1 id="webinar-hero-heading" className={styles.heroTitle}>
@@ -74,7 +76,7 @@ export default function WebinarLanding({
               </p>
             </div>
 
-            <WebinarRegistrationForm config={config} onDemand={onDemand} />
+            <WebinarRegistrationForm config={config} onDemand={onDemand} limitedTime={!hasOfferEnded(now ?? new Date(), config)} />
           </div>
         </section>
 

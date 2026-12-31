@@ -31,7 +31,7 @@ export const SEARCH_MIN_CHARS = 2;
 /** Long id lists are asked for in pieces: each one travels in a request address, which has a size limit. */
 const IN_CHUNK = 60;
 
-type InRead = { data: unknown[] | null; error: unknown };
+export type InRead = { data: unknown[] | null; error: unknown };
 
 /** `select cols from table where column in (values)`, in pieces of IN_CHUNK, as one answer. */
 export async function selectIn(

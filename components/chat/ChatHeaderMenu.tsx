@@ -21,8 +21,20 @@ export default function ChatHeaderMenu({ children, trigger: icon }: { trigger?: 
     function outside(event: PointerEvent) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
+    // A pressed button that turns itself off while it works drops the focus to the page, outside this menu.
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.target !== document.body) return;
+      event.preventDefault();
+      event.stopPropagation(); // one Escape closes the menu only, not a reply thread behind it as well
+      setOpen(false);
+      trigger.current?.focus();
+    }
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
   }, [open]);
   return (
     <div

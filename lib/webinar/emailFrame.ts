@@ -27,6 +27,8 @@ export interface WebinarEmailShellInput {
   title: string;
   firstName: string;
   bodyHtml: string;
+  /** The small line above the title. */
+  eyebrow?: string;
   buttonUrl: string;
   buttonLabel?: string;
   calendar?: WebinarCalendarLinks | null;
@@ -107,7 +109,7 @@ ${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
 <tr><td style="padding:32px 32px 24px;font-family:Georgia,serif;color:#17211f">
-<p style="margin:0 0 14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9b2c26">Limited-Time Briefing</p>
+<p style="margin:0 0 14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9b2c26">${escapeHtml(input.eyebrow ?? "Limited-Time Briefing")}</p>
 <h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(input.title)}</h1>
 ${greetingHtml}${input.bodyHtml}
 <p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(input.buttonUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">${escapeHtml(buttonLabel)}</a></p>

@@ -265,17 +265,17 @@ await layoutFixture(async ({open, base, visible, errors, rooms, pause, setLive})
  await visible(phone,'[data-nav-open="true"] [data-juniper-logo]');
  await shot(phone,'phone-room-list');
  await phone.close();
- for(const name of ['26-rooms','largest-1440']){
+ for(const name of ['27-rooms','largest-1440']){
  const wide=await open(1440);
  if(name==='largest-1440')await wide.evaluateOnNewDocument(()=>localStorage.setItem('longboard-chat-text-size-v1','xxl'));
- await wide.goto(base+start+(name==='26-rooms'?'&many=1':''));
+ await wide.goto(base+start+(name==='27-rooms'?'&many=1':''));
  await visible(wide,nav+':not([inert])');
  await expand(wide);
  await visible(wide,box);
  if(name==='largest-1440')await visible(wide,'body[data-chat-text-size="xxl"]');
  else {
  await visible(wide,nav+' a[data-juniper-studio][href="/chat/studio?room=main"]');
- await wide.waitForFunction(()=>new Set([...document.querySelectorAll('nav#chat-room-navigation > a[href^="/chat?room="]:not([href*="stage="])')].map(a=>a.href)).size===26);
+ await wide.waitForFunction(()=>new Set([...document.querySelectorAll('nav#chat-room-navigation > a[href^="/chat?room="]:not([href*="stage="])')].map(a=>a.href)).size===27);
  }
  await visible(wide,'[data-juniper-watch]');
  await checkRail(wide,true);

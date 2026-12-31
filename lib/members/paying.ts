@@ -1,4 +1,5 @@
 import { accessLabel, productLabel } from "./labels";
+import type { OtherProduct } from "./otherProducts";
 import { purchaseAccess } from "./stripeEvents";
 import type { MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase } from "./types";
 
@@ -13,7 +14,7 @@ const date = (at: string) => central.format(new Date(at));
 const club = "booker-stock-club";
 const inner = "bsc-inner-circle";
 
-export function payingMembers(purchases: MemberPurchase[], people: Buyer[], products: Product[], grants: Grant[], now: Date) {
+export function payingMembers(purchases: MemberPurchase[], people: Buyer[], products: Product[], grants: Grant[], now: Date, others: ReadonlyMap<string, OtherProduct[]> = new Map()) {
   const catalog = new Map(products.map(p => [p.key, p]));
   const byPurchase = new Map<string, Grant[]>();
   for (const grant of grants) {
@@ -80,6 +81,7 @@ export function payingMembers(purchases: MemberPurchase[], people: Buyer[], prod
     if (!group) return [];
     const items = [...group.values()];
     const active = items.filter(i => i.live);
+    const other = others.get(person.id) ?? [];
     const next = Math.min(...active.map(i => i.renewal ?? Infinity));
     const flags = {
       club: !!group.get(club)?.live,
@@ -89,10 +91,15 @@ export function payingMembers(purchases: MemberPurchase[], people: Buyer[], prod
       attention: items.some(i => i.attention),
       once: active.some(i => !i.yearly),
       ended: !active.length,
+      other: other.length > 0,
+      onlyClub: active.length > 0 && other.length === 0,
+      mastermind: other.includes("Mastermind"),
+      longboard: other.includes("Longboard"),
+      mastermindAndLongboard: other.includes("Mastermind") && other.includes("Longboard"),
     };
     for (const key of Object.keys(counts) as (keyof typeof counts)[]) if (flags[key]) counts[key]++;
     return [{
-      memberKey: `mp:${person.id}`, name: person.name, email: person.email, flags, items,
+      memberKey: `mp:${person.id}`, name: person.name, email: person.email, flags, items, other,
       next, newest: Math.max(...items.map(i => i.created)),
     }];
   });

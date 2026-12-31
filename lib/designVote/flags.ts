@@ -1,6 +1,6 @@
 import { DESIGN_VOTE_ENTRIES, DESIGN_VOTE_OFFER_ON, DESIGN_VOTE_OFFER_URL, DESIGN_VOTE_OPEN, DESIGN_VOTE_REVEAL, DESIGN_VOTE_SCREENS } from "@/content/designVote";
 import { DESIGN_VOTE_CLOSES_AT, DESIGN_VOTE_RULES_FINAL } from "@/content/designVoteRules";
-import { hasBriefingClosed } from "@/lib/webinar/secondPaycheck";
+import { hasOfferEnded } from "@/lib/webinar/secondPaycheck";
 import type { DesignVoteContent, DesignVoteFlags } from "./ballot";
 
 // The vote's switches and content as the server reads them. In production the content files are the
@@ -32,11 +32,11 @@ export function designVoteFlags(now: number = Date.now()): DesignVoteFlags {
   };
 }
 
-/** Where the finished page's "Watch the video" button goes, or null: switched off, or the briefing has closed. */
+/** Where the finished page's "Watch the video" button goes, or null: switched off, or the $1 price the card names has ended. */
 export function designVoteOfferUrl(now: number = Date.now()): string | null {
   const forced = testFlags();
   if (forced.includes("no-offer")) return null;
-  if (hasBriefingClosed(new Date(now)) && !forced.includes("in-date")) return null;
+  if (hasOfferEnded(new Date(now)) && !forced.includes("in-date")) return null;
   return DESIGN_VOTE_OFFER_ON ? DESIGN_VOTE_OFFER_URL : null;
 }
 

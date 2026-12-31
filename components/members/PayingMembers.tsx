@@ -11,7 +11,11 @@ const numbers = {
   club: "Club members", inner: "Inner Circle members", yearly: "Paying yearly",
   soon: "Renewing in the next 30 days", attention: "Needs attention",
 };
-const filters = { all: "All", yearly: "Yearly", once: "Paid once", attention: "Needs attention", ended: "Ended" };
+const filters = {
+  all: "All", yearly: "Yearly", once: "Paid once", attention: "Needs attention", ended: "Ended",
+  other: "Has other products", onlyClub: "Only Booker Stock Club",
+  mastermind: "Has Mastermind", longboard: "Has Longboard", mastermindAndLongboard: "Has Mastermind and Longboard",
+};
 type Filter = keyof typeof numbers | keyof typeof filters;
 
 function price(amount: number | null, currency: string | null) {
@@ -79,6 +83,7 @@ export default function PayingMembers() {
                 href={`/admin/members?memberKey=${encodeURIComponent(m.memberKey)}`}>
                 <span>
                   <strong>{m.name || "No name"}</strong>
+                  {m.other.map(product => <span className={styles.tag} key={product} data-other-product={product}>{product}</span>)}
                   <span className={styles.detail}>{m.email}</span>
                 </span>
                 <span>

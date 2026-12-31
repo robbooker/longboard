@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireMemberManager } from "@/lib/memberManagerAuth";
 import { selectIn } from "@/lib/members/admin";
+import { otherProducts } from "@/lib/members/otherProducts";
 import { payingMembers, type Buyer, type Grant, type Product } from "@/lib/members/paying";
 import type { MemberPurchase } from "@/lib/members/types";
 
@@ -32,14 +33,16 @@ export async function GET(request: NextRequest) {
       ).eq("livemode", true).neq("product_key", "")
         .order("id").range(start, end));
     const [people, products, grants] = await Promise.all([
-      selectIn(db, "member_people", "id,name,email", "id", purchases.map(p => p.person_id)),
+      selectIn(db, "member_people", "id,name,email,chat_account_id", "id", purchases.map(p => p.person_id)),
       selectIn(db, "member_products", "key,name,access_days", "key", purchases.map(p => p.product_key!)),
-      pages<Grant>((start, end) =>
-        db.from("member_entitlements").select("purchase_id,entitlement_key,ends_at,revoked_at,revoked_by")
+      pages<Grant & { person_id: string }>((start, end) =>
+        db.from("member_entitlements").select("person_id,purchase_id,entitlement_key,ends_at,revoked_at,revoked_by")
           .order("id").range(start, end)),
     ]);
     if (people.error || products.error) return json({ error: "members_unavailable" }, 503);
-    return json(payingMembers(purchases, people.data as Buyer[], products.data as Product[], grants, new Date()));
+    const now = new Date();
+    const buyers = people.data as (Buyer & { chat_account_id: string | null })[];
+    return json(payingMembers(purchases, buyers, products.data as Product[], grants, now, await otherProducts(db, buyers, grants, now)));
   } catch {
     return json({ error: "members_unavailable" }, 503);
   }

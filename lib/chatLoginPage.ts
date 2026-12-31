@@ -49,6 +49,13 @@ export function chatPageReturnPath(value: unknown): string | null {
   return page ? `/chat?page=${page}` : null;
 }
 
+/** The BSC Inner Circle room's own link. A club member's email sign-in may return to it, with or without live video. */
+export const INNER_CIRCLE_ROOM_PATH = "/chat?room=bsc-inner-circle";
+export function innerCircleReturnPath(room: string, stage: unknown): string | null {
+  if (room !== "bsc-inner-circle") return null;
+  return parseJoinStage(stage) ? `${INNER_CIRCLE_ROOM_PATH}&stage=1` : INNER_CIRCLE_ROOM_PATH;
+}
+
 /** Strict allow-list for the webinar stage flag: only the single literal string "1" counts. */
 export function parseJoinStage(value: unknown): boolean {
   return value === "1";

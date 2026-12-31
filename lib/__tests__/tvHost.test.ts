@@ -5,7 +5,7 @@ vi.mock("@/lib/supabase/middleware", () => ({
   updateSession: vi.fn(async () => ({ user: null, hasProfile: false, supabaseResponse: null })),
 }));
 
-import { isTvHost, tvHostRoute, tvHref, tvDeepDivesHref, tvSeriesHref, TV_API_PATHS, TV_ROBOTS_TXT } from "@/lib/tv/host";
+import { isTvHost, tvHostRoute, tvHref, tvSeriesHref, tvVideoShowHref, TV_API_PATHS, TV_ROBOTS_TXT } from "@/lib/tv/host";
 import { middleware, config } from "@/middleware";
 import { updateSession } from "@/lib/supabase/middleware";
 
@@ -30,12 +30,12 @@ describe("Rob Booker TV host routing", () => {
     expect(tvHostRoute("/e/Jacob_Little")).toEqual({ kind: "not_found" });
   });
 
-  it("routes Deep Dives and preserves queries on both domains", () => {
-    for (const slug of [undefined, "power-solutions-vs-broadwind"]) {
-      const short = slug ? `/deep-dives/${slug}` : "/deep-dives";
+  it.each([["deep-dives", "power-solutions-vs-broadwind"], ["closing-bell", "2026-12-30"]] as const)("routes %s and preserves queries on both domains", (show, video) => {
+    for (const slug of [undefined, video]) {
+      const short = slug ? `/${show}/${slug}` : `/${show}`;
       const long = `/tv${short}`;
-      expect(tvDeepDivesHref(true, slug)).toBe(short);
-      expect(tvDeepDivesHref(false, slug)).toBe(long);
+      expect(tvVideoShowHref(true, show, slug)).toBe(short);
+      expect(tvVideoShowHref(false, show, slug)).toBe(long);
       expect(tvHostRoute(short + "/")).toEqual({ kind: "rewrite", pathname: long });
       expect(tvHostRoute(long, "?a=1")).toEqual({ kind: "redirect", location: short + "?a=1" });
       for (const path of [short, long]) {
@@ -43,7 +43,7 @@ describe("Rob Booker TV host routing", () => {
       }
     }
     for (const bad of ["Bad_slug", "..%2Fchat", "a/b", "a".repeat(81)]) {
-      for (const prefix of ["/deep-dives/", "/tv/deep-dives/"]) {
+      for (const prefix of [`/${show}/`, `/tv/${show}/`]) {
         expect(tvHostRoute(prefix + bad)).toEqual({ kind: "not_found" });
         expect(tvHostRoute(prefix + bad, "", "members")).toEqual({ kind: "not_found" });
       }

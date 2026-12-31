@@ -236,7 +236,7 @@ export default async function DailyHomePage() {
               <p className="sponsor-body">
                 Locate the borrow. Hit the bid. Hotkeys, low cost, real shorts. The broker the desk actually uses.
               </p>
-              <a href="/tradezero" className="sponsor-cta">Open an account →</a>
+              <a href="https://tradezero.com/rob-booker-promo" target="_blank" rel="noopener sponsored" className="sponsor-cta">Open an account →</a>
             </div>
           </aside>
         </section>

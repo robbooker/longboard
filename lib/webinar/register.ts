@@ -7,7 +7,9 @@ import {
   BRIEFING_ENDED_MESSAGE,
   SECOND_PAYCHECK_WEBINAR,
   TIME_TBA_LABEL,
+  briefingLabel,
   hasBriefingClosed,
+  hasOfferEnded,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
 import {
@@ -254,6 +256,7 @@ export function buildWebinarConfirmationEmail(
   ].join("\n");
 
   const html = renderWebinarEmailHtml({
+    ...(hasOfferEnded(now, config) ? { eyebrow: briefingLabel(now, config) } : {}),
     title: config.title,
     firstName,
     bodyHtml,

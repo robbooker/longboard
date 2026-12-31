@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { YEARLY_RENEWAL_LINE, clubPricing } from "@/lib/members/clubPricing";
 import type { Mail } from "@/lib/members/welcome";
 import {
   buildAdminRows,
@@ -12,6 +14,7 @@ import {
 import { buildWebinarFollowupEmail, runWebinarFollowups, type FollowupPerson, type WebinarFollowupStore } from "@/lib/webinar/followupEngine";
 import type { WebinarFollowupDefinition } from "@/lib/webinar/followups";
 import { offerUrlForRegistration } from "@/lib/webinar/offerLink";
+import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
 import { segmentForRegistration, skipReasonForRegistration } from "@/lib/webinar/segments";
 import { buildWatchMediaPayload } from "@/lib/webinar/watch";
@@ -60,6 +63,27 @@ describe("the offer link carries the registration id, never personal data", () =
     expect(payload.offerUrl).not.toContain("@");
     // Without a registration (older callers) the link is the plain one, as before.
     expect(buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { maxPositionSeconds: 0 }).offerUrl).toBe(SECOND_PAYCHECK_MEDIA.offerUrl);
+  });
+
+  it("once the $1 price has ended, the same video says so when Rob names it, and sells at the yearly price with its terms (Liz, 12-30)", () => {
+    const { clubLink, clubPrice, upgradePrice } = clubPricing(new Date(SECOND_PAYCHECK_WEBINAR.offerEndsAtIso!));
+    const before = buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { id: REG, maxPositionSeconds: 0 });
+    const after = buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { id: REG, maxPositionSeconds: 0 }, 0);
+    // A page opened before then knows when to stop selling the old price.
+    expect(buildWatchMediaPayload(SECOND_PAYCHECK_MEDIA, { id: REG, maxPositionSeconds: 0 }, 90_000)).toEqual({ ...before, offerEndsInMs: 90_000 });
+    expect([before.offerEndsInMs, after.offerEndsInMs]).toEqual([null, null]);
+    expect(before.offerNotice).toBeNull();
+    expect(after).toMatchObject({ mainVideoUrl: before.mainVideoUrl, captions: before.captions, offerUrl: `${clubLink}?client_reference_id=${REG}`, offerLabel: `Join for ${clubPrice}` });
+    expect(after.offerNotice).toEqual({
+      teaser: "Keep watching for the new pricing.",
+      title: "The special pricing in this video ended on 12/31/2026",
+      text: `The special pricing has ended. It's now ${clubPrice}. Add the Inner Circle for ${upgradePrice}.`,
+      terms: YEARLY_RENEWAL_LINE,
+    });
+    // The note is up before Rob says "One dollar." The old button waits for 6:36.
+    const [, minutes, seconds] = readFileSync("public/captions/second-paycheck/en.vtt", "utf8").match(/00:([0-9]{2}):([0-9]{2})[.][0-9]{3} --> [^ ]*One dollar[.]/)!;
+    expect(after.offerAtSeconds).toBeLessThan(Number(minutes) * 60 + Number(seconds));
+    expect([after.offerAtSeconds, after.offerAtSecondsVertical, before.offerAtSeconds]).toEqual([301, 301, 396]);
   });
 
   it("a follow-up email's offer button carries the recipient's registration id, the email address never", () => {

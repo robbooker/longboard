@@ -354,7 +354,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     for (const d of WEBINAR_FOLLOWUPS) {
       expect(Date.parse(d.sendAtIso)).toBeGreaterThanOrEqual(START_MS + 90 * 60_000);
       expect(isFollowupQuietHours(Date.parse(d.sendAtIso))).toBe(false);
-      expect(Date.parse(d.sendAtIso)).toBeLessThan(Date.parse(SECOND_PAYCHECK_WEBINAR.closesAtIso!));
+      expect(Date.parse(d.sendAtIso)).toBeLessThan(Date.parse(SECOND_PAYCHECK_WEBINAR.offerEndsAtIso!));
     }
   });
 
@@ -591,7 +591,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     expect(d.signOff).toBe("I love the heck out of you,\nRob");
     // It is the last email of the plan and goes out on the last day of the offer, before the briefing closes.
     expect(Math.max(...WEBINAR_FOLLOWUPS.map((x) => Date.parse(x.sendAtIso)))).toBe(Date.parse(d.sendAtIso));
-    expect(Date.parse(d.sendAtIso)).toBeLessThan(Date.parse(SECOND_PAYCHECK_WEBINAR.closesAtIso!));
+    expect(Date.parse(d.sendAtIso)).toBeLessThan(Date.parse(SECOND_PAYCHECK_WEBINAR.offerEndsAtIso!));
     expect(JSON.stringify(d)).not.toContain("\u2014");
   });
 
@@ -1464,6 +1464,14 @@ describe("v2 rules, one at a time", () => {
     expect(decideFollowup(p, "reached_offer", key("reached_offer_1"), toReceivedMap([]), ready, Date.parse("2027-01-03T15:00:00Z"), { config: closed })).toEqual({ due: false, reason: "briefing_closed" });
   });
 
+  it("no follow-up once the $1 price has ended, though the briefing itself stays up", () => {
+    const p = person(reached);
+    const ends = Date.parse(SECOND_PAYCHECK_WEBINAR.offerEndsAtIso!);
+    const at = (ms: number) => decideFollowup(p, "reached_offer", key("reached_offer_1"), toReceivedMap([]), ready, ms, { config: SECOND_PAYCHECK_WEBINAR });
+    expect(at(Date.parse("2026-12-31T18:00:00Z"))).not.toMatchObject({ reason: "briefing_closed" });
+    for (const ms of [ends, ends + 9 * 3600_000]) expect(at(ms)).toEqual({ due: false, reason: "briefing_closed" });
+  });
+
   it("the admin numbers show triggered emails, held counts, clicks and watch statistics", () => {
     const a = person({ ...watched, last_watched_at: "2026-12-23T15:00:00Z" }); // left early, stopped 10 AM Dec 23
     const b = person({ ...clicked, last_watched_at: "2026-12-23T15:00:00Z", offer_clicked_at: "2026-12-23T15:00:00Z" }); // clicked 10 AM Dec 23
@@ -1977,16 +1985,15 @@ describe("GET /api/cron/webinar-followups", () => {
     expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
   });
 
-  it("switched on: Liz's Dec 31 deadline email goes to a no-show, once", async () => {
+  it("switched on: Liz's Dec 31 deadline email is on hold until the date is confirmed: nobody gets it, all day", async () => {
     const { fake, outbox } = setup("2026-12-31T15:05:00Z", [person({ first_name: "Nia" })]);
     vi.stubEnv("WEBINAR_FOLLOWUPS", "on");
-    const body = await (await cron()).json();
-    expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 1, refused: 0 });
-    expect(outbox.map((m) => (m as { subject: string }).subject)).toEqual(["Here's to a wonderful 2027."]);
-    expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(1);
-    const again = await (await cron()).json();
-    expect(again).toMatchObject({ sent: 0 });
-    expect(outbox).toHaveLength(1);
+    for (const at of ["2026-12-31T15:05:00Z", "2026-12-31T19:05:00Z", "2027-01-01T01:50:00Z"]) {
+      vi.setSystemTime(new Date(at));
+      expect(await (await cron()).json()).toMatchObject({ ok: true, sending: true, dry: false, sent: 0 });
+    }
+    expect(outbox).toHaveLength(0);
+    expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
   });
 
   it("switched on: Liz's no-show email (final copy) goes to a no-show, with the tagged personal link and no greeting", async () => {

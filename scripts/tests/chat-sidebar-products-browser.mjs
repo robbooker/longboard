@@ -304,6 +304,7 @@ const EXPECTED_ADMIN_GROUPS = [
     lockedProduct: false,
     rows: [
       ['club', 'Alerts + Webinars', false],
+      ['bsc-inner-circle', 'BSC Inner Circle', false],
       ['club-recordings', 'Recordings', false],
       ['page:research', 'Research', false],
     ],

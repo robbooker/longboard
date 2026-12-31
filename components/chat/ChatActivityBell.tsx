@@ -45,6 +45,7 @@ const labels = {
   "rockwell-announcements": "Rockwell Announcements",
   "ic-chat": "IC Short Sellers Chat",
   "ic-webinar": "IC Short Sellers Webinar",
+  "bsc-inner-circle": "BSC Inner Circle",
   "ic-announcements": "IC Short Sellers Announcements",
   "short-selling-news": "Short Selling News",
   "sol-alerts": "SOL Alerts",
