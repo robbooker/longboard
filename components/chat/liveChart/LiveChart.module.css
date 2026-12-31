@@ -299,6 +299,7 @@
   position: absolute; left: 0; right: var(--axis, 60px); height: 0; pointer-events: none;
   color: var(--daily); border-top: 1px dashed currentColor;
 }
+.alertLine[data-saving] { opacity: 0.5; }
 .alertLine[data-picked] { border-top-width: 2px; }
 .alertLine svg {
   position: absolute; right: 2px; top: -10px; width: 18px; height: 18px; padding: 1px; border-radius: 50%;

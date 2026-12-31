@@ -3,11 +3,12 @@ import type { Point } from "@/lib/liveChart/drawings";
 import { alerts, change } from "./alertStore";
 import type { Menu } from "./AlertMenu";
 
-export type Level = { id: string; y: number; text: string; picked: boolean };
+export type Level = { id: string; y: number; text: string; picked: boolean; /** Not on the account yet. */ saving?: boolean };
 export type AlertHooks = { levels: (lines: Level[]) => void; menu: (menu: Menu | null) => void; error: (text: string) => void };
 
 export function alertLines(symbol: string, box: HTMLElement, hooks: AlertHooks, y: (price: number) => number | null, priceAt: (p: Point) => number | undefined, digits: () => number, floor: () => number) {
   let selected: string | null = null, preview: number | undefined;
+  let saving: Alert | null = null;
   let drag: { from: number; line?: Alert } | null = null;
   const list = () => alerts().waiting.filter((one) => one.symbol === symbol);
   const hit = (p: Point, reach: number) => list().find((one) => Math.abs((y(one.price) ?? -100) - p.y) <= reach);
@@ -18,7 +19,11 @@ export function alertLines(symbol: string, box: HTMLElement, hooks: AlertHooks, 
     preview = undefined;
   }
   async function send(method: "POST" | "DELETE", value: Alert | string) {
+    // Faint where it was let go until the account has it, so it doesn't blink or jump back.
+    const mine = saving = typeof value === "string" ? null : value;
     const message = await change(method, value);
+    if (saving === mine) saving = null;
+    paint();
     if (message) hooks.error(message);
   }
   function remove(id: string) {
@@ -28,11 +33,12 @@ export function alertLines(symbol: string, box: HTMLElement, hooks: AlertHooks, 
   let last = "";
   function paint() {
     const lines: Level[] = [];
-    const add = (id: string, value: number) => {
+    const add = (id: string, value: number, wait = false) => {
       const at = y(value);
-      if (at !== null && at >= 0 && at <= floor()) lines.push({ id, y: at, text: value.toFixed(digits()), picked: id === selected });
+      if (at !== null && at >= 0 && at <= floor()) lines.push({ id, y: at, text: value.toFixed(digits()), picked: id === selected, ...(wait && { saving: true }) });
     };
-    for (const one of list()) if (one.id !== drag?.line?.id || !preview) add(one.id, one.price);
+    for (const one of list()) if ((one.id !== drag?.line?.id || !preview) && one.id !== saving?.id) add(one.id, one.price);
+    if (saving) add(saving.id, saving.price, true);
     if (preview && preview > 0) add("preview", preview);
     const key = JSON.stringify(lines);
     if (key !== last) hooks.levels(lines);

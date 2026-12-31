@@ -951,8 +951,8 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
           <span className={s.tag} data-part="pivot"><small>Pivot</small>{now && money(now.pivot)}</span>
           <span className={s.tag} data-part="price"><span>{now && money(now.price)}</span>{now && status.state !== "closed" && <Left frame={drawnFrame ?? frame} time={() => watch.current?.time() ?? Date.now()} />}</span>
         </div>
-        {levels.map(({ id, y, text, picked }) => (
-          <div key={id} className={s.alertLine} data-alert-line={id} data-picked={picked || undefined} style={{ top: y }}>
+        {levels.map(({ id, y, text, picked, saving }) => (
+          <div key={id} className={s.alertLine} data-alert-line={id} data-picked={picked || undefined} data-saving={saving || undefined} style={{ top: y }}>
             <Bell /><b>{text}</b>
           </div>
         ))}
