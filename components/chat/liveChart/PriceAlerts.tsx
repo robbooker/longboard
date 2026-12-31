@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useReducer, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { chartPage } from "@/lib/liveChart/link";
 import { useChatUpdates } from "../ChatUpdates";
@@ -14,6 +14,11 @@ const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximum
 export default function PriceAlerts({ me, open }: { me: string; open?: () => void }) {
   const updates = useChatUpdates();
   const list = useSyncExternalStore(listen, alerts);
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    window.addEventListener("liveChart.full", again);
+    return () => window.removeEventListener("liveChart.full", again);
+  }, []);
   useEffect(() => {
     account(me);
     const sound = alertSound();
@@ -49,7 +54,7 @@ export default function PriceAlerts({ me, open }: { me: string; open?: () => voi
     };
   }, [me, updates]);
 
-  const stack = document.querySelector("[data-chat-toasts]");
+  const stack = document.querySelector("[data-chart-alerts]") ?? document.querySelector("[data-chat-toasts]");
   if (list.me !== me || !list.fired.length) return null;
   const shown = list.fired.slice(0, 3).map(({ id, symbol, price, firedAt, firedPrice }) => (
     <div className={s.alertToast} key={id} role="alert" data-price-alert>

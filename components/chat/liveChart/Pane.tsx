@@ -485,6 +485,8 @@ const ICONS = {
   camera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z",
   watermark: "M12 3.5s6 6.3 6 10.7a6 6 0 0 1-12 0C6 9.8 12 3.5 12 3.5zM12 17.2a3 3 0 0 0 3-3",
   split: "M4.5 5h15v14h-15zM12 5v14",
+  full: "M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15",
+  less: "M9 4.5V9H4.5M19.5 9H15V4.5M15 19.5V15h4.5M4.5 15H9v4.5",
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
   bin: "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 11v5M13.7 11v5",
 } as const;
@@ -713,10 +715,12 @@ type Props = {
   showing: (symbol: string) => void;
   /** The button for a second chart, or on the second chart the one that closes it. */
   split?: { on: boolean; second: boolean; turn: (on: boolean) => void };
+  /** The charts over the whole window. The second of two has no button of its own. */
+  full?: { on: boolean; turn: (on: boolean) => void };
 };
 
 /** A live chart of one stock with its studies, each with its own switch (lib/liveChart/bars.ts and willy.ts say how each is worked out). */
-export default function Pane({ visible, place, asked: wants, first, showing, split }: Props) {
+export default function Pane({ visible, place, asked: wants, first, showing, split, full }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const made = useRef<ReturnType<typeof makeChart> | null>(null);
   const [symbol, setSymbol] = useState(() => asked(place)?.symbol ?? symbolOf(first?.() ?? "") ?? firstSymbol(place));
@@ -975,11 +979,12 @@ export default function Pane({ visible, place, asked: wants, first, showing, spl
         <FramePicker all={arrows} turn={turn} flip={turnBy} pick={pickFrame} />
         {now && <Camera take={take} link={() => `${window.location.origin}/chat?page=${chartPage(symbol, frame)}`} />}
         {now && <Watermark shade={shade} change={changeShade} />}
-        {split && (
-          <div className={s.turn} role="group" aria-label="Two charts">
-            {split.second
+        {(split || full) && (
+          <div className={s.turn} role="group" aria-label="Chart size">
+            {split && (split.second
               ? <button type="button" aria-label="Close this chart" title="Close this chart" onClick={() => split.turn(false)}><Icon name="close" /></button>
-              : <button type="button" aria-pressed={split.on} aria-label="Two stocks side by side" title="Two stocks side by side" onClick={() => split.turn(!split.on)}><Icon name="split" /></button>}
+              : <button type="button" aria-pressed={split.on} aria-label="Two stocks side by side" title="Two stocks side by side" onClick={() => split.turn(!split.on)}><Icon name="split" /></button>)}
+            {full && <button type="button" aria-label={full.on ? "Leave full page" : "Full page"} title={full.on ? "Leave full page (Esc)" : "Full page"} onClick={() => full.turn(!full.on)}><Icon name={full.on ? "less" : "full"} /></button>}
           </div>
         )}
         {now && (
