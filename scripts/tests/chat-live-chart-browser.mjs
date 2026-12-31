@@ -418,7 +418,9 @@ try {
   await frame(page, '2');
 
   // 8. Drawings.
-  const drawn = () => page.evaluate(() => JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}'));
+  const drawn = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}').accounts ?? {})[0]?.lists ?? {});
+  const savedDrawings = () => page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings') ?? '{}').accounts ?? {})[0]?.changes.length === 0);
+  await savedDrawings();
   const place = await page.$eval(`${CHART} canvas`, (e) => { const r = e.closest('[data-live-chart]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   const spot = (x, y) => [place.x + x * place.w, place.y + y * place.h];
   const drag = async (from, to) => {
@@ -430,10 +432,12 @@ try {
   await press('Drawing tools');
   await press('Trend line');
   await drag([0.4, 0.3], [0.6, 0.42]);
+  await savedDrawings();
   await press('Box'); // two clicks
   await page.mouse.click(...spot(0.65, 0.35));
   await page.mouse.move(...spot(0.7, 0.4), { steps: 3 });
   await page.mouse.click(...spot(0.75, 0.45));
+  await savedDrawings();
   await press('Price level');
   await page.mouse.click(...spot(0.3, 0.5));
   let { DFLI: list } = await drawn();
@@ -471,6 +475,7 @@ try {
   await page.waitForFunction((s) => document.querySelector(`${s} [aria-label="Delete all drawings"]`)?.disabled === false, {}, CHART);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-live-price]`);
+  await savedDrawings();
   assert.equal((await drawn()).DFLI.length, 3, 'kept on this device');
 
   // A note: written, left alone by a chart that moves, dragged, edited and kept.
@@ -499,7 +504,7 @@ try {
   await page.keyboard.type(', now under VWAP');
   await shot(page, 'live-chart-note');
   await page.mouse.click(...spot(0.7, 0.6)); // leaving it keeps it
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('liveChart.drawings')).DFLI[3]?.text === 'Failed twice, now under VWAP');
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('liveChart.drawings')).accounts)[0].lists.DFLI[3]?.text === 'Failed twice, now under VWAP');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction((s) => document.querySelector(`${s} [data-note]`)?.textContent === 'Failed twice, now under VWAP', {}, CHART);
   // In another size of window, and beside a second chart, it has the same place in proportion, and comes back to where it was.
@@ -527,6 +532,25 @@ try {
   await press('Delete this drawing');
   await page.waitForFunction((s) => !document.querySelector(`${s} textarea`), {}, CHART);
   assert.deepEqual(await drawn(), drawn4, 'the others are all still there');
+
+  // A fresh device sees the level, and later sees that it was deleted.
+  const freshDevice = async () => {
+    await savedDrawings();
+    await page.evaluate(() => localStorage.clear());
+    const loaded = page.waitForResponse((r) => r.url().includes('/live-chart/drawings?symbols=DFLI') && r.ok());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const { drawings } = await (await loaded).json();
+    await page.waitForSelector(`${CHART} [data-live-price]`);
+    return drawings.DFLI;
+  };
+  assert((await freshDevice()).some(({ id }) => id === level.id));
+  await page.waitForSelector(`${CHART} [data-note]`);
+  assert((await drawn()).DFLI.some(({ id }) => id === level.id));
+  await press('Drawing tools');
+  await press('Delete all drawings');
+  assert.deepEqual((await drawn()).DFLI, []);
+  assert.deepEqual(await freshDevice(), []);
+  assert.deepEqual((await drawn()).DFLI ?? [], []);
   await context.close();
 
   // 9. Members: with the Inner Circle, and with the club alone.

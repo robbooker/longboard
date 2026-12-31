@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MINUTE } from "@/lib/liveChart/bars";
-import { arrowHead, gripAt, indexAt, timeAt, type Drawing, type Note } from "@/lib/liveChart/drawings";
+import { arrowHead, gripAt, indexAt, timeAt, type Change, type Drawing, type Note } from "@/lib/liveChart/drawings";
 
 const OPEN = Date.parse("2026-12-30T14:30:00Z");
 // Three candles, a halt of ten candles, then two more.
@@ -47,68 +47,155 @@ describe("live chart drawings", () => {
   });
 });
 
-describe("live chart drawings kept on the device", () => {
-  let kept: Map<string, string>, full: boolean, other: (event: { key: string | null }) => void;
-  const level = (id: string, price = 4): Drawing => ({ id, kind: "level", a: { t: OPEN, price }, b: { t: OPEN, price } });
+describe("drawings on the account", () => {
   const load = () => (vi.resetModules(), import("@/lib/liveChart/drawings"));
+  const level = (price = 4, id = crypto.randomUUID() as string): Drawing => ({ id, kind: "level", a: { t: OPEN, price }, b: { t: OPEN, price } });
+  const key = "liveChart.drawings";
+  let me: string, kept: string | null, refuse: boolean, full: boolean, server: Record<string, Drawing[]>, sent: Change[][], other: (event: { key: string }) => void;
   beforeEach(() => {
-    kept = new Map();
-    full = false;
-    vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { if (full) throw new Error("full"); kept.set(key, value); } });
+    me = "first"; kept = null; refuse = full = false; server = {}; sent = [];
+    vi.stubGlobal("localStorage", { getItem: () => kept, setItem: (_: string, value: string) => { if (full) throw new Error(); kept = value; } });
     vi.stubGlobal("addEventListener", (_: string, tell: typeof other) => { other = tell; });
     vi.stubGlobal("removeEventListener", vi.fn());
+    vi.stubGlobal("fetch", vi.fn(async (path: string, { body }: { body?: string }) => {
+      if (!body) {
+        const symbols = path.split("=")[1].split(",");
+        return Response.json({ me, drawings: Object.fromEntries(symbols.map((s) => [s, server[s] ?? []])) });
+      }
+      const payload = JSON.parse(body);
+      expect(payload.me).toBe(me);
+      sent.push(payload.changes);
+      if (refuse) return Response.json({ me, error: "full" }, { status: 409 });
+      for (const { symbol, id, drawing } of payload.changes) {
+        const list = server[symbol] ??= [], i = list.findIndex((one) => one.id === id);
+        if (drawing) list[i < 0 ? list.length : i] = drawing;
+        else if (i >= 0) list.splice(i, 1);
+      }
+      return Response.json({ me });
+    }));
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("keeps each stock's own, steps back through changes, and reads them again later", async () => {
-    let store = await load();
-    const heard: (string | null)[] = [];
-    const deaf = store.hearDrawings((symbol) => heard.push(symbol));
-    store.changeDrawings("DFLI", [level("one")]);
-    store.changeDrawings("DFLI", [level("one"), level("two")]);
-    store.changeDrawings("AAPL", [level("three")]);
-    store.changeDrawings("DFLI", []);
-    expect([store.drawingsOf("DFLI"), store.canUndo("DFLI")]).toEqual([[], true]);
-    store.undoDrawings("DFLI");
-    expect(store.drawingsOf("DFLI").map(({ id }) => id)).toEqual(["one", "two"]);
-    deaf();
-    store.undoDrawings("AAPL");
-    store.undoDrawings("AAPL"); // nothing left to undo
-    expect(heard).toEqual(["DFLI", "DFLI", "AAPL", "DFLI", "DFLI"]);
-    store = await load();
-    expect(store.drawingsOf("DFLI").map(({ id }) => id)).toEqual(["one", "two"]);
-    expect([store.drawingsOf("AAPL"), store.canUndo("DFLI")]).toEqual([[], false]);
+  it("moves old notes and shapes once, including unseen stocks, and keeps their new ids after a refusal", async () => {
+    const note: Note = { id: "old", kind: "text", text: "Watch VWAP", x: 412, y: 90.5, w: 280 };
+    const one = level();
+    kept = JSON.stringify({ DFLI: [one, note, { ...note, x: -4 }, null, { ...note, w: undefined }], SPY: [level(2, "old")] });
+    refuse = true;
+    let chart = await load();
+    await chart.syncDrawings("DFLI");
+    const id = chart.drawingsOf("DFLI")[1].id;
+    expect(chart.uuid(id)).toBe(true);
+    expect(chart.drawingsOf("DFLI")).toEqual([one, { ...note, id }]);
+    const spy = chart.drawingsOf("SPY");
+    expect(chart.uuid(spy[0].id)).toBe(true);
+    chart = await load();
+    expect(chart.drawingsOf("DFLI")).toEqual([]);
+    refuse = false;
+    await chart.syncDrawings("DFLI");
+    expect(server).toEqual({ DFLI: [one, { ...note, id }], SPY: spy });
+    sent = [];
+    await chart.syncDrawings("DFLI");
+    expect(sent).toEqual([]);
   });
 
-  it("takes another tab's changes, and does not step back over them", async () => {
-    const store = await load();
-    const heard: (string | null)[] = [];
-    store.hearDrawings((symbol) => heard.push(symbol));
-    store.changeDrawings("DFLI", [level("mine")]);
-    kept.set("liveChart.drawings", JSON.stringify({ DFLI: [level("theirs")] }));
-    other({ key: "something else" });
-    expect(store.drawingsOf("DFLI")[0].id).toBe("mine");
-    other({ key: "liveChart.drawings" });
-    expect([store.drawingsOf("DFLI")[0].id, store.canUndo("DFLI"), heard]).toEqual(["theirs", false, ["DFLI", null]]);
+  it("overlays just the last edit and removal, preserving another device's additions", async () => {
+    const a = level(), b = level(), c = level(), moved = level(8, a.id);
+    server.DFLI = [a, b];
+    const chart = await load();
+    await chart.syncDrawings("DFLI");
+    refuse = true;
+    chart.changeDrawings("DFLI", [level(6, a.id), b]);
+    chart.changeDrawings("DFLI", [moved]);
+    await chart.syncDrawings("DFLI");
+    expect(chart.drawingsOf("DFLI")).toEqual([moved]);
+    server.DFLI.push(c);
+    refuse = false;
+    sent = [];
+    await chart.syncDrawings("DFLI");
+    expect(sent).toEqual([[{ symbol: "DFLI", id: b.id, drawing: null }, { symbol: "DFLI", id: a.id, drawing: moved }]]);
+    expect(chart.drawingsOf("DFLI")).toEqual([moved, c]);
+    expect(chart.canUndo("DFLI")).toBe(false);
   });
 
-  it("keeps notes beside the shapes, each at its place in pixels", async () => {
-    const note = (id: string, x: number, y: number): Note => ({ id, kind: "text", text: "Watch VWAP", x, y, w: 280 });
-    kept.set("liveChart.drawings", JSON.stringify({ DFLI: [level("one"), note("two", 412, 90.5), note("out", -4, 20), { ...note("no width", 5, 5), w: undefined }, { ...note("none", 0, 0), y: null }, { ...note("wordless", 0, 0), text: 4 }] }));
-    const store = await load();
-    expect(store.drawingsOf("DFLI").map(({ id }) => id)).toEqual(["one", "two"]);
-    expect([store.drawingsOf("DFLI").filter(store.isShape).length, store.drawingsOf("DFLI").filter(store.isNote)]).toEqual([1, [note("two", 412, 90.5)]]);
+  it("never shows or sends someone else's waiting work and recovers it when they return", async () => {
+    const a = level(), b = level();
+    let chart = await load();
+    refuse = true;
+    chart.changeDrawings("SPY", [a]);
+    await chart.syncDrawings("SPY");
+    me = "second"; refuse = false; sent = [];
+    chart = await load();
+    await chart.syncDrawings("SPY");
+    expect([sent, chart.drawingsOf("SPY")]).toEqual([[], []]);
+    chart.changeDrawings("SPY", [b]);
+    await chart.syncDrawings("SPY");
+    expect(server.SPY).toEqual([b]);
+    me = "first"; server = {};
+    await chart.syncDrawings("SPY");
+    expect(server.SPY).toEqual([a]);
+    expect(chart.canUndo("SPY")).toBe(false);
   });
 
-  it("leaves out what is not a drawing, and goes on without storage", async () => {
-    kept.set("liveChart.drawings", JSON.stringify({ DFLI: [level("good"), { id: "bad", kind: "circle" }, null, { ...level("worse"), a: { t: "x" } }] }));
-    let store = await load();
-    expect(store.drawingsOf("DFLI").map(({ id }) => id)).toEqual(["good"]);
-    kept.set("liveChart.drawings", "not json");
+  it("undo survives a round trip and a full device, and sends a deletion", async () => {
     full = true;
-    store = await load();
-    expect(store.drawingsOf("DFLI")).toEqual([]);
-    store.changeDrawings("DFLI", [level("here")]);
-    expect(store.drawingsOf("DFLI").map(({ id }) => id)).toEqual(["here"]);
+    const chart = await load(), a = level();
+    await chart.syncDrawings("SPY");
+    chart.changeDrawings("SPY", [a]);
+    expect(chart.drawingsOf("SPY")).toEqual([a]);
+    await chart.syncDrawings("SPY");
+    expect(chart.canUndo("SPY")).toBe(true);
+    chart.undoDrawings("SPY");
+    await chart.syncDrawings("SPY");
+    expect([server.SPY, chart.drawingsOf("SPY"), kept]).toEqual([[], [], null]);
+  });
+
+  it("does not acknowledge a later move while saving the first one", async () => {
+    const chart = await load(), a = level(), moved = level(9, a.id);
+    await chart.syncDrawings("SPY");
+    const send = vi.mocked(fetch).getMockImplementation()!;
+    let move = true;
+    vi.mocked(fetch).mockImplementation(async (path, options) => {
+      if (move && options?.body) {
+        move = false;
+        chart.changeDrawings("SPY", [moved]);
+      }
+      return send(path, options);
+    });
+    chart.changeDrawings("SPY", [a]);
+    await chart.syncDrawings("SPY");
+    await chart.syncDrawings("SPY");
+    expect(sent.map(([one]) => one.drawing)).toEqual([a, moved]);
+    expect(server.SPY).toEqual([moved]);
+  });
+
+  it("retries an interrupted migration in batches even when another stock is open", async () => {
+    const list = Array.from({ length: 205 }, () => level());
+    kept = JSON.stringify({ SPY: list });
+    const chart = await load();
+    const send = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (path, options) => {
+      if (options?.body && sent.length === 1) throw new Error("offline");
+      return send(path, options);
+    });
+    await chart.syncDrawings("DFLI");
+    expect(server.SPY).toHaveLength(100);
+    vi.mocked(fetch).mockImplementation(send);
+    const reopened = await load();
+    await reopened.syncDrawings("DFLI");
+    expect(sent.map((batch) => batch.length)).toEqual([100, 100, 5]);
+    expect(server.SPY).toEqual(list);
+  });
+
+  it("takes another tab's changes without stepping back over them", async () => {
+    const chart = await load(), hear = vi.fn(), b = level();
+    await chart.syncDrawings("SPY");
+    const deaf = chart.hearDrawings(hear);
+    chart.changeDrawings("SPY", [level()]);
+    await chart.syncDrawings("SPY");
+    kept = JSON.stringify({ accounts: { first: { lists: { SPY: [b] }, changes: [] } } });
+    other({ key });
+    expect([chart.drawingsOf("SPY"), chart.canUndo("SPY")]).toEqual([[b], false]);
+    expect(hear).toHaveBeenLastCalledWith(null);
+    deaf();
   });
 });
