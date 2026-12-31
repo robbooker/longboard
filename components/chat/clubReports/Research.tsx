@@ -34,7 +34,7 @@ export default function Research({ page, admin, openPage }: Props) {
   });
   if (report)
     return (
-      <Report slug={report.slug}>
+      <Report name={report.slug} url={"/api/chat/club/reports/" + report.slug} messages={MESSAGES}>
         <a className={s.back} {...link(RESEARCH_PAGE)} data-research-back>
           ← Research
         </a>
@@ -76,7 +76,18 @@ const MESSAGES: Record<number, string> = {
   404: "This report is not available.",
 };
 
-function Report({ slug, children }: { slug: string; children: ReactNode }) {
+type ReportProps = {
+  /** The page's own name, on its outer box. */
+  name: string;
+  /** Answers { markdown, charts }. */
+  url: string;
+  /** What to say for a status that trying again will not change. */
+  messages: Record<number, string>;
+  children: ReactNode;
+};
+
+/** One long read, fetched from `url`: a Research report, or an issue of Big Trades. */
+export function Report({ name, url, messages, children }: ReportProps) {
   const [report, setReport] = useState<{ markdown: string; charts: ReportData } | null>(null);
   const [failed, setFailed] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -87,16 +98,16 @@ function Report({ slug, children }: { slug: string; children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     setFailed("");
-    fetch("/api/chat/club/reports/" + slug, { cache: "no-store", signal: controller.signal })
+    fetch(url, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (response.ok) setReport(await response.json());
-        else setFailed(MESSAGES[response.status] ?? "Could not open the report.");
+        else setFailed(messages[response.status] ?? "Could not open the report.");
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed("Could not open the report.");
       });
     return () => controller.abort();
-  }, [slug, attempt]);
+  }, [url, messages, attempt]);
   // Only this page scrolls, never the chat around it, and the address keeps the report's own link.
   const show = (target: HTMLElement, gap: number) => {
     const page = box.current!;
@@ -114,14 +125,14 @@ function Report({ slug, children }: { slug: string; children: ReactNode }) {
     show(target, 20);
   };
   return (
-    <div className={s.page} ref={box} tabIndex={-1} onClick={jump} data-research={slug}>
+    <div className={s.page} ref={box} tabIndex={-1} onClick={jump} data-research={name}>
       {children}
       {report ? (
         parseReport(report.markdown, report.charts)
       ) : failed ? (
         <p role="alert">
           {failed}{" "}
-          {!Object.values(MESSAGES).includes(failed) && (
+          {!Object.values(messages).includes(failed) && (
             <button type="button" className={s.toggle} onClick={() => setAttempt((value) => value + 1)}>
               Try again
             </button>
