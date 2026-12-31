@@ -1,7 +1,7 @@
 import { etDay, monthlyPivots, type MissedPivot } from "@/lib/monthlyPivots";
 import { loadPivotHourBars } from "@/lib/pivotHistoryServer";
-import { polygonAggsAll } from "@/lib/polygon/client";
-import { easternMinute, joined, MINUTE, toRow, type BarRow, type Frame, type History, type Today } from "./bars";
+import { polygonAggsAll, polygonGet } from "@/lib/polygon/client";
+import { afterSplit, easternMinute, joined, MINUTE, toRow, type BarRow, type Frame, type History, type Today } from "./bars";
 
 const DAY = 24 * 60 * MINUTE;
 /**
@@ -13,11 +13,20 @@ const DAYS_BACK = { 1: 10, 2: 30, 5: 60, 15: 150, 30: 240, 60: 365 } as const;
 const PIVOT_DAYS_BACK = 1130;
 
 type Hours = { pivot: number | null; missed: MissedPivot[]; candles: Record<60 | 240, BarRow[]> };
-type Past = { day: string; hours: Promise<Hours>; candles: Map<Frame, Promise<BarRow[]>> };
-// What came before today does not change during the day, so one read serves every open and reopen.
+type Past = { day: string; at: number; hours: Promise<Hours>; candles: Map<Frame, Promise<BarRow[]>> };
+// What came before today does not change during the day, so one read serves every open and reopen. Only on
+// the day of a split it does: the provider puts the days before in the new shares some time that morning.
 const kept = new Map<string, Past>();
 /** Stocks kept at once: the one read longest ago goes first. */
 const KEEP = 30;
+const SPLIT_KEEP_MS = 5 * MINUTE;
+/** `yes` once the provider said so. A no is asked again after a while: a split can be listed late. */
+type Split = { answer: Promise<boolean>; at: number; yes?: boolean };
+const NO_SPLIT_MS = 10 * MINUTE;
+const splits = new Map<string, Split>();
+const SPLITS_KEPT = 500;
+/** The chart does not wait longer than this to hear of a split: the next read, a minute later, has it. */
+const SPLIT_WAIT_MS = 2_000;
 
 const shift = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 
@@ -31,8 +40,8 @@ async function readHours(symbol: string, day: string): Promise<Hours> {
 
 function pastOf(symbol: string, day: string): Past {
   const known = kept.get(symbol);
-  if (known?.day === day) return known;
-  const past: Past = { day, hours: readHours(symbol, day), candles: new Map() };
+  if (known?.day === day && !(splits.get(`${symbol} ${day}`)?.yes && Date.now() - known.at >= SPLIT_KEEP_MS)) return known;
+  const past: Past = { day, at: Date.now(), hours: readHours(symbol, day), candles: new Map() };
   kept.delete(symbol);
   kept.set(symbol, past);
   if (kept.size > KEEP) kept.delete(kept.keys().next().value!);
@@ -52,13 +61,30 @@ function candlesBefore(symbol: string, frame: Frame, { day, hours, candles }: Pa
   return read;
 }
 
+/** Whether a split of this stock takes effect today. Not known is no: it is asked again next time. */
+function splitToday(symbol: string, day: string): Promise<boolean> {
+  const name = `${symbol} ${day}`, known = splits.get(name);
+  // One that is still being asked is not waited for twice.
+  if (known && known.yes === undefined) return Promise.resolve(false);
+  if (known?.yes || (known && Date.now() - known.at < NO_SPLIT_MS)) return known.answer;
+  const asked: Split = { at: Date.now(), answer: polygonGet<{ results?: unknown[] }>(`/v3/reference/splits?ticker=${encodeURIComponent(symbol)}&execution_date=${day}&limit=1`).then(({ results }) => (asked.yes = !!results?.length)).catch(() => {
+    if (splits.get(name) === asked) splits.delete(name);
+    return false;
+  }) };
+  if (splits.size >= SPLITS_KEPT) splits.clear();
+  splits.set(name, asked);
+  return asked.answer;
+}
+
 /** Everyone who asks for a stock's minutes within this time gets the same answer: they all ask at once when the prices come back after a failure. */
 const SHARED_MS = 2_000;
 const shared = new Map<string, { at: number; data: Promise<Today> }>();
 
 async function readToday(symbol: string, now: number): Promise<Today> {
   const day = etDay(now);
-  return { day, now, minutes: (await polygonAggsAll(symbol, 1, "minute", day, day)).map(toRow) };
+  const [bars, split] = await Promise.all([polygonAggsAll(symbol, 1, "minute", day, day), Promise.race([splitToday(symbol, day), new Promise<false>((no) => { setTimeout(no, SPLIT_WAIT_MS, false); })])]);
+  const minutes = bars.map(toRow), before = split ? (await pastOf(symbol, day).hours).candles[60].at(-1)?.[4] : undefined;
+  return before ? { day, now, minutes: afterSplit(minutes, before), split: before } : { day, now, minutes };
 }
 
 export function loadToday(symbol: string): Promise<Today> {

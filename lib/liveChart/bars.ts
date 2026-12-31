@@ -22,6 +22,17 @@ export function symbolOf(text: string): string | null {
   return /^[A-Z]{1,6}(\.[A-Z]{1,3})?$/.test(symbol) ? symbol : null;
 }
 export const MINUTE = 60_000;
+/**
+ * On the day of a split the provider's first price can be neither the old one nor the new one (OMSW, Dec 31 2026:
+ * 0.32 between 1.40 and 1.62). A first minute that opens there starts at its close instead, and one without a trade is left out.
+ */
+export function afterSplit(rows: BarRow[], before: number): BarRow[] {
+  if (!rows.length) return rows;
+  const [[t, o, h, l, c, v], ...rest] = rows;
+  if (farApart(c, before)) return v > 0 ? rows : afterSplit(rest, before);
+  if (!farApart(o, before)) return rows;
+  return [[t, c, farApart(h, before) ? c : h, farApart(l, before) ? c : l, c, v], ...rest];
+}
 /** How long a candle can be, in minutes. A 4-hour one starts at 4 AM, 8 AM, noon and 4 PM in New York. */
 export const FRAMES = [1, 2, 5, 15, 30, 60, 240] as const;
 export type Frame = (typeof FRAMES)[number];
@@ -33,7 +44,12 @@ export const FIRST_FRAMES: readonly [Frame, Frame] = [2, 240];
 export const SMA_LENGTH = 200;
 export const EMA_LENGTH = 9;
 
-export type Today = { day: string; now: number; minutes: BarRow[] };
+/** `split`: on the day a split takes effect, the last close before it, in the new shares. */
+export type Today = { day: string; now: number; minutes: BarRow[]; split?: number };
+/** Whether two prices are at least twice apart, either way. */
+const farApart = (a: number, b: number) => Math.max(a / b, b / a) >= 2;
+/** Whether finished candles are still in the shares from before today's split. */
+export const inOldShares = (past: readonly { c: number }[] | undefined, { split }: Today) => !!split && !!past?.length && Math.abs(past[past.length - 1].c / split - 1) > 0.1;
 /** `candles` are the finished days', in the `frame` asked for. */
 export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; candles: BarRow[] };
 export type FeedMessage = { type: "price"; t: number; price: number } | { type: "minute"; bar: BarRow } | { type: "feed"; up: boolean };
@@ -78,8 +94,10 @@ export function addRows(minutes: Minutes, rows: BarRow[], now: number) {
 }
 
 /** Everything the server has for today. A minute it still does not have after a while was never traded, only priced: it goes. */
-export function reconcile(minutes: Minutes, { minutes: rows, now }: Today) {
+export function reconcile(minutes: Minutes, { minutes: rows, now, split }: Today) {
   addRows(minutes, rows, now);
+  // What the provider said before the first real minute of a split day.
+  if (split && rows.length) for (const t of [...minutes.keys()]) if (t < rows[0][0]) minutes.delete(t);
   for (const bar of [...minutes.values()]) if (!bar.done && bar.t + 3 * MINUTE < now) minutes.delete(bar.t);
 }
 
