@@ -26,6 +26,8 @@ const SPLIT_KEEP_MS = 5 * MINUTE;
 type Split = { answer: Promise<boolean>; yes?: boolean };
 const splits = new Map<string, Split>();
 const SPLITS_KEPT = 500;
+/** The chart does not wait longer than this to hear of a split: the next read, a minute later, has it. */
+const SPLIT_WAIT_MS = 2_000;
 
 const shift = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 
@@ -95,7 +97,7 @@ const shared = new Map<string, { at: number; data: Promise<Today> }>();
 
 async function readToday(symbol: string, now: number): Promise<Today> {
   const day = etDay(now);
-  const [bars, split] = await Promise.all([polygonAggsAll(symbol, 1, "minute", day, day), splitToday(symbol, day)]);
+  const [bars, split] = await Promise.all([polygonAggsAll(symbol, 1, "minute", day, day), Promise.race([splitToday(symbol, day), new Promise<false>((no) => { setTimeout(no, SPLIT_WAIT_MS, false); })])]);
   const minutes = bars.map(toRow), before = split ? (await pastOf(symbol, day).hours).candles[60].at(-1)?.[4] : undefined;
   return before ? { day, now, minutes: afterSplit(minutes, before), split: before } : { day, now, minutes };
 }
