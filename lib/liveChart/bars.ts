@@ -12,7 +12,10 @@ export type Bar = { t: number; o: number; h: number; l: number; c: number; v: nu
 export type BarRow = [number, number, number, number, number, number];
 /** A minute still being built from prices has no volume yet and is replaced by the finished one. */
 export type Minutes = Map<number, Bar & { done: boolean }>;
-export type Candle = Bar & Willy & { sma: number | null; vwap: number | null; ema: number | null };
+/** `daily` is the daily chart's 200 SMA, which only a 4-hour candle carries. */
+export type Candle = Bar & Willy & { sma: number | null; vwap: number | null; ema: number | null; daily: number | null };
+/** A finished day: its start in UTC milliseconds and its official close. */
+export type DayClose = [t: number, close: number];
 
 /** The stock a chart opens on until another is chosen. */
 export const SYMBOL = "DFLI";
@@ -35,7 +38,7 @@ export const EMA_LENGTH = 9;
 
 export type Today = { day: string; now: number; minutes: BarRow[] };
 /** `candles` are the finished days', in the `frame` asked for. */
-export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; candles: BarRow[] };
+export type History = Today & { symbol: string; frame: Frame; pivot: number | null; missed: MissedPivot[]; candles: BarRow[]; /** With 4-hour candles only. */ days?: DayClose[] };
 export type FeedMessage = { type: "price"; t: number; price: number } | { type: "minute"; bar: BarRow } | { type: "feed"; up: boolean };
 
 export const toRow = (b: Bar): BarRow => [b.t, b.o, b.h, b.l, b.c, b.v];
@@ -132,14 +135,39 @@ export function withStudies(bars: Bar[], finished = true): Candle[] {
     return { sma: i >= SMA_LENGTH - 1 ? sum / SMA_LENGTH : null, vwap: volume > 0 ? value / volume : null, ema: i >= EMA_LENGTH - 1 ? ema : null };
   });
   const willy = willyOf(bars, lines.map((line) => line.sma), tradingDay, finished);
-  return bars.map((bar, i) => ({ ...bar, ...lines[i], ...willy[i] }));
+  return bars.map((bar, i) => ({ ...bar, ...lines[i], daily: null, ...willy[i] }));
+}
+
+/**
+ * The daily chart's 200 SMA at each candle, as the daily chart had it then: until the market opens it is
+ * yesterday's; during the day the price so far stands in for the day's close; from 4 PM it is the day's own.
+ */
+export function withDaily(candles: Candle[], days: DayClose[]): Candle[] {
+  const sums = [0], dates: number[] = [];
+  for (const [t, close] of days) {
+    dates.push(easternDay(t));
+    sums.push(sums[sums.length - 1] + close);
+  }
+  /** The closes from `from` up to `to`, added up. */
+  const between = (from: number, to: number) => sums[to] - sums[from];
+  let before = 0, regular: { day: number; close: number } | null = null;
+  return candles.map((candle) => {
+    const day = easternDay(candle.t), minute = easternMinute(candle.t);
+    while (before < dates.length && dates[before] < day) before++;
+    let close: number | null = null;
+    if (minute >= 960) close = dates[before] === day ? days[before][1] : regular?.day === day ? regular.close : null;
+    else if (minute + 240 > 570) regular = { day, close: (close = candle.c) };
+    const needed = close === null ? SMA_LENGTH : SMA_LENGTH - 1;
+    return { ...candle, daily: before < needed ? null : (between(before - needed, before) + (close ?? 0)) / SMA_LENGTH };
+  });
 }
 
 /** Today's candles with their studies, which still reach back into the days before. */
-export function todayWithStudies(past: Bar[], minutes: Minutes, frame: Frame = 2): Candle[] {
+export function todayWithStudies(past: Bar[], minutes: Minutes, frame: Frame = 2, days: DayClose[] = []): Candle[] {
   const before = past.slice(-(SMA_LENGTH - 1 + WILLY_WARMUP));
   const today = candlesOf(minutes, frame);
   const last = today[today.length - 1];
   const finished = !!last && !!minutes.get(last.t + (frame - 1) * MINUTE)?.done;
-  return withStudies([...before, ...today], finished).slice(before.length);
+  const candles = withStudies([...before, ...today], finished).slice(before.length);
+  return frame === 240 ? withDaily(candles, days) : candles;
 }

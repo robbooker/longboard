@@ -291,6 +291,7 @@ try {
   await press('Next chart: 4 hour');
   await frame(page, '240');
   assert.equal(await page.$(`${CHART} [data-line="vwap"]`), null, 'no VWAP on 4-hour candles');
+  assert(Math.abs((await values(page)).daily - 2.8) < 0.01, 'the daily 200 SMA is there instead');
   assert(await painted(page, 'up') > 20, 'the 4-hour candles are drawn');
   await shot(page, 'live-chart-4-hour');
   await press('4 hour candles, change the time frame');
@@ -298,8 +299,32 @@ try {
   await frame(page, '15');
   await press('Chart before: 2 min');
   await frame(page, '2');
+  assert.equal(await page.$(`${CHART} [data-line="daily"]`), null, 'only on 4-hour candles');
+  // The watermark: fainter or darker, down to none, and remembered.
+  const marked = () => page.evaluate((s) => {
+    const c = [...document.querySelectorAll(`${s} [data-part="over"]`)][0].parentElement.querySelector('canvas');
+    return [...document.querySelectorAll(`${s} canvas`)].reduce((sum, one) => (one.width > c.width / 2 ? sum + one.toDataURL().length : sum), 0);
+  }, CHART);
+  const shade = async (key) => {
+    await press('Watermark shade');
+    await page.focus(`${CHART} input[type="range"]`);
+    await page.keyboard.press(key);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const at = await page.$eval(`${CHART} input[type="range"]`, (e) => e.value);
+    if (key === 'End') await shot(page, 'live-chart-watermark');
+    await press('Watermark shade');
+    return at;
+  };
+  assert.equal(await shade('Home'), '0');
+  const bare = await marked();
+  assert.equal(await shade('End'), '100');
+  assert.notEqual(await marked(), bare, 'the watermark is drawn');
+  assert.equal(await shade('ArrowLeft'), '99');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-live-price]`);
+  await press('Watermark shade');
+  assert.equal(await page.$eval(`${CHART} input[type="range"]`, (e) => e.value), '99', 'the shade was kept');
+  await press('Watermark shade');
   await press('Next chart: 15 min'); // the second chart was kept
   await frame(page, '15');
   await camera();

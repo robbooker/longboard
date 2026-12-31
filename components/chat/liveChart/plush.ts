@@ -6,22 +6,24 @@
 // Every mark is drawn where its number says: nothing is smoothed, and a wick always runs from the
 // body to the high and the low. A study that is switched off is not drawn and does not move the scale.
 import type { CustomData, CustomSeriesOptions, CustomSeriesPricePlotValues, CustomSeriesWhitespaceData, ICustomSeriesPaneRenderer, ICustomSeriesPaneView, PaneRendererCustomData, Time } from "lightweight-charts";
-import { easternClock, easternDay, easternMinute, type Candle, type Frame } from "@/lib/liveChart/bars";
+import { easternClock, easternDay, easternMinute, frameName, type Candle, type Frame } from "@/lib/liveChart/bars";
 import { BIG_VOLUME, FLOOR, SURFACE, type WillyMark } from "@/lib/liveChart/willy";
 import type { MissedPivot } from "@/lib/monthlyPivots";
 
 export type Rgb = readonly [number, number, number];
 export type Item = CustomData<Time> & { candle: Candle };
-export const STUDIES = ["vwap", "sma", "ema", "pivot", "missed", "willy", "volume"] as const;
+export const STUDIES = ["vwap", "sma", "daily", "ema", "pivot", "missed", "willy", "volume"] as const;
 export type Study = (typeof STUDIES)[number];
 /** Where things ended up, in pixels from the pane's top left, for what floats over the drawing. */
 export type Placed = { x: number | null; price: number | null; pivot: number | null; space: number; width: number; height: number };
 export type Scene = {
-  colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "vwap" | "ema" | "breach" | "deep" | "day" | "draw", Rgb>;
+  colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "daily" | "vwap" | "ema" | "breach" | "deep" | "day" | "draw", Rgb>;
   dark: boolean;
   font: string;
   fontSize: number;
   digits: number;
+  /** The name written faintly behind everything, and how strong it is: 0 (none) to 1. */
+  watermark: { symbol: string; shade: number };
   on: Record<Study, boolean>;
   frame: Frame;
   pivot: number | null;
@@ -75,7 +77,7 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     if (!visibleRange || visibleRange.to <= visibleRange.from) return;
     const { from, to } = visibleRange;
     const { on } = scene;
-    const { up, down, text, back, muted, sma, vwap, ema, breach, deep, day } = scene.colors;
+    const { up, down, text, back, muted, sma, daily, vwap, ema, breach, deep, day } = scene.colors;
     const candle = (i: number) => bars[i].originalData.candle;
     const first = bars[from].x;
     const X = (i: number) => Math.round((first + (i - from) * barSpacing) * rx);
@@ -98,6 +100,25 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       }
       return low === 0 ? 0 : Math.max(0, X(low) - half);
     };
+
+    // The watermark: the symbol, and under it the time frame, in the middle of the room the candles have.
+    if (scene.watermark.shade > 0) {
+      const { symbol, shade } = scene.watermark, room = ground - ceiling;
+      const face = (weight: number, size: number) => { ctx.font = `${weight} ${size}px ${scene.font}`; };
+      face(750, 100);
+      const size = Math.min(room * 0.4, 170 * ry, (W * 0.62 * 100) / ctx.measureText(symbol).width);
+      if (size >= 12 * ry) {
+        ctx.save();
+        ctx.fillStyle = rgba(text, shade * 0.4);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        face(750, size);
+        ctx.fillText(symbol, W / 2, ceiling + room / 2 - size * 0.14);
+        face(600, size * 0.27);
+        ctx.fillText(frameName(scene.frame), W / 2, ceiling + room / 2 + size * 0.5);
+        ctx.restore();
+      }
+    }
 
     // The hours outside 9:30 to 4, each with its name, and a fine line where one day ends.
     const haze = ctx.createLinearGradient(0, 0, 0, H);
@@ -262,6 +283,20 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       ctx.stroke(path);
     };
     if (on.sma) study(trace((c) => c.sma, price), sma);
+    if (on.daily) {
+      study(trace((c) => c.daily, price), daily);
+      // Often far from the candles: when it is out of sight, its place is named at the edge it is beyond.
+      const value = candle(to - 1).daily, y = value === null ? null : price(value);
+      if (value !== null && y !== null && (y < ceiling || y > ground)) {
+        const row = (scene.fontSize + 6) * ry;
+        ctx.font = small;
+        ctx.textAlign = "right";
+        ctx.textBaseline = y < ceiling ? "top" : "bottom";
+        ctx.fillStyle = rgba(daily);
+        ctx.fillText(`${y < ceiling ? "↑" : "↓"} Daily 200 SMA  ${value.toFixed(scene.digits)}`, W - 8 * rx, y < ceiling ? ceiling + row : ground - 6 * ry - row);
+        ctx.textAlign = "left";
+      }
+    }
     if (on.vwap) study(trace((c) => c.vwap, price, true), vwap);
     // The 9 EMA runs through the candles, so it is one fine line under them.
     if (on.ema) {

@@ -2,7 +2,7 @@
    solid panels and pills floating over it. Everything follows the look's own --chat-* colors and
    the chart's own box (a container), so one set of rules serves a page, a card and a phone. */
 .chart {
-  --sma: #2563eb; --vwap: #c026d3; --breach: #0b8a9e; --deep: #d6336c; --day: #b45309; --draw: #ea580c;
+  --sma: #2563eb; --daily: #6d28d9; --vwap: #c026d3; --breach: #0b8a9e; --deep: #d6336c; --day: #b45309; --draw: #ea580c;
   --panel: var(--chat-panel, var(--chat-bg));
   --edge: var(--chat-line, color-mix(in srgb, var(--chat-text) 14%, transparent));
   --float: 0 1px 2px color-mix(in srgb, var(--chat-shadow, #000) 60%, transparent), 0 12px 28px -12px var(--chat-shadow, rgba(0, 0, 0, 0.28));
@@ -15,7 +15,7 @@
   font-variant-numeric: tabular-nums; container-type: size; -webkit-tap-highlight-color: transparent;
 }
 /* Set by the chart when the look's own background is dark, whichever look or palette that is. */
-.chart[data-dark] { --sma: #60a5fa; --vwap: #e879f9; --breach: #2cc7da; --deep: #f472a0; --day: #fbbf24; --draw: #fb923c; }
+.chart[data-dark] { --sma: #60a5fa; --daily: #c4b5fd; --vwap: #e879f9; --breach: #2cc7da; --deep: #f472a0; --day: #fbbf24; --draw: #fb923c; }
 .plot, .box, .over { position: absolute; inset: 0; }
 .box:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: -3px; }
 /* The chart on show stays, faded, until the one asked for is here. */
@@ -114,6 +114,11 @@
 }
 .chart .turn .frames button { justify-content: flex-start; padding: 0 14px; font-size: calc(14px * var(--chat-text-scale, 1)); font-weight: 550; }
 .chart .turn .frames button[aria-pressed="true"] { background: var(--chat-text); color: var(--chat-bg); }
+/* How strong the watermark is: a slider from nothing to dark. */
+.shade { display: grid; gap: 4px; width: 200px; padding: 8px 10px 4px; font-size: calc(13px * var(--chat-text-scale, 1)); font-weight: 600; }
+.shade input { width: 100%; height: 32px; margin: 0; accent-color: var(--chat-palm, currentColor); cursor: pointer; }
+.shade span { display: flex; justify-content: space-between; color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 500; }
+.shade b { font-weight: inherit; }
 /* The drawing tools: a pencil, which opens the rest beside it. */
 .draw { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 14px; pointer-events: auto; margin-right: auto; }
 .chart .draw button { position: relative; min-width: 30px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 10px; background: none; box-shadow: none; }
@@ -152,6 +157,7 @@
 .chip[aria-pressed="false"] i { color: var(--chat-muted); opacity: 0.6; }
 .chip[data-study="vwap"] i, .plot [data-color="vwap"] { color: var(--vwap); }
 .chip[data-study="sma"] i, .plot [data-color="sma"] { color: var(--sma); }
+.chip[data-study="daily"] i, .plot [data-color="daily"] { color: var(--daily); }
 .chip[data-study="ema"] i { color: var(--chat-text); height: 2px; }
 .chip[data-study="pivot"] i { color: var(--chat-text); background: radial-gradient(circle, currentColor 1.6px, transparent 2px) 0 50% / 6px 4px repeat-x; }
 .chip[data-study="missed"] i { color: var(--chat-muted); height: 2px; background: linear-gradient(90deg, currentColor 6px, transparent 6px 10px, currentColor 10px); }

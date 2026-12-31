@@ -1,5 +1,5 @@
 "use client";
-import { addPrice, addRows, easternDay, fromRow, reconcile, tradingHours, withStudies, type BarRow, type Candle, type FeedMessage, type Frame, type History, type Minutes, type Today } from "./bars";
+import { addPrice, addRows, easternDay, fromRow, reconcile, tradingHours, withDaily, withStudies, type BarRow, type Candle, type DayClose, type FeedMessage, type Frame, type History, type Minutes, type Today } from "./bars";
 
 const PATH = "/api/chat/live-chart";
 /** Finished minutes are read again this often: it corrects the ones built from prices, and keeps the chart going without the stream. */
@@ -17,7 +17,7 @@ const QUIET_MS = 30_000;
 /** A stream that has just opened gets this long to bring its first price. */
 const SETTLE_MS = 8_000;
 
-export type Chart = { history: Omit<History, "candles" | "frame">; /** The candle length being drawn. */ frame: Frame; past: Candle[]; minutes: Minutes };
+export type Chart = { history: Omit<History, "candles" | "frame" | "days">; /** The candle length being drawn. */ frame: Frame; past: Candle[]; minutes: Minutes; /** The closes behind the daily 200 SMA, once the 4-hour chart was asked for. */ days: DayClose[] };
 /** "live" only while prices are really arriving. `at` is in the minute of the last price. */
 export type Status = { state: "closed" | "connecting" | "reconnecting" | "quiet" | "live"; at: number | null };
 type Handlers = {
@@ -40,6 +40,7 @@ export function watchChart(symbol: string, first: Frame, on: Handlers): Watch {
   let frame = first;
   /** Today's chart has the days before it once for each candle length that was looked at. */
   const pasts = new Map<Frame, Candle[]>();
+  let closes: DayClose[] = [];
   // Prices that arrive while the bars are still loading are kept.
   let minutes: Minutes = new Map();
   let source: EventSource | null = null;
@@ -93,14 +94,16 @@ export function watchChart(symbol: string, first: Frame, on: Handlers): Watch {
         pasts.clear();
       }
       if (!chart || !pasts.has(frame)) {
-        const { candles, frame: length, ...history } = await get<History>(`${PATH}?${of}&frame=${frame}`);
+        const { candles, frame: length, days, ...history } = await get<History>(`${PATH}?${of}&frame=${frame}`);
         if (chart && history.day !== chart.history.day) pasts.clear();
         // On a new day yesterday's minutes are among the past candles; what came since stays.
         minutes = new Map([...minutes].filter(([t]) => easternDay(t) === easternDay(history.now)));
-        pasts.set(length, withStudies(candles.map(fromRow)));
+        const before = withStudies(candles.map(fromRow));
+        if (days) closes = days;
+        pasts.set(length, days ? withDaily(before, days) : before);
         // Someone may have gone back to the chart before while this one was on its way.
         const past = pasts.get(frame);
-        chart = past ? { history, frame, past, minutes } : null;
+        chart = past ? { history, frame, past, minutes, days: closes } : null;
         if (!chart) throw new Error("another day");
         today = history;
       }

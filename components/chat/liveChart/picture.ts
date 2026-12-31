@@ -108,7 +108,7 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
   }
 
   /** The study's mark, as it is drawn on the chart. */
-  const ink: Record<string, Rgb> = { vwap: colors.vwap, sma: colors.sma, willy: colors.breach, missed: colors.muted, volume: colors.muted };
+  const ink: Record<string, Rgb> = { vwap: colors.vwap, sma: colors.sma, daily: colors.daily, willy: colors.breach, missed: colors.muted, volume: colors.muted };
   const MARK = 16;
   const mark = (id: string, x: number, y: number) => {
     ctx.beginPath();
@@ -116,7 +116,7 @@ export function pictureOf(section: HTMLElement, drawing: HTMLCanvasElement, scen
     ctx.moveTo(x, y);
     ctx.lineTo(x + MARK, y);
     ctx.strokeStyle = css(ink[id] ?? colors.text);
-    ctx.lineWidth = id === "vwap" || id === "sma" ? 3.5 : 2;
+    ctx.lineWidth = id === "vwap" || id === "sma" || id === "daily" ? 3.5 : 2;
     ctx.stroke();
     ctx.setLineDash([]);
   };

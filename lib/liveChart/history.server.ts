@@ -1,7 +1,7 @@
 import { etDay, monthlyPivots, type MissedPivot } from "@/lib/monthlyPivots";
 import { loadPivotHourBars } from "@/lib/pivotHistoryServer";
 import { polygonAggsAll } from "@/lib/polygon/client";
-import { easternMinute, joined, MINUTE, toRow, type BarRow, type Frame, type History, type Today } from "./bars";
+import { easternMinute, joined, MINUTE, toRow, type BarRow, type DayClose, type Frame, type History, type Today } from "./bars";
 
 const DAY = 24 * 60 * MINUTE;
 /**
@@ -11,9 +11,11 @@ const DAY = 24 * 60 * MINUTE;
 const DAYS_BACK = { 1: 10, 2: 30, 5: 60, 15: 150, 30: 240, 60: 365 } as const;
 /** Calendar days of hour bars for the monthly pivots: as far back as the Gainers Table looks. */
 const PIVOT_DAYS_BACK = 1130;
+/** And of daily closes: 200 trading days more, so the daily 200 SMA is there from the first 4-hour candle. */
+const CLOSE_DAYS_BACK = PIVOT_DAYS_BACK + 300;
 
 type Hours = { pivot: number | null; missed: MissedPivot[]; candles: Record<60 | 240, BarRow[]> };
-type Past = { day: string; hours: Promise<Hours>; candles: Map<Frame, Promise<BarRow[]>> };
+type Past = { day: string; hours: Promise<Hours>; candles: Map<Frame, Promise<BarRow[]>>; closes?: Promise<DayClose[]> };
 // What came before today does not change during the day, so one read serves every open and reopen.
 const kept = new Map<string, Past>();
 /** Stocks kept at once: the one read longest ago goes first. */
@@ -52,6 +54,14 @@ function candlesBefore(symbol: string, frame: Frame, { day, hours, candles }: Pa
   return read;
 }
 
+/** The official closes of the days before today. */
+function closesBefore(symbol: string, past: Past): Promise<DayClose[]> {
+  if (past.closes) return past.closes;
+  const read = (past.closes = polygonAggsAll(symbol, 1, "day", shift(past.day, -CLOSE_DAYS_BACK), shift(past.day, -1)).then((bars) => bars.map(({ t, c }) => [t, c])));
+  read.catch(() => { if (past.closes === read) past.closes = undefined; });
+  return read;
+}
+
 /** Everyone who asks for a stock's minutes within this time gets the same answer: they all ask at once when the prices come back after a failure. */
 const SHARED_MS = 2_000;
 const shared = new Map<string, { at: number; data: Promise<Today> }>();
@@ -73,6 +83,6 @@ export function loadToday(symbol: string): Promise<Today> {
 
 export async function loadHistory(symbol: string, frame: Frame): Promise<History> {
   const past = pastOf(symbol, etDay(Date.now()));
-  const [{ pivot, missed }, candles, today] = await Promise.all([past.hours, candlesBefore(symbol, frame, past), loadToday(symbol)]);
-  return { symbol, frame, pivot, missed, candles, ...today };
+  const [{ pivot, missed }, candles, today, days] = await Promise.all([past.hours, candlesBefore(symbol, frame, past), loadToday(symbol), frame === 240 ? closesBefore(symbol, past) : undefined]);
+  return { symbol, frame, pivot, missed, candles, ...(days && { days }), ...today };
 }

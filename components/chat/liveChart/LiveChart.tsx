@@ -14,7 +14,7 @@ import { long, MARKS, plushView, STUDIES, type Item, type Placed, type Rgb, type
 import s from "./LiveChart.module.css";
 
 /** `counted` is the newest candle with volume: the candle still being made has none until its first minute is finished. */
-type Now = { price: number; sma: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; rvol: number | null; counted: number; at: number; willy: number | null; dayWilly: number | null };
+type Now = { price: number; sma: number | null; daily: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; rvol: number | null; counted: number; at: number; willy: number | null; dayWilly: number | null };
 type Shown = Record<Study, boolean>;
 /** The candle being read: under the pointer, or held by a tap or the buttons. */
 type Reading = { candle: Candle; held: boolean };
@@ -32,7 +32,7 @@ const dated = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", m
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const time = (t: number) => (easternClock(t) / 1000) as UTCTimestamp;
 const item = (candle: Candle): Item => ({ time: time(candle.t), candle });
-const same = (a: Candle, b: Candle) => a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v && a.sma === b.sma && a.vwap === b.vwap
+const same = (a: Candle, b: Candle) => a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v && a.sma === b.sma && a.daily === b.daily && a.vwap === b.vwap
   && a.ema === b.ema && a.willy === b.willy && a.dayWilly === b.dayWilly && a.mark === b.mark && a.heavy === b.heavy && a.rvol === b.rvol;
 /** A whole number below zero, with a real minus sign. */
 const depth = (willy: number | null) => (willy === null ? "–" : Math.round(willy) === 0 ? "0" : `−${Math.abs(Math.round(willy))}`);
@@ -52,6 +52,21 @@ function kept(): Shown {
 function keep(on: Shown) {
   try {
     localStorage.setItem(KEPT, JSON.stringify(STUDIES.filter((id) => !on[id])));
+  } catch { /* the choice lasts until the page is closed */ }
+}
+/** How strong the watermark is, from 0 (none) to 100. One choice for every chart on this device. */
+const WATERMARK = "liveChart.watermark", FAINT = 18;
+function keptShade(): number {
+  try {
+    const shade = localStorage.getItem(WATERMARK);
+    return shade === null || !(Number(shade) >= 0 && Number(shade) <= 100) ? FAINT : Number(shade);
+  } catch {
+    return FAINT;
+  }
+}
+function keepShade(shade: number) {
+  try {
+    localStorage.setItem(WATERMARK, String(shade));
   } catch { /* the choice lasts until the page is closed */ }
 }
 /** The stock each place was left on ("page", or a card's spot), and the last one chosen anywhere. Kept on this device. */
@@ -108,7 +123,7 @@ function said({ state, at }: Status): string {
 }
 
 /** The chart itself: made once, then told about new candles. It reads its colors from the look around it. */
-function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, CrosshairMode, LineStyle, customSeriesDefaultOptions }: typeof import("lightweight-charts"), hooks: Hooks, on: Shown) {
+function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, CrosshairMode, LineStyle, customSeriesDefaultOptions }: typeof import("lightweight-charts"), hooks: Hooks, on: Shown, shade: number) {
   // The drawing needs plain colors, so each one goes through a pixel first.
   const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!pixel) throw new Error("no canvas");
@@ -119,8 +134,8 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
 
   const black: Rgb = [0, 0, 0];
   const scene: Scene = {
-    colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black },
-    dark: false, font: "sans-serif", fontSize: 11, digits: 2, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
+    colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, daily: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black },
+    dark: false, font: "sans-serif", fontSize: 11, digits: 2, watermark: { symbol, shade: shade / 100 }, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, placed,
   };
   const chart = createChart(box, {
     autoSize: true,
@@ -135,17 +150,22 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
   const scale = chart.timeScale();
   const series = chart.addCustomSeries<Item, CustomSeriesOptions>(plushView(scene, customSeriesDefaultOptions), {
     priceLineVisible: false, lastValueVisible: false,
-    // Keep the pivot in view while that leaves the candles at least half the height.
+    // Keep the pivot and the daily 200 SMA in view, each while that leaves the candles at least half the height.
     autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
       const info = original();
-      if (!info?.priceRange || scene.pivot === null || !scene.on.pivot) return info;
-      const { minValue, maxValue } = info.priceRange;
-      const low = Math.min(minValue, scene.pivot), high = Math.max(maxValue, scene.pivot);
-      return high - low <= 2 * (maxValue - minValue) ? { ...info, priceRange: { minValue: low, maxValue: high } } : info;
+      if (!info?.priceRange) return info;
+      const { minValue, maxValue } = info.priceRange, seen = scale.getVisibleLogicalRange();
+      const daily = scene.on.daily && seen ? shown.slice(Math.max(0, Math.floor(seen.from)), Math.max(0, Math.ceil(seen.to) + 1)).flatMap((c) => c.daily ?? []) : [];
+      let low = minValue, high = maxValue;
+      for (const values of [scene.on.pivot && scene.pivot !== null ? [scene.pivot] : [], daily]) {
+        const lower = Math.min(low, ...values), higher = Math.max(high, ...values);
+        if (higher - lower <= 2 * (maxValue - minValue)) [low, high] = [lower, higher];
+      }
+      return { ...info, priceRange: { minValue: low, maxValue: high } };
     },
   });
-  /** A 4-hour chart has a few candles a day: too few for a VWAP that starts again each day. */
-  const studies = (): Shown => ({ ...on, vwap: on.vwap && !long(scene.frame) });
+  /** A 4-hour chart has a few candles a day: too few for a VWAP that starts again each day. It has the daily 200 SMA instead. */
+  const studies = (): Shown => ({ ...on, vwap: on.vwap && !long(scene.frame), daily: on.daily && long(scene.frame) });
   let shown: Candle[] = [];
   let todays = 0;
   let opened = false;
@@ -322,7 +342,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
   dark.addEventListener("change", paint);
 
   return {
-    draw({ history, frame, past, minutes }: Chart, change: "price" | "bars"): Candle | null {
+    draw({ history, frame, past, minutes, days }: Chart, change: "price" | "bars"): Candle | null {
       if (frame !== scene.frame) {
         // Another chart of the same stock: it opens on its own newest candles, with none being read.
         scene.frame = frame;
@@ -332,7 +352,7 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
         opened = false;
         if (away) hooks.away((away = false));
       }
-      const today = todayWithStudies(past, minutes, frame);
+      const today = todayWithStudies(past, minutes, frame, days);
       const last = today[today.length - 1] ?? past[past.length - 1] ?? null;
       const before = shown[shown.length - 1];
       todays = today.length;
@@ -389,6 +409,12 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
       fit();
       if (shown.length) setAll(shown);
     },
+    /** A stronger or fainter watermark. */
+    shade(next: number) {
+      scene.watermark.shade = next / 100;
+      // The library draws again when a series is told something.
+      series.applyOptions({});
+    },
     release() {
       held = hover = null;
       placeBand();
@@ -425,6 +451,7 @@ const ICONS = {
   text: "M5 8V5h14v3M12 5v14M9 19h6",
   undo: "M9 14L4.5 9.5 9 5M5 9.5h9a5.5 5.5 0 0 1 0 11h-3",
   camera: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z",
+  watermark: "M12 3.5s6 6.3 6 10.7a6 6 0 0 1-12 0C6 9.8 12 3.5 12 3.5zM12 17.2a3 3 0 0 0 3-3",
   bin: "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 11v5M13.7 11v5",
 } as const;
 const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
@@ -585,6 +612,26 @@ function Camera({ take, link }: { take: () => { picture: Promise<Blob>; name: st
   );
 }
 
+/** The faint name behind the chart: how strong it is, down to none. */
+function Watermark({ shade, change }: { shade: number; change: (shade: number) => void }) {
+  const all = useRef<HTMLDivElement>(null);
+  const { open, setOpen, escape } = useList(all);
+  return (
+    <div ref={all} className={s.turn} role="group" aria-label="Watermark" onKeyDown={escape}>
+      <button type="button" aria-expanded={open} aria-label="Watermark shade" title="Watermark shade" onClick={() => setOpen(!open)}><Icon name="watermark" /></button>
+      {open && (
+        <div className={s.frames}>
+          <label className={s.shade}>
+            Watermark
+            <input type="range" min={0} max={100} step={1} value={shade} aria-valuetext={shade ? `${shade}%` : "Off"} onChange={(event) => change(Number(event.target.value))} onKeyDown={(event) => { if (event.key !== "Escape") event.stopPropagation(); }} />
+            <span aria-hidden="true"><b>Off</b><b>Darker</b></span>
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Which of the two charts is on show, with an arrow either side. Its name opens the list of the other lengths. */
 function FramePicker({ all, turn, flip, pick }: { all: RefObject<HTMLDivElement | null>; turn: Turn; flip: (by: 1 | -1) => void; pick: (frame: Frame) => void }) {
   const { open, setOpen, escape } = useList(all);
@@ -641,13 +688,22 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [on, setOn] = useState<Shown>(allOn);
   const chosen = useRef(on);
+  const [shade, setShade] = useState(FAINT);
+  const shaded = useRef(shade);
   // After the first paint, so the server and the browser start from the same page.
   useEffect(() => {
     const next = kept();
     chosen.current = next;
     setOn(next);
     made.current?.show(next);
+    setShade((shaded.current = keptShade()));
+    made.current?.shade(shaded.current);
   }, []);
+  const changeShade = (next: number) => {
+    setShade((shaded.current = next));
+    keepShade(next);
+    made.current?.shade(next);
+  };
   const flip = (id: Study) => {
     const next = { ...chosen.current, [id]: !chosen.current[id] };
     chosen.current = next;
@@ -702,7 +758,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         away: setAway,
         drawn: setDrawn,
         write: (at) => pen.current?.write(at),
-      }, chosen.current));
+      }, chosen.current, shaded.current));
       const watching = (watch.current = watchChart(symbol, wanted.current, {
         draw(data, change) {
           const last = chart.draw(data, change);
@@ -713,7 +769,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
           if (!kept) keepSymbol(place, symbol);
           kept = true;
           const counted = chart.counted() ?? last;
-          const next: Now = { price: last.c, sma: last.sma, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
+          const next: Now = { price: last.c, sma: last.sma, daily: last.daily, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
           setNow((before) => (before && (Object.keys(next) as (keyof Now)[]).every((key) => before[key] === next[key]) ? before : next));
         },
         status: (next) => setStatus((before) => (before.state === next.state && before.at === next.at ? before : next)),
@@ -763,6 +819,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const lines: Named[] = !at ? [] : [
     ...(isLong ? [] : [{ id: "vwap", name: "VWAP", value: money(at.vwap) }]),
     { id: "sma", name: "200 SMA", value: money(at.sma) },
+    ...(isLong ? [{ id: "daily", name: "Daily 200 SMA", value: money(at.daily) }] : []),
     { id: "ema", name: "9 EMA", value: money(at.ema) },
     { id: "pivot", name: "Monthly pivot", value: money(now!.pivot) },
     { id: "missed", name: "Missed pivots" },
@@ -796,7 +853,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
           <span className={s.tag} data-part="price">{now && money(now.price)}</span>
         </div>
         <div data-colors hidden>
-          {["up", "down", "shade", "text", "back", "muted", "line", "sma", "vwap", "ema", "breach", "deep", "day", "draw"].map((name) => <i key={name} data-color={name} />)}
+          {["up", "down", "shade", "text", "back", "muted", "line", "sma", "daily", "vwap", "ema", "breach", "deep", "day", "draw"].map((name) => <i key={name} data-color={name} />)}
         </div>
         {!now && <p className={s.note} role="status">{trouble === "empty" ? `No prices for ${symbol} at ${frameName(frame)}. Check the symbol, or try a longer time frame.` : trouble ? "The chart could not load. Trying again." : "Loading the chart"}</p>}
         {waiting && <p className={s.note} role="status">{trouble ? "The chart could not load. Trying again." : `Loading ${frameName(frame)}`}</p>}
@@ -810,6 +867,7 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
         </header>
         <FramePicker all={arrows} turn={turn} flip={turnBy} pick={pickFrame} />
         {now && <Camera take={take} link={() => `${window.location.origin}/chat?page=${chartPage(symbol, frame)}`} />}
+        {now && <Watermark shade={shade} change={changeShade} />}
         {now && (
           <div className={s.draw} role="group" aria-label="Drawing">
             <button type="button" aria-label="Drawing tools" title="Drawing tools" aria-expanded={drawing} onClick={() => { if (drawing) made.current?.hand.take(null); setDrawing(!drawing); }}><Icon name="pencil" /></button>
