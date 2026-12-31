@@ -92,6 +92,7 @@ describe("#546 chat sidebar grouped by product", () => {
         label: "Booker Stock Club",
         rows: [
           ["club", "Alerts + Webinars", false],
+          ["bsc-inner-circle", "BSC Inner Circle", false],
           ["club-recordings", "Recordings", false],
         ],
       },

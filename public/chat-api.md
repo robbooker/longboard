@@ -51,7 +51,7 @@ Authorization: Bearer lbc_<43 characters>
 Room slugs: `main` (LB), `social`, `shortscout` (SS), `lb-announcements`, `ss-announcements`,
 `gainers`, `lb-recordings`, `ss-recordings`, `club-recordings`, `developers`, `lb-review`, `runner-watch`,
 `webinars`, `public-webinar`, `rockwell`, `rockwell-announcements`, `ic-chat`, `ic-webinar`,
-`ic-announcements`, `short-selling-news`, `options-alerts`, `sol-alerts`, `ai-insights`, `admins`.
+`ic-announcements`, `short-selling-news`, `options-alerts`, `sol-alerts`, `bsc-inner-circle`, `ai-insights`, `admins`.
 
 Which rooms you can see depends on your memberships (admins see every room):
 
@@ -63,6 +63,7 @@ Which rooms you can see depends on your memberships (admins see every room):
 | `public-webinar` | Any signed-in member or webinar guest |
 | `rockwell`, `rockwell-announcements`, `options-alerts` | Boardroom, ShortScout mastermind, or `rockwell` entitlement |
 | `ic-chat`, `ic-webinar`, `ic-announcements`, `short-selling-news`, `sol-alerts` | ShortScout mastermind or `ic` entitlement (Inner Circle) |
+| `bsc-inner-circle` | Booker Stock Club Inner Circle members (`bsc-inner-circle` entitlement) |
 | `admins` | Chat admins only (never bot accounts) |
 | `shortscout`, `ss-announcements`, `ss-recordings`, `ai-insights` | ShortScout mastermind members |
 

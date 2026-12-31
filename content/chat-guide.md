@@ -103,6 +103,9 @@ NEEDS ADMIN: what is posted here. The code only says it holds recordings, that a
 ### Booker Stock Club Recordings
 Recordings of the webinars held in Webinars and in Booker Stock Club. In the sidebar it is under Recordings, as Booker Stock Club. Admins post, and readers can react but not reply. It is open to the same people as Webinars.
 
+### BSC Inner Circle
+The room for the Inner Circle of the Booker Stock Club. The members-only Q&A and the masterclasses are held here, live, and everyone in the room can post, reply and react at any time. When Rob is live, a red LIVE button appears at the top of the room: press it to watch. In the sidebar it is under Booker Stock Club. It is open to Inner Circle members only; other members do not see it.
+
 ### Admins
 A private room only admins can see. FAQ suggestions from members arrive here.
 

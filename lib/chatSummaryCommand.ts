@@ -20,6 +20,7 @@ export function parseSummaryCommand(
     rockwell: "rockwell",
     "ic-chat": "ic-chat",
     "ic-webinar": "ic-webinar",
+    "bsc-inner-circle": "bsc-inner-circle",
     admins: "admins",
   };
   if (parts.length > 2 || (parts[1] && !rooms[parts[1].toLowerCase()]))

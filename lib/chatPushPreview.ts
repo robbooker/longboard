@@ -121,6 +121,8 @@ function notificationContext(input: ChatPushPreviewInput): string {
               ? "IC Short Sellers Chat"
             : input.room === "ic-webinar"
               ? "IC Short Sellers Webinar"
+            : input.room === "bsc-inner-circle"
+              ? "BSC Inner Circle"
             : input.room === "admins"
               ? "Admins"
             : input.room === "mgmt"

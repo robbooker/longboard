@@ -508,6 +508,8 @@ export const TESTS = [
   // #567: The Options Guy Alerts room (Telegram ingest, Rockwell access rule, read-only for members, admin composer).
   { name: 'chat-options-alerts', env: ['optionsAlerts'] },
   { name: 'chat-sol-alerts', env: ['solAlerts'] },
+  // The BSC Inner Circle room: its link through the club's email sign-in, its row, a post; the club alone and IC Short Sellers are kept out.
+  { name: 'chat-inner-circle-room' },
   // #568: Public Webinar chat opens while a webinar is live there and closes when it ends (stand-in LiveKit).
   { name: 'chat-public-webinar-live-chat', env: ['livekit'], timeout: 300 },
   // #570: webinar attendees (live Watching list for admins on desktop & phone, Who watched after broadcast).

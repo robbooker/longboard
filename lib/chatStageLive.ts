@@ -89,7 +89,7 @@ export const newerStageOnScreen = (known: StageOnScreen | null, next: StageOnScr
  * the room (canAccessChatRoom), and for "mgmt" that is the "mgmt-team" grant alone, never the admin
  * role. Its notices stay in the room (it has no copies), and it has no webinar schedule (see below).
  */
-export const STAGE_ROOMS: readonly string[] = ["main", "shortscout", "social", "developers", "lb-review", "runner-watch", "admins", "ai-insights", "club", "public-webinar", "rockwell", "ic-chat", "ic-webinar", "mgmt"];
+export const STAGE_ROOMS: readonly string[] = ["main", "shortscout", "social", "developers", "lb-review", "runner-watch", "admins", "ai-insights", "club", "public-webinar", "rockwell", "ic-chat", "ic-webinar", "bsc-inner-circle", "mgmt"];
 export const isStageRoom = (room: unknown): boolean => typeof room === "string" && STAGE_ROOMS.includes(room);
 
 /**
