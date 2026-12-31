@@ -1,3 +1,4 @@
+import { accountCodeSignInEnabled } from "@/lib/accountCodeSignIn";
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
@@ -38,6 +39,9 @@ export async function GET(request: NextRequest) {
       return json({ status: (await isLongboardEmail(db, email!)) ? "longboard_account" : "ready" });
     }
     const status = await joinStatus(db, sessionId ? { sessionId } : { email: email! }, doorKey);
+    // The same answer for every account, so this does not tell an admin's email from a member's.
+    if (accountCodeSignInEnabled() && !sessionId && status.status === "longboard_account") return json({ status: "ready" });
+    if (status.status === "account") return json(sessionId ? { status: "ready", email: status.email } : { status: "ready" });
     // #390: a fresh checkout whose buyer has no chat account yet signs in with one tap, no email.
     if (door.supportsCheckout && status.status === "ready" && sessionId)
       return json({ ...status, oneTap: (await checkoutSignIn(supabaseWelcomeStore(db), sessionId)).ok });
