@@ -3,8 +3,8 @@ import { closingTime } from "./calendar";
 import type { Company } from "./stockFacts";
 
 // Allow 20 seconds for a final request and 20 for saving and publishing.
-export function marketBudget(started: number) {
-  let remaining = 30;
+export function marketBudget(started: number, requests = 30) {
+  let remaining = requests;
   return (count = 1) => {
     if (count > remaining || Date.now() - started >= 80000) return false;
     remaining -= count;

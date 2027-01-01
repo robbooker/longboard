@@ -42,6 +42,10 @@ it("starts at 8 Eastern, rotates every seven minutes, reserves the closing gap a
     expect(next.kind).toBe(menu[i].kind);
     sent.push({ ...next, at });
   }
+  // A card that went out late in its minute doesn't push the next one back.
+  const late = [{ ...sent[0], at: firstAt + 59000 }];
+  expect(due(firstAt + 7 * minute - 1, late)).toBeNull();
+  expect(due(firstAt + 7 * minute, late)?.kind).toBe("top");
   expect(due(close - minute, sent)).toBeNull();
   expect(due(close + 5 * minute - 1, sent)).toBeNull();
   expect(due(close + 5 * minute, sent)?.kind).toBe("close");
@@ -488,6 +492,54 @@ it("bounds minute fallback calls on a large list and retries a missing close", a
       p_body: expect.stringContaining("28 of 60 stocks\nHigher · 0\nLower · 28"),
     }),
   );
+});
+
+it("remembers incomplete company records, so they never use up every run", async () => {
+  const symbols = Array.from({ length: 25 }, (_, i) => "ZQ" + String.fromCharCode(65 + i));
+  const posted: { p_kind: string; p_ticker: string }[] = [];
+  const db = {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          data: [
+            { kind: "stock-move", ticker: "ZQA", created_at: new Date(firstAt).toISOString(), rows: [] },
+            { kind: "score", ticker: null, created_at: new Date(firstAt + 7 * minute).toISOString(), rows: [] },
+          ],
+        }),
+      }),
+    }),
+    rpc: async (name: string, args: { p_kind: string; p_ticker: string }) => {
+      if (name !== "short_seller_postcard_stocks") posted.push(args);
+      return {
+        data:
+          name === "short_seller_postcard_stocks"
+            ? symbols.map((ticker, i) => ({
+                ticker,
+                price: 10,
+                alerts: 1,
+                any_not_after_hours: true,
+                first_at: new Date(firstAt - minute).toISOString(),
+                joined_at: new Date(firstAt - i * minute).toISOString(),
+              }))
+            : { posted: true },
+      };
+    },
+  } as unknown as SupabaseClient;
+  vi.mocked(gainersSnapshots).mockResolvedValue(new Map());
+  vi.mocked(polygonAggsAll).mockResolvedValue([]);
+  // Only the oldest stock has a full record.
+  vi.mocked(polygonGet).mockImplementation(async (path) =>
+    path.includes("tickers/") ? { results: path.endsWith("ZQY") ? stocks[0].company : { name: "Part" } } : { results: [] },
+  );
+  const reads = () => vi.mocked(polygonGet).mock.calls.filter(([path]) => path.includes("tickers/")).length;
+  const counts: number[] = [];
+  for (let run = 14; run < 17; run++) {
+    const before = reads();
+    await runPostcards(db, new Date(firstAt + run * minute));
+    counts.push(reads() - before);
+  }
+  expect(counts).toEqual([10, 10, 5]);
+  expect(posted.at(-1)).toMatchObject({ p_kind: "stock-company", p_ticker: "ZQY" });
 });
 
 it("keeps the early closing slot clear and skips unchanged group rows", async () => {

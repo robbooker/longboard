@@ -55,7 +55,8 @@ declare note_id uuid:=gen_random_uuid();
  slow boolean:=p_kind in ('country','cash','small-floats','inst-own');
 begin
  perform pg_advisory_xact_lock(740304,p_day-date '2000-01-01');
- if exists(select from public.chat_short_seller_postcards where day=p_day and created_at>now()-interval '390 seconds')
+ if exists(select from public.chat_short_seller_postcards where day=p_day
+   and date_trunc('minute',created_at)>now()-interval '7 minutes')
  then return jsonb_build_object('posted',false,'reason','gap'); end if;
  select * into prior from public.chat_short_seller_postcards
  where day=p_day and kind=p_kind order by created_at desc limit 1;

@@ -57,7 +57,8 @@ export async function runPostcards(db: SupabaseClient, at?: Date) {
   let facts: Promise<Awaited<ReturnType<typeof readFacts>> | null> | undefined;
   let quotes: ReturnType<typeof gainersQuotes> | undefined;
   const splits = new Map<string, ReturnType<typeof readSplits>>();
-  const allow = marketBudget(started);
+  // The week card needs one closing price for each stock and day.
+  const allow = marketBudget(started, friday ? 90 : 30);
   const minutes = minuteReader(allow);
   const closes = new Map<string, ReturnType<typeof closingPrice>>();
   function getClose(ticker: string, date: string) {

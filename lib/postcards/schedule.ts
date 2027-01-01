@@ -38,9 +38,10 @@ export function postcardWindow({
     return null;
   if (after && now < close + 300000) return null;
   const latest = Math.max(last, ...sent.map((c) => c.at));
-  if (now - latest < gap) return null;
-  // Club picks reset the clock. Never advance into an earlier cron minute.
-  if (!rotating && now < Math.floor(latest / 60000) * 60000 + gapSeconds * 1000) return null;
+  // A club pick resets the clock, so the club also keeps a minimum real gap.
+  if (!rotating && now - latest < gap) return null;
+  // Count from the start of the last card's minute, so a slow run never pushes the day back.
+  if (now < Math.floor(latest / 60000) * 60000 + gapSeconds * 1000) return null;
   return { last, after, gapSeconds };
 }
 

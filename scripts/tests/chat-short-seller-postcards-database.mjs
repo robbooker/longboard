@@ -134,9 +134,15 @@ const save = async (kind, ticker, value, roster = null) =>
       roster,
     ])
   ).r;
-await age(389 / 3600);
+// Spacing counts from the start of the last card's minute, however late in it the card went out.
+const postedMinutesAgo = (minutes, seconds) =>
+  db.query(
+    "update chat_short_seller_postcards set created_at=date_trunc('minute',now())-$1*interval '1 minute'+$2*interval '1 second'",
+    [minutes, seconds],
+  );
+await postedMinutesAgo(5, 0);
 assert.equal((await save("stock-move", "QZZQ", "1")).reason, "gap");
-await age(390 / 3600);
+await postedMinutesAgo(7, 59);
 assert.ok((await save("stock-move", "QZZQ", "1")).posted);
 await age(3);
 assert.equal((await save("stock-move", "QZZQ", "2")).reason, "repeat");

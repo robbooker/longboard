@@ -9,7 +9,7 @@ import { nextPostcard, postcardWindow, type Sent } from "@/lib/postcards/schedul
 import { buildCard, menu, type Kind, type Stock } from "./cards";
 
 import { marketBudget, highSince, minuteReader, readCompany, regularClose } from "@/lib/postcards/market";
-import type { Split } from "@/lib/postcards/stockFacts";
+import type { Company, Split } from "@/lib/postcards/stockFacts";
 import type { Row } from "@/lib/postcards/card";
 
 type Column =
@@ -98,6 +98,22 @@ async function closingPrices(
   );
 }
 
+// Many foreign companies have no full record. Remember each answer for the day, so the
+// same incomplete ones don't use up every run, and look up only a few new ones at a time.
+const companies = new Map<string, Company>();
+function companyReader(day: string, allow: () => boolean) {
+  for (const key of companies.keys()) if (!key.startsWith(day)) companies.delete(key);
+  let reads = 10;
+  return async (ticker: string) => {
+    const known = companies.get(day + ticker);
+    if (known || reads === 0 || !allow()) return known;
+    reads--;
+    const found = await readCompany(ticker);
+    if (found) companies.set(day + ticker, found);
+    return found;
+  };
+}
+
 // Compare the printed figures, independent of JSON key order and unrounded bar widths.
 function sameRows(a: Row[], b?: Row[]) {
   return (
@@ -137,6 +153,7 @@ export async function runPostcards(db: SupabaseClient, at?: Date) {
   // The snapshot reader batches up to 100 tickers per request.
   if (!source.length || !allow(Math.ceil(source.length / 100))) return false;
   const minutes = minuteReader(allow);
+  const company = companyReader(day, allow);
   const snapshots = await gainersSnapshots(source.map((r) => r.ticker));
   const stocks: (Stock & { yearSplits?: Split[] })[] = source
     .flatMap((r) => {
@@ -194,7 +211,7 @@ export async function runPostcards(db: SupabaseClient, at?: Date) {
       checked = true;
       await loadSplits(stocks, day, allow);
     }
-    if (kind === "stock-company" && allow()) s.company = await readCompany(s.ticker);
+    if (kind === "stock-company") s.company = await company(s.ticker);
     if (kind === "stock-splits" && !yearChecked) {
       yearChecked = true;
       await loadSplits(stocks, day, allow, true);
