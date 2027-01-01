@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
-import { CHAT_EARLY_LANDING_SCRIPT, earlyOpening, tookEarlyScroll } from "../chatEarlyLanding";
-import type { ChatBootstrap } from "../chatBootstrapTypes";
+import { CHAT_EARLY_LANDING_SCRIPT, tookEarlyScroll } from "../chatEarlyLanding";
 
 function place(id: string, hash = "", present = true) {
   let resize = () => {};
@@ -53,13 +52,4 @@ it("leaves missing rows, foreign rows and message links alone", () => {
     expect(node.scrollTop).toBe(0);
     expect(node.dataset).not.toHaveProperty("placed");
   }
-});
-
-it("reuses a verified root sequence but leaves reply details to the route", () => {
-  const bootstrap = { messages: [{ id: "m", unread_seq: 41 }] } as ChatBootstrap;
-  expect(earlyOpening({ ...bootstrap, firstPaint: { unread: "m" } })).toEqual({
-    messageId: "m", unreadMessageId: "m", parentId: null, readThrough: 41, window: null,
-  });
-  expect(earlyOpening({ ...bootstrap, firstPaint: "newest" })?.messageId).toBeNull();
-  expect(earlyOpening({ ...bootstrap, firstPaint: { threadRoot: "m" } })).toBeUndefined();
 });

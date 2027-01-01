@@ -1,12 +1,12 @@
 import {beforeEach,it,expect,vi} from 'vitest';
-const m=vi.hoisted(()=>({member:vi.fn(),location:vi.fn(),room:vi.fn(),history:vi.fn(),counts:vi.fn(),features:vi.fn(),marker:vi.fn(async()=>({data:null,error:null})),opening:vi.fn()}));
+const m=vi.hoisted(()=>({member:vi.fn(),location:vi.fn(),room:vi.fn(),history:vi.fn(),counts:vi.fn(),features:vi.fn(),opening:vi.fn()}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:()=>({}),readPublicRoomState:m.room}));
 vi.mock('@/lib/chatMembers',()=>({findChatMember:m.member,findChatMemberLocation:m.location}));
 vi.mock('@/lib/chatReads/history',()=>({readHistory:m.history}));
 vi.mock('@/lib/chatReads/counts',()=>({readCounts:m.counts}));
 vi.mock('@/lib/chatFeatures',()=>({featureAccess:m.features}));
-vi.mock('@/lib/chatRoomOpening',()=>({readRoomOpening:m.opening,readRoomReadMarker:m.marker}));
+vi.mock('@/lib/chatRoomOpening',()=>({readRoomOpening:m.opening}));
 import {loadChatBootstrap} from '@/lib/chatBootstrap';
 import type {ChatAuthResult} from '@/lib/chatAuth';
 const auth:ChatAuthResult={ok:true,user:{id:'alice',email:'alice@example.test',role:'user'},access:{longboard:true,boardroom:false,shortscout:false,admin:false},serverSession:false};
@@ -68,45 +68,22 @@ it('#619: loads private location on browser sessions only, never for API tokens,
  expect(token.member).toEqual({id:'member',display_name:'Alice'});
 });
 
-it("sends just the spot for an explicit room and shares the route's marker read", async () => {
+it("names the row the first paint opens at, only when asked and only when the page holds it", async () => {
+  m.opening.mockResolvedValue(landing(null));
   const latest = await loadChatBootstrap(auth, "social", true);
   expect(latest.firstPaint).toBe("newest");
-  expect(latest.opening).toBeUndefined();
-  expect(m.marker).toHaveBeenCalledWith(expect.anything(), "alice", "social");
-  expect(m.opening).toHaveBeenCalledWith(expect.anything(), "alice", "member", "social", undefined, m.marker.mock.results[0].value);
-  m.history.mockImplementationOnce(async () => Response.json({ messages: [{ id: "message", unread_seq: 41 }], hasMore: true }));
+  expect(latest.opening?.messageId).toBeNull();
+  expect((await loadChatBootstrap(auth, "social")).firstPaint).toBeUndefined();
+
+  m.history.mockImplementationOnce(async () => Response.json({ messages: [{ id: "message" }], hasMore: true }));
   m.opening.mockResolvedValueOnce(landing("message"));
-  const unread = await loadChatBootstrap(auth, "social", true);
-  expect(unread.firstPaint).toEqual({ unread: "message" });
-  expect(unread.opening).toBeUndefined();
-  expect(unread.hasEarlier).toBe(true);
-  m.opening.mockResolvedValueOnce(landing("message", { parentId: "message", unreadMessageId: "reply" }));
-  expect((await loadChatBootstrap(auth, "social", true)).firstPaint).toEqual({ threadRoot: "message" });
-});
+  expect(await loadChatBootstrap(auth, "social", true)).toMatchObject({ firstPaint: "message", hasEarlier: true, opening: { messageId: "message", readThrough: 41 } });
 
-it("never waits for an opening or pages around a missing or inconsistent row", async () => {
-  m.opening.mockReturnValueOnce(new Promise(() => {}))
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce(landing("older"))
-    .mockResolvedValueOnce(landing("message"));
-  for (let i = 0; i < 4; i++) {
-    const result = await loadChatBootstrap(auth, "social", true);
-    expect(result.firstPaint).toBeUndefined();
-    expect(result.opening).toBeUndefined();
-  }
-  expect(m.history).toHaveBeenCalledTimes(4);
-});
+  m.opening.mockResolvedValueOnce(landing("older"));
+  const above = await loadChatBootstrap(auth, "social", true);
+  expect(above.firstPaint).toBeUndefined();
+  expect(above.opening?.window).toBeTruthy();
 
-it("drops an answer past the deadline even when history is slower", async () => {
-  const clock = vi.spyOn(Date, "now");
-  const start = Date.now();
-  try {
-    m.opening.mockImplementationOnce(async () => {
-      clock.mockReturnValue(start + 2000);
-      return landing(null);
-    });
-    expect((await loadChatBootstrap(auth, "social", true)).firstPaint).toBeUndefined();
-  } finally {
-    clock.mockRestore();
-  }
+  m.opening.mockRejectedValueOnce(new Error("offline"));
+  expect((await loadChatBootstrap(auth, "social", true)).firstPaint).toBeUndefined();
 });

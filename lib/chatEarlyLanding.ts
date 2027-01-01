@@ -1,14 +1,3 @@
-import type { ChatBootstrap, ChatBootstrapOpening } from "./chatBootstrapTypes";
-
-// The root row already carries its read sequence. Replies need the route's full answer.
-export function earlyOpening(bootstrap: ChatBootstrap): ChatBootstrapOpening | undefined {
-  const spot = bootstrap.firstPaint;
-  if (!spot || (spot !== "newest" && "threadRoot" in spot)) return;
-  const messageId = spot === "newest" ? null : spot.unread;
-  const readThrough = bootstrap.messages.find((row) => row.id === messageId)?.unread_seq ?? 0;
-  return { messageId, unreadMessageId: messageId, readThrough, parentId: null, window: null };
-}
-
 // Static source. The id is an escaped HTML attribute, never script text.
 // Watch the pane while the composer parses. A reader's own scroll ends placement.
 export const CHAT_EARLY_LANDING_SCRIPT = `(function(){

@@ -77,7 +77,7 @@ import { ChatUpdatesProvider, useChatUpdates, useChatAccess, useChatIdentity, us
 import { CHAT_TROUBLE_NOTICE } from "@/lib/chatServiceTrouble";
 import AttachmentMetadataProvider from "./AttachmentMetadata";
 
-import { CHAT_EARLY_LANDING_SCRIPT, earlyOpening, tookEarlyScroll } from "@/lib/chatEarlyLanding";
+import { CHAT_EARLY_LANDING_SCRIPT, tookEarlyScroll } from "@/lib/chatEarlyLanding";
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
 import type { ChatSidebarPages } from "@/lib/chatPages";
 import type { SidebarPins } from "@/lib/chatFavorite";
@@ -1074,9 +1074,8 @@ function PublicChatContent({
   const [spot] = useState(() =>
     !cold && !snapshot && !pane && bootstrap?.room === room ? bootstrap.firstPaint : undefined,
   );
-  const landing = !spot || spot === "newest" ? spot : "unread" in spot ? spot.unread : spot.threadRoot;
   const [unreadStart, setUnreadStart] = useState<string | null>(
-    spot && spot !== "newest" && "unread" in spot ? spot.unread : null,
+    spot && spot !== "newest" && !bootstrap?.opening?.parentId ? spot : null,
   );
   const [unreadThread, setUnreadThread] = useState<{
     parentId: string;
@@ -1120,8 +1119,7 @@ function PublicChatContent({
   };
 
   // The server-rendered landing spot, used once for the first open of this room.
-  const [firstOpening] = useState(() => spot && bootstrap ? earlyOpening(bootstrap) : undefined);
-  const initialOpening = useRef(!cold && bootstrap?.room === room ? firstOpening ?? bootstrap.opening : undefined);
+  const initialOpening = useRef(!cold && bootstrap?.room === room ? bootstrap.opening : undefined);
   const firstSpot = useRef(spot);
   const openingPending = useRef(pane?.active !== false),
     openingAnchor = useRef<string | null>(null),
@@ -1679,7 +1677,7 @@ function PublicChatContent({
     void (async () => {
       // SWITCH-FAST: one request answers where the room opens, the page of messages there and
       // their reply counts (lib/chatRoomSwitch.ts); the page used to be a second request.
-      const asked = !painted && openingCarriesPage;
+      const asked = openingCarriesPage;
       const response = await fetch(
         `/api/chat/opening?room=${room}${asked ? `&page=1&${knownMessageIds.current}` : ""}`,
         { cache: "no-store", signal: controller.signal },
@@ -1697,11 +1695,8 @@ function PublicChatContent({
       if (asked && result.combined !== true) openingCarriesPage = false;
       // The page came with the landing spot, or (the server's switch for that is off, or an older
       // server answered) it is asked for now, as it always was.
-      // The reply's root is already on the latest page. Keep those rows in place.
-      const sameRoot =
-        painted && painted !== "newest" && "threadRoot" in painted && painted.threadRoot === result.messageId;
       let page = result.page;
-      if (result.messageId && !sameRoot) {
+      if (result.messageId) {
         if (!page) {
           if (result.pageError) throw new Error("Could not load your unread conversation.");
           const history = await fetch(
@@ -1725,14 +1720,14 @@ function PublicChatContent({
           // Drawn in this same turn (below): nothing counts as read from where the list stands now.
           if (result.page) landingJumpWaits.current = true;
           awaySeq.current = result.parentId ? Infinity : Math.max(0, (Number(result.readThrough) || 0) - 1);
-          historyWindow.current = page?.range ?? null;
+          historyWindow.current = page.range ?? null;
           // A kept room is drawn one screen of rows at first (rowLimit). The landing message can be
           // further up than that, and a landing message that is not drawn is taken for one that is
           // gone (the room would open at its newest message): the whole page is drawn with the jump.
           setRowLimit(Infinity);
-          if (!sameRoot) setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
+          setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
           setUnreadStart(result.parentId ? null : (result.unreadMessageId ?? result.messageId));
-          if (!sameRoot) setMessages((current) => reconcileRoomMessages(current, page.messages));
+          setMessages((current) => reconcileRoomMessages(current, page.messages));
           if (result.page) {
             // SWITCH-FAST: what came with the page is drawn with it, so the list is measured and put
             // at its landing spot on rows of their full height: the reply counts of its messages
@@ -3746,8 +3741,8 @@ function PublicChatContent({
                       }
                     }}
                     className={styles.messages}
-                    data-landing={landing}
-                    suppressHydrationWarning={!!landing}
+                    data-landing={spot}
+                    suppressHydrationWarning={!!spot}
                     data-positioning={(!openingReady && !!member && identityStatus === "ready") || undefined}
                     role="log"
                     // #375: the open photo viewer steps through this room's loaded photos.
@@ -3831,7 +3826,7 @@ function PublicChatContent({
                       </button>
                     )}
                   </div>
-                  {landing && <script dangerouslySetInnerHTML={{ __html: CHAT_EARLY_LANDING_SCRIPT }} />}
+                  {spot && <script dangerouslySetInnerHTML={{ __html: CHAT_EARLY_LANDING_SCRIPT }} />}
                   {(() => {
                     if (loading || !openingReady || searchOpen || inlineDm) return null;
                     const node = messagesRef.current;
