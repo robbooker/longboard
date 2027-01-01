@@ -281,6 +281,11 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
         setMoreIsFloor(false);
         return;
       }
+      // The last person on a later page may have just left this product.
+      if (product && offset > 0 && !body.members?.length) {
+        setOffset(0);
+        return;
+      }
       setResults(Array.isArray(body.members) ? (body.members as MemberSummary[]) : []);
       setMoreCount(typeof body.more === "number" ? body.more : 0);
       setMoreIsFloor(body.moreIsFloor === true);

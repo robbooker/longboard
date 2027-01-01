@@ -74,7 +74,7 @@ assert.deepEqual(await rows("select email,product_key from member_directory_prod
 assert.deepEqual(await rows("select * from member_product_entitlements where product_key in ('longboard-boardroom','ss-mastermind')"),[]);
 assert.equal((await rows("select * from chat_member_manager_log where actor_user_id is null and actor_email='System'")).length,6);
 assert.deepEqual(await one("select name,chat_account_id from member_people where email='alice@example.test'"),{name:'Keep',chat_account_id:a});
-assert.ok((await one("select name from member_people where email='board@example.test'")).name);
+assert.equal((await one("select name from member_people where email='board@example.test'")).name,null,'a chat nickname is not a name');
 const loaded=await counts();
 assert.equal((await load('false')).tags_to_add,0);
 assert.deepEqual(await counts(),loaded);
@@ -115,6 +115,9 @@ assert.ok(await one("select 1 from member_directory_products where person_id=$1 
 const direct=(await one("insert into member_people(email,chat_account_id) values('direct@example.test',$1) returning id",[scout])).id;
 await db.query("insert into chat_shortscout_membership_links(lb_account_id,source_account_id,subject) values($1,$2,$2)",[b,scout]);
 assert.ok(await hasSS(direct) && await hasSS(linked));
+// The load also finds a connected Mastermind member who is on no list.
+await db.exec("delete from member_product_lists where email='board@example.test';select member_set_product('board@example.test','ss-mastermind',false,null,null)");
+assert.equal((await load()).tags_to_add,1);
 await db.query("update chat_shortscout_membership_links set revoked_at=now() where lb_account_id=$1",[b]);
 assert.ok(!await hasSS(linked));
 await db.query("update chat_shortscout_authorization set decision='deny',membership_level=null where subject=$1",[scout]);

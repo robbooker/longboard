@@ -42,6 +42,12 @@ export async function DELETE(
 
   // #522: who they are in chat, read before the account goes (nothing is read unless live video is set up).
   const stageMember = await stageMemberIdOf(id);
+  // Read before the account goes: their Boardroom product label in the member directory goes with it.
+  let email: string | null = null;
+  try {
+    const { data } = await admin.from("profiles").select("email").eq("id", id).maybeSingle();
+    email = data?.email ?? null;
+  } catch {}
   const { error: deleteErr } = await admin.auth.admin.deleteUser(id);
   if (deleteErr) {
     return NextResponse.json(plainErrorBody("admin/users/[id]", "delete_failed", deleteErr), { status: 500 });
@@ -54,6 +60,15 @@ export async function DELETE(
   try {
     await admin.from("chat_feature_usage_daily").delete().eq("account_id", id);
   } catch {}
+
+  if (email) {
+    try {
+      await admin.rpc("member_set_product", {
+        p_email: email, p_product: "longboard-boardroom", p_add: false,
+        p_actor: auth.user.id, p_actor_email: auth.user.email ?? null,
+      });
+    } catch {}
+  }
 
   // #489/#557: drop this person's cached chat sign-in on this instance (others expire within 5 min).
   forgetChatUser(id);

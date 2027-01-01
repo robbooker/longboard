@@ -106,14 +106,14 @@ begin
 end $$;
 
 -- A profile may precede its chat account. Never manufacture a link from an email.
+-- A chat name is a nickname, never a person's name, so it isn't used here.
 create view public.member_boardroom_sources with (security_invoker=true) as
  select pr.id,lower(btrim(pr.email)) email,
-  coalesce(nullif(btrim(to_jsonb(pr)->>'full_name'),''),nullif(btrim(to_jsonb(pr)->>'name'),''),m.display_name) as name,
+  coalesce(nullif(btrim(to_jsonb(pr)->>'full_name'),''),nullif(btrim(to_jsonb(pr)->>'name'),'')) as name,
   exists(select from public.chat_bot_accounts b where b.account_id in (pr.id,a.id,p.chat_account_id)) as bot,
   exists(select from public.user_tags t where t.user_id=pr.id and t.tag in ('boardroom-cohort-1','boardroom-cohort-2')) as enrolled
  from public.profiles pr
  left join public.chat_accounts a on a.longboard_user_id=pr.id
- left join public.longboard_chat_members m on m.user_id=a.id and (to_jsonb(m)->>'merged_into') is null
  left join public.member_people p on p.email=lower(btrim(pr.email));
 
 create function public.member_load_master_list(p_dry_run boolean default true) returns jsonb
@@ -141,6 +141,12 @@ begin
    union all
    select lower(btrim(l.email)),pr.name,false,false from public.member_product_lists l
     left join profiles_with_flags pr on pr.email=lower(btrim(l.email)) where product='ss-mastermind'
+   union all -- Members whose connected ShortScout login says Mastermind.
+   select pr.email,pr.name,pr.bot,false from profiles_with_flags pr
+    left join public.chat_provider_identities d on d.account_id=pr.id and d.provider='shortscout'
+    left join public.chat_shortscout_membership_links k on k.lb_account_id=pr.id and k.revoked_at is null
+    join public.chat_shortscout_authorization z on z.subject=coalesce(d.subject,k.subject)
+     and z.decision='allow' and z.membership_level='mastermind'
   ), grouped as (
    select email,max(name) as name,bool_or(boardroom) as lb,bool_or(not boardroom) as ss,bool_or(bot) as bot
    from sources group by email
