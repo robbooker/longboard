@@ -78,6 +78,7 @@ try {
     const routes = [
       ['/api/admin/members', 'GET', undefined],
       ['/api/admin/members/paying', 'GET', undefined],
+      ['/api/admin/members/products', 'POST', { email: 'buyer@example.test', product: 'ss-mastermind', action: 'add' }],
       ['/api/admin/members', 'POST', { query: 'bob' }],
       ['/api/admin/members/detail', 'POST', { memberKey: `lb:${bobId}` }],
       ['/api/admin/members/tags', 'POST', { userId: bobId, tag: 'boardroom-cohort-1' }],
@@ -148,13 +149,27 @@ try {
     await page.screenshot({ path: `${shots}/search-results.png` });
   }
 
+  await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.select('#member-product', 'ss-mastermind');
+  await page.waitForFunction(() => document.querySelector('[data-member-result]')?.innerText.includes('Nora Moss'));
+  assert.equal((await page.$$('[data-member-result]')).length, 1);
+  await page.click('[data-member-result]');
+  await page.waitForSelector('section[aria-label="Products"]');
+  const products = await page.$eval('section[aria-label="Products"]', el => el.innerText);
+  assert.match(products, /Remove SS Mastermind tag/);
+  assert.match(products, /IC Short Sellers/);
+  assert.match(products, /do not open rooms/);
+  await page.select('#member-product', '');
+  await page.waitForFunction(() => !document.querySelector('[data-member-result]'));
+
   // Search by name for buyer without a chat profile ("Claire") -> open card -> verify no-chat-profile & closed Purchases.
   await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
   await page.keyboard.press('Backspace');
   await page.type('input[aria-label="Search by name or email"]', 'Claire');
   await page.waitForFunction(() => document.querySelectorAll('[data-member-result]').length === 1, { timeout: 20000 });
   await page.click('[data-member-result]');
-  await page.waitForSelector('[data-member-card]', { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector('[data-member-card]')?.innerText.includes('Claire Buyer'), { timeout: 20000 });
   await page.waitForSelector('[data-no-chat-profile="true"]', { timeout: 20000 });
   const purchasesOpenDefault = await page.$eval('[data-member-card] details', (el) => el.open);
   assert.equal(purchasesOpenDefault, false, 'Purchases disclosure is closed by default');

@@ -73,6 +73,7 @@ vi.mock("@/lib/chatAdmin", () => {
   };
 });
 
+import { POST as changeProduct } from "@/app/api/admin/members/products/route";
 import { GET, POST as search } from "@/app/api/admin/members/route";
 import { POST as detail } from "@/app/api/admin/members/detail/route";
 import { PATCH, POST as grantEntitlement } from "@/app/api/admin/members/entitlements/route";
@@ -662,4 +663,53 @@ describe("#583 ShortScout sign-in search and ShortScout user ID on cards", () =>
       signInOnly: false,
     });
   });
+});
+
+describe("directory products", () => {
+  const path = "/api/admin/members/products";
+  const body = { email: " BUYER@example.test ", product: "ss-mastermind", action: "add" };
+  it("checks origin, manager, product and bot before changing anything", async () => {
+    expect((await changeProduct(req(path, "POST", body, "https://evil.example"))).status).toBe(403);
+    m.auth.mockResolvedValueOnce({ ok: false, status: 403, error: "member_manager_only" });
+    expect((await changeProduct(req(path, "POST", body))).status).toBe(403);
+    expect((await changeProduct(req(path, "POST", { ...body, product: "club-room" }))).status).toBe(400);
+    m.rows.chat_bot_accounts = [{ account_id: TARGET_USER }];
+    expect((await changeProduct(req(path, "POST", body))).status).toBe(403);
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+  it.each(["add", "remove"])("uses only the audited tag writer for %s", async action => {
+    m.rpc.mockResolvedValue({ data: PERSON_ID, error: null });
+    for (const product of ["ss-mastermind", "longboard-boardroom"]) {
+      expect((await changeProduct(req(path, "POST", { ...body, product, action }))).status).toBe(200);
+      expect(m.rpc).toHaveBeenCalledWith("member_set_product", {
+        p_actor: manager.user.id, p_actor_email: manager.user.email, p_email: "buyer@example.test",
+        p_product: product, p_add: action === "add",
+      });
+    }
+    expect(m.calls.some(call => call.table === "member_entitlements" || call.table === "user_tags")).toBe(false);
+  });
+  it("filters before pagination even without text and refuses unknown products", async () => {
+    const list = (product: string) => search(req("/api/admin/members", "POST", { product, offset: 25 }));
+    expect((await list("constructor")).status).toBe(400);
+    m.rpc.mockResolvedValue({ data: [{ id: PERSON_ID, total: 27, name: "Buyer" }], error: null });
+    expect(await (await list("longboard-boardroom")).json()).toMatchObject({ members: [{ memberKey: `mp:${PERSON_ID}` }], more: 1 });
+    expect(m.rpc).toHaveBeenCalledWith("member_search_product", { p_product: "longboard-boardroom", p_offset: 25, p_query: "" });
+  });
+  it("shows all products separately from access", async () => {
+    m.rows.member_directory_products = [{ person_id: PERSON_ID, product_key: "ss-mastermind", tagged: true },
+      { person_id: PERSON_ID, product_key: "ic", tagged: false }];
+    const { member } = await (await detail(req("/api/admin/members/detail", "POST", { memberKey: `mp:${PERSON_ID}` }))).json();
+    expect(member.products.map((p: { label: string }) => p.label)).toEqual(["SS Mastermind", "IC Short Sellers"]);
+    expect(member.access.map((e: { key: string }) => e.key)).toEqual(["gainers"]);
+  });
+});
+
+it("offers neither an email sign-in nor a welcome for a directory-only address", async () => {
+  m.rows.profiles = [];
+  m.rows.member_entitlements = [];
+  m.rows.member_people = [{ id: PERSON_ID, email: "label@example.test", directory_created: true, chat_account_id: null }];
+  const { member } = await (await detail(req("/api/admin/members/detail", "POST", { memberKey: `mp:${PERSON_ID}` }))).json();
+  expect(member.welcome).toBeNull();
+  expect(member.signInMethods).toEqual([]);
+  expect(member.access).toEqual([]);
 });

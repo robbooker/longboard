@@ -125,29 +125,18 @@ function rowsDb(tables: Record<string, Record<string, unknown>[]>, sizes: number
 
 describe("a buyer's other products", () => {
   const person = (id: string, chat_account_id: string | null = null) => ({ ...buyer(id), chat_account_id });
-  const access = (person_id: string, entitlement_key: string, more = {}) => ({ person_id, entitlement_key, ends_at: null, revoked_at: null, ...more });
-  const link = (lb_account_id: string, subject: string, revoked_at: string | null = null) => ({ lb_account_id, subject, revoked_at });
-
-  it("knows Longboard and Mastermind by the buyer's email, the team's list or their chat account, and the rest from access given by hand", async () => {
+  it("keeps the paying labels and ordering for directory, linked and hand-given products", async () => {
     const people = [person("new", "club-1"), person("lb"), person("lb-chat", "club-2"), person("mm-link"), person("mm-direct", "club-3"), person("hand"), person("over"), person("lapsed"), person("plain"), person("mm-list"), person("lb-list")];
+    // The database test exercises the sources behind this service-only view.
     const db = rowsDb({
-      profiles: [["p-lb", "lb"], ["p-mm", "mm-link"], ["p-lapsed", "lapsed"], ["p-plain", "plain"], ["p-lb", "lb-list"]].map(([id, who]) => ({ id, email: buyer(who).email })),
-      chat_accounts: [{ id: "club-1", longboard_user_id: null }, { id: "club-2", longboard_user_id: "p-other" }, { id: "club-3", longboard_user_id: null }],
-      user_tags: [{ user_id: "p-lb", tag: "boardroom-cohort-1" }, { user_id: "p-other", tag: "boardroom-cohort-2" }, { user_id: "p-plain", tag: "beta" }],
-      chat_provider_identities: [{ account_id: "club-3", subject: "s-direct", provider: "shortscout" }],
-      chat_shortscout_membership_links: [link("p-mm", "s-mm"), link("p-lapsed", "s-lapsed"), link("p-plain", "s-mm", "2027-01-01")],
-      chat_shortscout_authorization: [
-        { subject: "s-mm", decision: "allow", membership_level: "mastermind" }, { subject: "s-direct", decision: "allow", membership_level: "mastermind" },
-        { subject: "s-lapsed", decision: "deny", membership_level: null },
-      ],
-      member_product_lists: [{ product: "ss-mastermind", email: buyer("mm-list").email }, { product: "ss-mastermind", email: buyer("lb-list").email }, { product: "ss-mastermind", email: "someone-else@example.test" }, { product: "another", email: buyer("plain").email }],
+      member_directory_products: [
+        ["lb", "rockwell"], ["lb", "longboard-boardroom"], ["lb-chat", "longboard-boardroom"],
+        ["mm-link", "ss-mastermind"], ["mm-direct", "ss-mastermind"], ["hand", "ss-mastermind"],
+        ["hand", "ic"], ["hand", "rockwell"], ["mm-list", "ss-mastermind"], ["lb-list", "ss-mastermind"],
+        ["lb-list", "longboard-boardroom"], ["plain", "booker-stock-club"], ["nobody", "ic"],
+      ].map(([person_id, product_key]) => ({ person_id, product_key })),
     });
-    const grants = [
-      access("hand", "ss-mastermind"), access("hand", "ic"), access("hand", "rockwell"), access("hand", "gainers"),
-      access("over", "ic", { revoked_at: "2027-06-01T00:00:00Z" }), access("over", "rockwell", { ends_at: "2027-12-31T00:00:00Z" }), access("lb", "rockwell", { ends_at: "2028-02-01T00:00:00Z" }),
-      access("nobody", "ic"),
-    ];
-    const found = await otherProducts(db as unknown as SupabaseClient, people, grants, now);
+    const found = await otherProducts(db as unknown as SupabaseClient, people);
     expect(Object.fromEntries(found)).toEqual({
       new: [], lb: ["Longboard", "Rockwell"], "lb-chat": ["Longboard"], "mm-link": ["Mastermind"], "mm-direct": ["Mastermind"],
       hand: ["Mastermind", "IC Short Sellers", "Rockwell"], over: [], lapsed: [], plain: [], "mm-list": ["Mastermind"], "lb-list": ["Longboard", "Mastermind"],
@@ -156,7 +145,7 @@ describe("a buyer's other products", () => {
 
   it("fails rather than leave a tag out when a read fails", async () => {
     const db = { from: () => ({ select() { return this; }, eq() { return this; }, in: () => ({ data: null, error: { message: "down" } }) }) };
-    await expect(otherProducts(db as unknown as SupabaseClient, [person("1")], [], now)).rejects.toThrow("members_unavailable");
+    await expect(otherProducts(db as unknown as SupabaseClient, [person("1")])).rejects.toThrow("members_unavailable");
   });
 
   it("puts the tags on the row, and separates people with other products from people with only the club", () => {
@@ -199,8 +188,7 @@ describe("GET paying members", () => {
       })),
     };
     const sizes: number[] = [];
-    tables.profiles = [{ id: "p-7", email: buyer("7").email }];
-    tables.user_tags = [{ user_id: "p-7", tag: "boardroom-cohort-1" }];
+    tables.member_directory_products = [{ person_id: "7", product_key: "longboard-boardroom" }];
     mocks.client.mockReturnValue(rowsDb(tables, sizes));
     const response = await GET(request);
     expect(response.status).toBe(200);

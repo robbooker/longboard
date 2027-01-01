@@ -192,6 +192,8 @@ export type MemberDetail = {
   signInMethods: { id: SignInMethod; label: string }[];
   hasChatProfile: boolean;
   isBot: boolean;
+  products: { key: string; label: string; tagged: boolean }[];
+  productEmail: string | null;
   tags: string[];
   canEditTags: boolean;
   access: MemberAccessRow[];
@@ -266,8 +268,8 @@ export async function searchMembers(
   const [profRes, peopleByEmailRes, peopleByNameRes, chatMembersRes, ssBySubjectRes, ssLinkBySubjectRes] =
     await Promise.all([
       db.from("profiles").select("id, email, role").ilike("email", pattern).order("email", { ascending: true }).limit(SEARCH_POOL_LIMIT),
-      db.from("member_people").select("id, email, name, chat_account_id, created_at").ilike("email", pattern).order("email", { ascending: true }).limit(SEARCH_POOL_LIMIT),
-      db.from("member_people").select("id, email, name, chat_account_id, created_at").ilike("name", pattern).order("name", { ascending: true }).limit(SEARCH_POOL_LIMIT),
+      db.from("member_people").select("id, email, name, chat_account_id, created_at, directory_created").ilike("email", pattern).order("email", { ascending: true }).limit(SEARCH_POOL_LIMIT),
+      db.from("member_people").select("id, email, name, chat_account_id, created_at, directory_created").ilike("name", pattern).order("name", { ascending: true }).limit(SEARCH_POOL_LIMIT),
       db.from("longboard_chat_members").select("id, user_id, display_name, created_at").is("merged_into", null).ilike("display_name", pattern).order("display_name", { ascending: true }).limit(SEARCH_POOL_LIMIT),
       exactUuid
         ? db.from("chat_provider_identities").select("account_id, subject").eq("provider", "shortscout").eq("subject", exactUuid).limit(SEARCH_POOL_LIMIT)
@@ -347,7 +349,7 @@ export async function searchMembers(
 
   const chatAccountsById = new Map<string, ChatAccountRow>();
   const ACCOUNT_COLS = "id, longboard_user_id, created_at";
-  const PERSON_COLS = "id, email, name, chat_account_id, created_at";
+  const PERSON_COLS = "id, email, name, chat_account_id, created_at, directory_created";
   const [acctByIdRes, acctByLbRes, extraProfilesByEmailRes, extraPeopleByEmailRes, extraPeopleByAcctRes] = await Promise.all([
     selectIn(db, "chat_accounts", ACCOUNT_COLS, "id", [...seedChatAccountIds]),
     selectIn(db, "chat_accounts", ACCOUNT_COLS, "longboard_user_id", [...seedProfileIds]),
@@ -520,7 +522,7 @@ export async function searchMembers(
         signInMethods: computeSignInMethods({
           hasLongboard: false,
           hasShortScout: Boolean(chatAccountId && shortScoutAccounts.has(chatAccountId)),
-          hasMemberPerson: true,
+          hasMemberPerson: !person.directory_created || !!person.chat_account_id,
         }),
         hasChatProfile: Boolean(chatMember),
         isBot: Boolean(chatAccountId && botAccounts.has(chatAccountId)),
@@ -656,6 +658,15 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
   const chatAccountId = chatAccount?.id ?? person?.chat_account_id ?? null;
   const email = normalizeEmail(profile?.email ?? person?.email ?? null);
 
+  const productEmail = person?.email ?? email;
+  const productsRead = person
+    ? await db.from("member_directory_products").select("product_key,tagged").eq("person_id", person.id).order("product_key")
+    : { data: [], error: null };
+  if (productsRead.error) throw new Error("members_unavailable");
+  const products = (productsRead.data ?? []).map(({ product_key, tagged }) => ({
+    key: product_key, label: productLabel(product_key), tagged,
+  }));
+
   // Load tags, entitlements, purchases, chat profile, bot record, ShortScout copy, active keys, and history in parallel.
   const [
     tagsRes,
@@ -758,7 +769,7 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
   }
   type RawLogRow = {
     id: string;
-    actor_user_id: string;
+    actor_user_id: string | null;
     actor_email: string | null;
     action: MemberLogAction;
     subject: string;
@@ -894,7 +905,7 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
       id: row.id,
       action: row.action,
       description: historyActionLabel(row.action, row.subject),
-      actorLabel: actorLabels.get(row.actor_user_id) ?? row.actor_email ?? "Support team",
+      actorLabel: (row.actor_user_id && actorLabels.get(row.actor_user_id)) ?? row.actor_email ?? "Support team",
       note: row.note,
       createdAt: row.created_at,
     }));
@@ -911,10 +922,12 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
     signInMethods: computeSignInMethods({
       hasLongboard: Boolean(profile),
       hasShortScout: hasShortScoutBinding,
-      hasMemberPerson: Boolean(person),
+      hasMemberPerson: !!person && (!person.directory_created || !!person.chat_account_id || activeMemberKeys.length > 0),
     }),
     hasChatProfile: Boolean(chatMember),
     isBot: Boolean(botRow),
+    products,
+    productEmail,
     tags,
     canEditTags: Boolean(profile) && !botRow,
     access: accessRows,
@@ -930,7 +943,7 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
     },
     roomGroups,
     purchases,
-    welcome: person
+    welcome: person && (!person.directory_created || purchases.length || accessRows.some(row => row.active))
       ? {
           personId: person.id,
           status: person.welcome_status ?? null,
@@ -1045,4 +1058,18 @@ export async function recordMemberManagerLog(
     metadata: entry.metadata ?? {},
   });
   if (error) throw new Error("log_write_failed");
+}
+
+export async function searchProduct(db: SupabaseClient, product: string, query: string, offset: number): Promise<MemberSearchResult> {
+  const { data, error } = await db.rpc("member_search_product", {
+    p_product: product, p_query: query.trim().slice(0, 120), p_offset: offset,
+  });
+  if (error || !Array.isArray(data)) throw new Error("members_unavailable");
+  const members = data.map((row) => ({
+    memberKey: `mp:${row.id}`, name: row.name, email: row.email, displayName: row.display_name,
+    signInMethods: computeSignInMethods({ hasLongboard: row.lb, hasShortScout: row.ss, hasMemberPerson: row.email_link }),
+    hasChatProfile: !!row.display_name, isBot: false,
+  }));
+  const total = Number(data[0]?.total ?? 0);
+  return { members, total, more: Math.max(0, total - offset - members.length), moreIsFloor: false };
 }

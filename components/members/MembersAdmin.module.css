@@ -619,6 +619,12 @@
   background: rgba(0, 0, 0, 0.1);
 }
 
+.section > summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
 .inlineForm {
   display: flex;
   flex-wrap: wrap;

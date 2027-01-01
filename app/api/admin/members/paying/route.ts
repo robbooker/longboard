@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
       ).eq("livemode", true).neq("product_key", "")
         .order("id").range(start, end));
     const [people, products, grants] = await Promise.all([
-      selectIn(db, "member_people", "id,name,email,chat_account_id", "id", purchases.map(p => p.person_id)),
+      selectIn(db, "member_people", "id,name,email", "id", purchases.map(p => p.person_id)),
       selectIn(db, "member_products", "key,name,access_days", "key", purchases.map(p => p.product_key!)),
       pages<Grant & { person_id: string }>((start, end) =>
         db.from("member_entitlements").select("person_id,purchase_id,entitlement_key,ends_at,revoked_at,revoked_by")
@@ -41,8 +41,8 @@ export async function GET(request: NextRequest) {
     ]);
     if (people.error || products.error) return json({ error: "members_unavailable" }, 503);
     const now = new Date();
-    const buyers = people.data as (Buyer & { chat_account_id: string | null })[];
-    return json(payingMembers(purchases, buyers, products.data as Product[], grants, now, await otherProducts(db, buyers, grants, now)));
+    const buyers = people.data as Buyer[];
+    return json(payingMembers(purchases, buyers, products.data as Product[], grants, now, await otherProducts(db, buyers)));
   } catch {
     return json({ error: "members_unavailable" }, 503);
   }
