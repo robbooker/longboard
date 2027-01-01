@@ -8,18 +8,22 @@
 .agent[data-agent-kind='personal'] .runBy { font-size:calc(13px * var(--chat-text-scale, 1)); }
 .runBy { margin-inline-end:4px; font:500 calc(12px * var(--chat-text-scale, 1))/1.3 var(--chat-font-ui,system-ui,sans-serif); color:var(--chat-muted,#4f6357); overflow-wrap:anywhere; }
 .agentView { margin:0; color:var(--chat-muted,#4f6357); font:500 calc(14px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui,system-ui,sans-serif); text-align:center; }
-/* Keep the tap area out of the line-height calculation. */
-button.trigger {
+/* Keep the tap area out of the line-height calculation. Stronger than the room info sheet's own buttons,
+   which hold the Member List. */
+button.trigger.trigger[data-membership][aria-haspopup] {
   --pin-size: calc(19px * var(--chat-text-scale, 1));
   display: inline-grid;
   place-items: center;
   align-self: center;
   flex: none;
   width: max(40px, var(--pin-size));
+  min-width: 0;
   height: 40px;
+  min-height: 0;
   margin: -12px -10px;
   padding: 0;
   border: 0;
+  border-radius: 10px;
   background: transparent;
   touch-action: manipulation;
   cursor: pointer;
@@ -42,6 +46,7 @@ button.trigger {
 }
 .card::backdrop { background: #0008; }
 .card > div { padding: 24px 14px 16px; }
+.card > div > svg { display: block; margin: 0 auto; }
 .card h3 { margin: 6px 0; font-size: 1.15em; }
 .card p { margin: 0 0 14px; }
 .set { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
