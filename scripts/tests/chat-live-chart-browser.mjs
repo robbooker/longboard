@@ -674,9 +674,16 @@ try {
   await page.waitForSelector('[data-alert-line="' + armed.id + '"]');
   await page.evaluate(() => {
     window.rings = 0;
+    const pitch = new WeakMap();
+    const set = AudioParam.prototype.setValueAtTime;
+    AudioParam.prototype.setValueAtTime = function (value, time) {
+      pitch.set(this, value);
+      return set.call(this, value, time);
+    };
     const start = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (...args) {
-      if (this.frequency.value === 659 || this.frequency.value === 440) window.rings++;
+      // The price alert alone has this note, once in each of its two rounds.
+      if (pitch.get(this.frequency) === 831) window.rings += 0.5;
       return start.apply(this, args);
     };
   });
