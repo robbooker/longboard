@@ -43,6 +43,8 @@ const FNS = [
 const md5Of = async (fn) => (await one(`select md5(pg_get_functiondef(p.oid)) h from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=$1`, [fn])).h;
 const snapshot = async () => Object.fromEntries(await Promise.all(FNS.map(async ([fn]) => [fn, await md5Of(fn)])));
 
+// Postcards extend this guard later. Compare the rename with its own original version.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270303120000_chat_club_postcards.down.sql`, 'utf8'));
 const afterUp = await snapshot();
 
 // 1. Seeded What's New welcome row is updated.

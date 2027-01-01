@@ -346,6 +346,8 @@ describe("what the lookup program also gets", () => {
     await runStockClubTick(db, NOW);
     const got = await clubLookupNeeds(db, "2026-11-06", new Set(["NEWA"]), new Map(), NOW.getTime());
     expect(got.needs).toEqual([{ ticker: "CNAA", fields: ["country", "cash", "instOwn"] }]);
+    const withFloat = await clubLookupNeeds(db, "2026-11-06", new Set(["NEWA"]), new Map(), NOW.getTime(), true);
+    expect(withFloat.needs).toContainEqual({ ticker: "CNAA", fields: ["country", "cash", "instOwn", "float"] });
     expect(got.borrow.map((b) => b.ticker).sort()).toEqual(["CNAA", "USAA"]);
   });
   it("a candidate's fragile cash figure ($0) is read again after a day; a comfortable one waits a week", async () => {

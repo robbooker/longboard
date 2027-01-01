@@ -46,7 +46,7 @@ export async function gainersLookupLists(db: SupabaseClient, day: string, now: n
   const checked = rows.length ? await newsCheckedForDay(db, day) : null;
   const news = checked ? newsNeeded(tickers, checked) : [];
   // #386: and the Booker Stock Club's candidates that never alerted in Gainers, after Gainers' own.
-  const club = await clubLookupNeeds(db, day, new Set(tickers), borrows, now);
+  const club = await clubLookupNeeds(db, day, new Set(tickers), borrows, now, float);
   return {
     needs: [...needs, ...club.needs],
     borrow: [...borrow, ...club.borrow],
