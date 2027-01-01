@@ -97,7 +97,7 @@ try {
   const member = await open(computer, inner);
   await member.page.goto(`${base}/chat?page=big-trades`);
   await member.page.waitForSelector(ready);
-  assert.equal(await member.page.$eval("[data-club-app-kicker]", (el) => el.textContent), "Coming January 1");
+  assert.equal(await member.page.$eval("[data-club-app-kicker]", (el) => el.textContent), "Coming in January");
   assert.deepEqual(await issues(member.page), []);
 
   await add("january-example", "January: Example Air Company", "2027-01-01", new Date(Date.now() - 60_000).toISOString());

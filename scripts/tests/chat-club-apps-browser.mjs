@@ -7,7 +7,7 @@
 // - Free Willy: the title, the six TradingView steps, the code (Pine Script v6, from the members-only
 //   API) in a code block that scrolls inside itself, and Copy code puts exactly that code on the
 //   clipboard and says so.
-// - The $5,000 Project says "Starts January 10"; Big Trades says "Coming January 1".
+// - The $5,000 Project says "Starts January 10"; Big Trades says "Coming in January".
 // - Each page opens by its address too, and on a Quad pane.
 // - The code's API answers 401 to someone signed out.
 // - No em dashes on the pages, no console errors, and nothing scrolls sideways at 390 wide.
@@ -29,7 +29,7 @@ const computer = { width: 1280, height: 800 };
 const phone = { width: 390, height: 844, isMobile: true, hasTouch: true };
 const CLUB_APPS = ['free-willy', 'project-5k', 'big-trades'];
 const TITLES = { 'free-willy': 'Free Willy Indicator', 'project-5k': 'The $5,000 Project', 'big-trades': 'Big Trades Newsletter' };
-const KICKERS = { 'free-willy': 'For TradingView', 'project-5k': 'Starts January 10', 'big-trades': 'Coming January 1' };
+const KICKERS = { 'free-willy': 'For TradingView', 'project-5k': 'Starts January 10', 'big-trades': 'Coming in January' };
 
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
@@ -108,7 +108,7 @@ try {
       assert.equal(await page.evaluate(() => window.__copied), code.text, 'Copy code copies exactly the code');
       assert.match(await page.$eval('[data-club-app="free-willy"] [role="status"]', (e) => e.textContent), /on your clipboard/, 'Copy code says so');
     } else {
-      assert.match(info.when, app === 'project-5k' ? /January 10, after the holidays/ : /January 1/, `${app}: when it starts`);
+      assert.match(info.when, app === 'project-5k' ? /January 10, after the holidays/ : /in January\./, `${app}: when it starts`);
       await shot(page, `${app}-1280`);
     }
   }

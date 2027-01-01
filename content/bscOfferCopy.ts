@@ -10,7 +10,7 @@
 export const CLUB_APP_ROWS = {
   "free-willy": { label: "Free Willy Indicator", initials: "FW", description: "Rob's TradingView indicator and how to add it to your chart" },
   "project-5k": { label: "The $5,000 Project", initials: "5K", description: "Rob trades a real $5,000 account. Starts January 10" },
-  "big-trades": { label: "Big Trades Newsletter", initials: "BT", description: "Inner Circle newsletter. First issue January 1" },
+  "big-trades": { label: "Big Trades Newsletter", initials: "BT", description: "Inner Circle newsletter. First issue in January" },
 } as const;
 
 /** Free Willy Indicator page. */
@@ -61,9 +61,9 @@ export const PROJECT_5K = {
 /** Big Trades Newsletter page (Inner Circle members). */
 export const BIG_TRADES = {
   title: "Big Trades Newsletter",
-  kicker: "Coming January 1",
+  kicker: "Coming in January",
   lede: "Rob's monthly newsletter for Inner Circle members.",
-  when: "The first issue comes out January 1.",
+  when: "The first issue comes out in January.",
   /** The small line above the title once an issue is out. */
   outKicker: "For Inner Circle members",
   issuesTitle: "Issues",
@@ -81,8 +81,8 @@ export const BIG_TRADES = {
 /** The Training Library band on Rob Booker TV's home page. */
 export const TV_TRAINING = {
   title: "Training Library",
-  coming: "Coming January 1",
+  coming: "Coming in January",
   description: "Training videos from Rob on entries, exits, risk and trade selection.",
-  when: "The first videos go up January 1. No sign-in needed to watch.",
+  when: "The first videos go up in January. No sign-in needed to watch.",
   topics: ["Entries", "Exits", "Risk", "Trade selection"],
 } as const;
