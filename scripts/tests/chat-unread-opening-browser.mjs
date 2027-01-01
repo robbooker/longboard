@@ -33,7 +33,10 @@ try{
   page.on('request',async request=>{
    const url=new URL(request.url());if(!url.pathname.startsWith('/api/'))return request.continue();
    const respond=body=>request.respond({status:200,contentType:'application/json',body:JSON.stringify(body)});
-   if(url.pathname==='/api/chat/updates'){const paths=JSON.parse(request.postData()).paths;const results=await page.evaluate(async paths=>Promise.all(paths.map(async path=>{const response=await fetch(path);return {path,status:response.status,data:await response.json()};})),paths);return respond({results});}
+   if(url.pathname==='/api/chat/updates'){const paths=JSON.parse(request.postData()).paths;const results=await page.evaluate(async paths=>Promise.all(paths.map(async path=>{const response=await fetch(path);return {path,status:response.status,data:await response.json()};})),paths).catch(error=>{
+     // The page was reloaded while this was being answered: nobody is waiting for it any more.
+     if(/Execution context was destroyed/.test(error.message))return null;throw error;});
+    if(!results)return request.abort().catch(()=>{});return respond({results});}
    if(url.pathname==='/api/chat/opening'){openingFinished=false;await pause(delay);openingFinished=true;
     if(PAGE&&url.searchParams.get('page')==='1'&&url.searchParams.has('room')){if(anchor)withPage++;return respond({messageId:anchor,readThrough:80,combined:true,...(anchor?{page:{messages:roomMessages.map(m=>({...m,room_slug:url.searchParams.get('room')})),reactions:[]},replies:{counts:Object.fromEntries(roomMessages.map(m=>[m.id,0]))}}:{})});}
     return respond({messageId:anchor,readThrough:80});}
