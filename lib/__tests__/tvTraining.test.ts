@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TV_TRAINING } from "@/content/bscOfferCopy";
 
-// The Training Library on Rob Booker TV: a "Coming January 1" band on the home page, no sign-in.
+// The Training Library on Rob Booker TV: a "Coming in January" band on the home page, no sign-in.
 describe("TV Training Library", () => {
-  it("says it is coming January 1, with no sign-in needed", () => {
+  it("says it is coming in January, with no sign-in needed", () => {
     expect(TV_TRAINING.title).toBe("Training Library");
-    expect(TV_TRAINING.coming).toBe("Coming January 1");
-    expect(TV_TRAINING.when).toContain("January 1");
+    expect(TV_TRAINING.coming).toBe("Coming in January");
+    expect(TV_TRAINING.when).toContain("in January.");
     expect(TV_TRAINING.when).toMatch(/No sign-in needed/);
     expect(TV_TRAINING.topics).toEqual(["Entries", "Exits", "Risk", "Trade selection"]);
   });

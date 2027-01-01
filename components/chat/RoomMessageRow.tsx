@@ -515,6 +515,8 @@ function RoomMessageRowContent({
           fallbackContent={<MessageBody body={message.body} names={mentionNames} plain />}
         >
         <StockClubCard
+          key={message.id}
+          createdAt={message.created_at}
           messageId={message.id}
           fallback={<MessageBody body={message.body} names={mentionNames} plain />}
         />

@@ -207,8 +207,8 @@ describe("Booker Stock Club apps: what members read", () => {
     expect(PROJECT_5K.when).toContain("January 10, after the holidays");
     expect(BIG_TRADES.lede).toMatch(/Inner Circle/);
     expect(PROJECT_5K.lede).toContain("real $5,000 account");
-    expect(BIG_TRADES.kicker).toBe("Coming January 1");
-    expect(BIG_TRADES.when).toContain("January 1");
+    expect(BIG_TRADES.kicker).toBe("Coming in January");
+    expect(BIG_TRADES.when).toContain("in January.");
   });
 
   it("gives the steps to add Free Willy to a TradingView chart, and calls it education only", () => {

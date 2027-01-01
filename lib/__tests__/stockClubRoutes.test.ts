@@ -22,10 +22,12 @@ const MESSAGE = "abcdef00-0000-4000-8000-000000000001";
 const OTHER = "00000000-0000-4000-8000-000000000002";
 const pickRow = { message_id: MESSAGE, data: { ticker: "AAAA", day: "2026-11-06", country: null, instOwnPct: null, borrow: null, levels: [], chart: null, source: "auto" } };
 const rpc = vi.fn(async (name: string) => (name === "chat_gainers_table" ? { data: [], error: null } : { data: [], error: null }));
+const mailId = "00000000-0000-4000-8000-000000000003";
+const mail = { kind: "update", stamp: "QZZQ", rows: [{label: "Price now", value: "$2.00"}] };
 const pickReads = vi.fn();
 const db = {
   rpc,
-  from: () => ({ select: () => ({ in: async (_column: string, ids: string[]) => (pickReads(ids), { data: ids.includes(MESSAGE) ? [pickRow] : [], error: null }) }) }),
+  from: (table: string) => ({ select: () => ({ in: async (_column: string, ids: string[]) => table === "chat_club_postcards" ? { data: ids.includes(mailId) ? [{message_id:mailId,data:mail}] : [], error:null } : (pickReads(ids), { data: ids.includes(MESSAGE) ? [pickRow] : [], error: null }) }) }),
 };
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => db, requestOriginAllowed: () => true }));
 let auth: ChatAuthResult = { ok: false, status: 401, error: "unauthenticated" };
@@ -110,6 +112,15 @@ describe("/api/chat/club/pick", () => {
     const { GET } = await import("@/app/api/chat/club/pick/route");
     return GET(new NextRequest(`http://x/api/chat/club/pick?messages=${list}`));
   };
+  it("keeps saved postcards separate from live picks behind the same gate", async () => {
+    auth = person({ longboard: true });
+    const response = await (await many([MESSAGE, mailId].join(","))).json();
+    expect(response.postcards).toEqual({ [mailId]: mail });
+    expect(Object.keys(response.picks)).toEqual([MESSAGE]);
+    expect(await (await call(mailId)).json()).toEqual({ postcard: mail });
+    auth = person({});
+    expect((await many(mailId)).status).toBe(403);
+  });
   it("every card on the page in one request, the same card as asked for alone", async () => {
     auth = person({ longboard: true });
     const alone = (await (await call()).json()).pick;
@@ -172,6 +183,6 @@ describe("/api/chat/gainers/facts also lists the club's tickers", () => {
     const body = await (await GET(new NextRequest("http://x/api/chat/gainers/facts", { headers: { authorization: `Bearer ${"l".repeat(40)}` } }))).json();
     expect(body.needs).toEqual([{ ticker: "CLUB", fields: ["country", "cash", "instOwn"] }]);
     expect(body.borrow).toEqual([{ ticker: "CLUB" }]);
-    expect(server.clubLookupNeeds).toHaveBeenCalledWith(db, expect.any(String), new Set(), expect.anything(), expect.any(Number));
+    expect(server.clubLookupNeeds).toHaveBeenCalledWith(db, expect.any(String), new Set(), expect.anything(), expect.any(Number), false);
   });
 });

@@ -58,6 +58,10 @@ export type ClubFactsRow = {
   cash_usd?: number | string | null;
   cash_months_left?: number | string | null;
   cash_flow_positive?: boolean | null;
+  float_shares?: number | string | null;
+  float_checked_at?: string | null;
+  /** When float_shares itself was last read: a lookup that finds none moves only float_checked_at. */
+  float_seen_at?: string | null;
   cash_checked_at: string | null;
   not_found: boolean;
   checked_at: string | null;
@@ -121,7 +125,7 @@ export async function readFacts(db: SupabaseClient, tickers: string[]): Promise<
   if (!tickers.length) return new Map();
   const { data, error } = await db
     .from("chat_gainers_facts")
-    .select("ticker, country, country_checked_at, inst_own_pct, inst_own_checked_at, cash_usd, cash_months_left, cash_flow_positive, cash_checked_at, not_found, checked_at")
+    .select("ticker, country, country_checked_at, inst_own_pct, inst_own_checked_at, cash_usd, cash_months_left, cash_flow_positive, cash_checked_at, float_shares, float_checked_at, float_seen_at, not_found, checked_at")
     .in("ticker", tickers);
   if (error) throw new Error("facts_unavailable");
   return new Map(((data ?? []) as ClubFactsRow[]).map((row) => [row.ticker, row]));
@@ -351,11 +355,12 @@ export async function clubLookupNeeds(
   skip: Set<string>,
   borrows: Map<string, GainersBorrow> | null,
   now = Date.now(),
+  float = false,
 ): Promise<{ needs: { ticker: string; fields: string[] }[]; borrow: { ticker: string }[] }> {
   try {
     const state = await readDayState(db, day);
     const seen = state.candidatesAt ?? new Date(now).toISOString();
-    const tickers = state.candidates.map((c) => c.ticker).filter((t) => typeof t === "string" && !skip.has(t));
+    const tickers = [...new Set([...state.candidates.map((c) => c.ticker), ...state.posted])].filter((t) => typeof t === "string" && !skip.has(t));
     const facts = await readFacts(db, tickers);
     const needs = tickers.flatMap((ticker) => {
       const row = facts.get(ticker);
@@ -364,6 +369,7 @@ export async function clubLookupNeeds(
           ticker,
           last_alert_at: seen,
           alerts: 0,
+          float_checked_at: row?.float_checked_at ?? null,
           country: row?.country ?? null,
           country_checked_at: row?.country_checked_at ?? null,
           cash_usd: row?.cash_usd ?? null,
@@ -376,6 +382,7 @@ export async function clubLookupNeeds(
           checked_at: row?.checked_at ?? null,
         },
         now,
+        { float },
       );
       return fields ? [{ ticker, fields }] : [];
     });

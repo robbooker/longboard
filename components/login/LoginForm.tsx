@@ -5,15 +5,16 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { CHAT_SUPPORT_EMAIL, type SignInBrand } from "@/lib/chatBrand";
 import LoginTopBar from "@/components/login/LoginTopBar";
+import { MESSAGES } from "@/lib/loginCodeMessages";
 import styles from "./ChatLogin.module.css";
 
 // Only accept local paths; never redirect to a supplied external origin.
-function loginDestination() {
+export function loginDestination() {
   const next = new URLSearchParams(window.location.search).get("next");
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) return "/command2";
   try {
     const target = new URL(next, window.location.origin);
-    return target.origin === window.location.origin && target.pathname !== "/login"
+    return target.origin === window.location.origin && target.pathname !== "/login" && !target.pathname.startsWith("//")
       ? `${target.pathname}${target.search}${target.hash}` : "/command2";
   } catch { return "/command2"; }
 }
@@ -21,11 +22,13 @@ function loginDestination() {
 const REMEMBERED_EMAIL_KEY = "longboard-login-email";
 
 export default function LoginForm({
+  allowCode = false,
   chatEntry = false,
   brand = chatEntry ? "robbooker" : "longboard",
   fontClass = "",
   chatBackHref = "/chat/login",
 }: {
+  allowCode?: boolean;
   chatEntry?: boolean;
   brand?: SignInBrand;
   fontClass?: string;
@@ -33,6 +36,8 @@ export default function LoginForm({
 }) {
   const rb = brand === "robbooker";
   const [email, setEmail] = useState("");
+  const [sentTo, setSentTo] = useState("");
+  const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -57,6 +62,34 @@ export default function LoginForm({
         // Staying on the login page is the right fallback.
       });
   }, []);
+
+  async function submitCode(to: string, verify: boolean) {
+    setError(null);
+    setLoading(true);
+    try {
+      const response = await fetch(verify ? "/api/members/join/verify" : "/api/members/join/code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountOnly: true, email: to, ...(verify ? { code } : {}) }),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        setError(body.error === "longboard_account" ? "Please sign in with your password." :
+          MESSAGES[body.error] ?? "Please try again or use your password.");
+      } else if (verify && body.ok) {
+        window.location.href = loginDestination();
+      } else if (!verify && body.accepted) {
+        setSentTo(to);
+        setCode("");
+      } else {
+        setError("Please try again or use your password.");
+      }
+    } catch {
+      setError("Please try again or use your password.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -412,6 +445,22 @@ export default function LoginForm({
                 </div>
               )}
 
+              {sentTo ? (
+                <form onSubmit={(event) => { event.preventDefault(); void submitCode(sentTo, true); }}>
+                  <p role="status" className="lp-note">If <strong>{sentTo}</strong> has a Rob Booker account, a code is on its way. Enter it here within 10 minutes. No email after a minute or two? Check spam, or use your password.</p>
+                  <div>
+                    <label htmlFor="li-code" className="lp-label">EIGHT-DIGIT CODE</label>
+                    <input id="li-code" className="lp-input" inputMode="numeric" autoComplete="one-time-code"
+                      autoFocus required pattern="[0-9]{8}" value={code}
+                      onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
+                  </div>
+                  <button type="submit" className="lp-cta" disabled={loading}>{loading ? "SIGNING IN…" : "SIGN IN →"}</button>
+                  <button type="button" className="lp-alt" disabled={loading} onClick={() => void submitCode(sentTo, false)}>Send a new code</button>
+                  <button type="button" className="lp-alt" disabled={loading} onClick={() => { setSentTo(""); setError(null); }}>
+                    Use my password or another email
+                  </button>
+                </form>
+              ) : (
               <form onSubmit={handleSubmit} autoComplete="on">
                 <div>
                   <label htmlFor="li-email" className="lp-label">EMAIL</label>
@@ -450,7 +499,14 @@ export default function LoginForm({
                 <button type="submit" className="lp-cta" disabled={loading}>
                   {loading ? "SIGNING IN…" : "SIGN IN →"}
                 </button>
+                {allowCode && (chatEntry || rb) && (
+                  <button type="button" className="lp-alt" disabled={loading} onClick={(event) => {
+                    const input = event.currentTarget.form?.elements.namedItem("username");
+                    if (input instanceof HTMLInputElement && input.reportValidity()) void submitCode(input.value.trim(), false);
+                  }}>Email me a code instead</button>
+                )}
               </form>
+              )}
 
               <div className="lp-members-only">{chatEntry ? <Link href={chatBackHref}>← Choose another membership</Link> : "● MEMBERS ONLY"}</div>
             </div>

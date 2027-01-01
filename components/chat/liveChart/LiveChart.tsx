@@ -1,8 +1,9 @@
 "use client";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useChatIdentity } from "../ChatUpdates";
 import { account, needsRead, readAlerts } from "./alertStore";
 import { CardPlace } from "../cards/cardPlace";
+import { Divider, keptShare } from "./Divider";
 import Pane, { chosenSymbols, type Asked } from "./Pane";
 import { keptWatch } from "@/lib/liveChart/watchlist";
 import { Watchlist } from "./Watchlist";
@@ -44,11 +45,13 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
   }, [me]);
   const [wide, setWide] = useState(false);
   const [split, setSplit] = useState(false);
+  const [share, setShare] = useState(0.5);
   const [active, setActive] = useState<0 | 1>(0);
   const [symbols, setSymbols] = useState<Record<string, string>>({});
   const [asked, setAsked] = useState<(Asked & { place: string }) | null>(null);
   useEffect(() => {
     setSplit(splitPlaces()[place] === true);
+    setShare(keptShare(place));
     const size = new ResizeObserver(([{ contentRect }]) => setWide(contentRect.width >= WIDE_PX));
     size.observe(room.current!);
     return () => size.disconnect();
@@ -88,19 +91,32 @@ export default function LiveChart({ visible = true }: { visible?: boolean }) {
       localStorage.setItem(SPLIT, JSON.stringify({ ...splitPlaces(), [place]: next }));
     } catch { /* the choice lasts until the page is closed */ }
   };
+  /**
+   * Whether a letter typed there is for the charts: not one meant for a box, a menu or a dialog. The chart's
+   * own page has all the letters typed on it; a card beside others has them after a press in it.
+   */
+  const hears = (target: EventTarget | null) => {
+    if (!visible || !(target instanceof HTMLElement) || target.isContentEditable || target.closest("input:not([type=range]), textarea, select, dialog, [role=menu], [role=listbox], [role=dialog]")) return false;
+    if (room.current?.contains(target)) return true;
+    return (whole || place === "page") && !document.querySelector("dialog[open], [aria-modal=true]");
+  };
   return (
-    <div ref={room} className={s.charts} data-two={two || undefined} data-full={whole || undefined} popover={whole ? "manual" : undefined}>
+    <div ref={room} className={s.charts} data-two={two || undefined} data-full={whole || undefined} style={{ "--share": share } as CSSProperties} popover={whole ? "manual" : undefined}>
       {places.map((one, i) => (
-        <div key={one} className={s.pane} data-active={(two && at === i) || undefined} onPointerDownCapture={() => setActive(i as 0 | 1)} onFocusCapture={() => setActive(i as 0 | 1)}>
+        <Fragment key={one}>
+        {i === 1 && <Divider charts={room} place={place} share={share} change={setShare} />}
+        <div className={s.pane} data-active={(two && at === i) || undefined} onPointerDownCapture={() => setActive(i as 0 | 1)} onFocusCapture={() => setActive(i as 0 | 1)}>
           <Pane
             visible={visible} place={one} asked={asked?.place === one ? asked : null}
             // The second chart opens on a stock from the watchlist that is not on show already.
             first={i ? () => chosenSymbols()[second] ?? keptWatch().symbols.find((symbol) => symbol !== symbols[place]) : undefined}
+            hears={(target) => at === i && hears(target)}
             showing={(symbol) => setSymbols((before) => (before[one] === symbol ? before : { ...before, [one]: symbol }))}
             full={i ? undefined : { on: whole, turn: setFull }}
             split={!wide ? undefined : { on: two, second: i === 1, turn }}
           />
         </div>
+        </Fragment>
       ))}
       {whole && <div className={s.alerts} data-chart-alerts />}
       <Watchlist visible={visible} symbol={on} pick={(symbol) => setAsked((before) => ({ symbol, place: places[at], n: (before?.n ?? 0) + 1 }))} />

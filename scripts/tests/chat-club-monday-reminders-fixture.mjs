@@ -9,6 +9,9 @@ const target = new URL(`.chat-club-monday-reminders-fixture-${process.pid}.mjs`,
 let source = await readFile(new URL('chat-mobile-fixture.mjs', import.meta.url), 'utf8');
 source = source.replaceAll('54404', dbPort).replaceAll('3204', appPort);
 
+// The club pop-up feed reads only posted picks (.not("message_id", "is", null)).
+source = source.replace("if(op==='is'&&v==='null')", "if(op==='not'&&v==='is.null'){filters.push(ident(key)+' is not null');}else if(op==='is'&&v==='null')");
+
 // supabase-js select lists written with spaces after the commas ("id, first_name").
 source = source.replace(
   "const ident=x=>{if(!/^[a-z_][a-z0-9_]*$/.test(x))throw Error('Invalid SQL identifier');return '\"'+x+'\"';};",

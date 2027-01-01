@@ -53,6 +53,10 @@
 .chatForm:global(.login-page) :global(.lp-input::placeholder) { color: #69736c; }
 .chatForm:global(.login-page) :global(.lp-cta) { border: 1px solid #a8342e; border-radius: 3px; color: #fff8f1; }
 .chatForm:global(.login-page) :global(.lp-cta:disabled) { background: #6f7770; border-color: #6f7770; color: #fff; }
+.chatForm:global(.login-page) :global(.lp-alt) { min-height: 48px; padding: 0 16px; border: 1px solid #9d9387; border-radius: 3px; background: transparent; color: #17211f; font: 600 16px var(--chat-login-body), sans-serif; cursor: pointer; }
+.chatForm:global(.login-page) :global(.lp-alt:hover) { border-color: #a8342e; color: #a8342e; }
+.chatForm:global(.login-page) :global(.lp-alt:disabled) { opacity: 0.6; cursor: default; }
+.chatForm:global(.login-page) :global(.lp-note) { margin: 0; color: #53605a; font: 400 16px/1.5 var(--chat-login-body), sans-serif; overflow-wrap: anywhere; }
 .chatForm:global(.login-page) :global(.lp-error) { background: #fce4da; border: 1px solid #a8342e; color: #77231f; }
 .chatForm:global(.login-page) :global(.lp-error-pip) { background: #a8342e; color: #fff8f1; }
 .chatForm:global(.login-page) :global(.lpt-mark) { background: #a8342e; color: #fff8f1; border-color: #a8342e; }

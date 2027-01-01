@@ -1,3 +1,4 @@
+import { accountCodeSignInEnabled } from "@/lib/accountCodeSignIn";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { bookerTitle } from "@/lib/bookerTitle";
@@ -42,6 +43,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const useChatStyle = chatEntry || brand === "robbooker";
   return (
     <LoginForm
+      allowCode={useChatStyle && accountCodeSignInEnabled()}
       chatEntry={chatEntry}
       brand={brand}
       fontClass={useChatStyle ? chatLoginFonts : ""}

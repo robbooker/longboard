@@ -269,14 +269,14 @@ try {
   // Today's gainers under the symbol box: narrowed by what is typed, chosen with a click or the keys.
   await page.setRequestInterception(true);
   const gainers = (request) => (new URL(request.url()).pathname === '/api/chat/gainers/symbols'
-    ? request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ symbols: ['ABCD', 'ABXY', 'MNOP'] }) })
+    ? request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ symbols: ['ABCD', 'ABXY', 'MNOP'], latest: 'MNOP' }) })
     : request.continue());
   page.on('request', gainers);
   const LIST = `${CHART} [aria-label="Today's gainers"]`;
   const listed = () => page.$$eval(`${LIST} button`, (all) => all.map((one) => one.textContent));
   await page.click(`${CHART} h2 button`);
   await page.waitForSelector(LIST);
-  assert.deepEqual(await listed(), ['ABCD', 'ABXY', 'MNOP'], 'all of them, A to Z');
+  assert.deepEqual(await listed(), ['MNOP', 'ABCD', 'ABXY', 'MNOP'], 'the newest one, then all of them, A to Z');
   await shot(page, 'live-chart-gainers');
   await page.keyboard.type('ab');
   assert.deepEqual(await listed(), ['ABCD', 'ABXY'], 'what is typed narrows the list');
@@ -286,9 +286,18 @@ try {
   await page.click(`${CHART} h2 button`);
   await page.waitForSelector(LIST);
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'ABCD', 'Down goes into the list');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'MNOP', 'Down goes to the newest one');
   await page.keyboard.press('Escape');
   await page.waitForFunction((s) => !document.querySelector(s), {}, LIST);
+  await title('ABCD');
+  // With no box open, a letter starts a symbol, even the one on show again. A digit does nothing.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.type('7');
+  assert.equal(await page.$(`${CHART} input[aria-label="Symbol"]`), null, 'a digit opens nothing');
+  await page.keyboard.type('abx');
+  assert.equal(await page.$eval(`${CHART} input[aria-label="Symbol"]`, (e) => e.value), 'ABX', 'every letter is in the box');
+  assert.deepEqual(await listed(), ['ABXY'], 'and narrows the list');
+  await page.keyboard.press('Escape');
   await title('ABCD');
   page.off('request', gainers);
   await page.setRequestInterception(false);
@@ -372,6 +381,24 @@ try {
   assert.equal(await flip(), 'false');
   assert.notEqual(await marked(), shaded, 'the parts of the day are switched off');
   assert.equal(await flip(), 'true');
+  // Volume and Free Willy have their own numbers at the right, and a part that is off has none.
+  const numbers = () => page.evaluate(async (s) => {
+    const own = CanvasRenderingContext2D.prototype.fillText, axis = document.querySelector(`${s} td:last-child canvas`).width, said = new Set();
+    const wait = () => new Promise((r) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : r()); next(); });
+    // The axis is drawn ahead of the chart, so the frame after a change still has the old numbers.
+    await wait();
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) { if (this.canvas.width === axis) said.add(text); return own.call(this, text, ...rest); };
+    const press = () => document.querySelector(`${s} [data-study="session"]`).click();
+    press(); await wait(); press(); await wait();
+    CanvasRenderingContext2D.prototype.fillText = own;
+    return { volume: [...said].filter((one) => /^[\d.]+[KMB]?$/.test(one) && !/\.\d\d/.test(one)), depth: [...said].filter((one) => one.startsWith('−')) };
+  }, CHART);
+  const shownThere = await numbers();
+  assert(shownThere.volume.length >= 1, `volume has its numbers: ${JSON.stringify(shownThere)}`);
+  assert.deepEqual(shownThere.depth.sort(), ['−20', '−50', '−80']);
+  await page.click(`${CHART} [data-study="volume"]`);
+  assert.deepEqual((await numbers()).volume, [], 'none without volume');
+  await page.click(`${CHART} [data-study="volume"]`);
   assert.equal(await shade('End'), '100');
   assert.notEqual(await marked(), bare, 'the watermark is drawn');
   assert.equal(await shade('ArrowLeft'), '99');
@@ -446,6 +473,31 @@ try {
   await page.evaluate(() => localStorage.removeItem('liveChart.watchlist'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await stocks('DFLI,ABCD');
+  // The line between them moves: more room for one, never too little for the other, and it is kept.
+  const middle = '[aria-label="Room for each chart"]';
+  const widths = () => page.$$eval(CHART, (all) => all.map((e) => Math.round(e.getBoundingClientRect().width)));
+  const pull = async (by) => {
+    const [x, y] = await page.$eval(middle, (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by, y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const even = await widths();
+  assert(Math.abs(even[0] - even[1]) <= 1, `two of the same width at first: ${even}`);
+  await pull(-60);
+  const uneven = await widths();
+  assert(Math.abs(even[0] - uneven[0] - 60) <= 2 && Math.abs(uneven[1] - even[1] - 60) <= 2, `one gave the other its room: ${even} to ${uneven}`);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await stocks('DFLI,ABCD');
+  assert.deepEqual(await widths(), uneven, 'the widths were kept');
+  await pull(-2000);
+  assert.equal((await widths())[0], 300, 'never too small to read');
+  await page.focus(middle);
+  await page.keyboard.press('ArrowRight');
+  assert((await widths())[0] > 300, 'the arrow keys move it too');
+  await page.click(middle, { count: 2 });
+  assert.deepEqual(await widths(), even, 'a double click makes them even again');
   await push('Close this chart');
   await stocks('DFLI');
   await push('Watchlist', 'text');
