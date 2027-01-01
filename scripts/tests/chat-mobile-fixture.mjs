@@ -96,6 +96,7 @@ if(productionOnly.includes('20270218120000_chat_sol_alerts.sql'))productionOnly.
 if(productionOnly.includes('20270303120000_chat_club_postcards.sql'))productionOnly.push('20270304120000_chat_short_seller_postcards.sql');
 if(productionOnly.includes('20270216120000_chat_big_news.sql'))productionOnly.push('20270301120000_chat_chart_drawings_alerts.sql');
 if(productionOnly.some(f=>['20261111170000_chat_merge_linked_profiles.sql','20261209120000_chat_member_managers.sql','20261109100000_members_stripe.sql','20270224120000_member_product_lists.sql'].includes(f)))productionOnly.push('20270305120000_member_master_list.sql');
+if(productionOnly.includes('20270305120000_member_master_list.sql'))productionOnly.push('20270306120000_member_one_sign_in.sql');
 for(const file of (await readdir(`${root}/supabase/migrations`)).filter(f=>f>'20260917202524_'&&!productionOnly.includes(f)).sort()){
  const sql=await readFile(`${root}/supabase/migrations/${file}`,'utf8');
  if(!ran.has(sql))try{await db.exec(sql);}catch(e){throw Error(`${file}: ${e.message}`);}
@@ -110,6 +111,7 @@ insert into public.chat_shortscout_authorization(subject,decision,membership_lev
  select subject,'allow',coalesce(membership_level,'mastermind'),now(),now()+interval '30 days' from public.chat_provider_identities where provider='shortscout' on conflict(subject) do nothing;`);
 function user(p){return {id:p.id,email:p.email,role:'authenticated',aud:'authenticated',app_metadata:{provider:'email'},user_metadata:{},created_at:new Date().toISOString()};}
 function session(p){return {access_token:p.token,refresh_token:`refresh-${p.id}`,token_type:'bearer',expires_in:86400,user:user(p)};}
+const fixtureLinks=new Map();
 let queue=Promise.resolve();
 createServer((req,res)=>{queue=queue.then(async()=>{
  res.setHeader('Access-Control-Allow-Origin','http://localhost:3204');res.setHeader('Access-Control-Allow-Headers','authorization,apikey,content-type,x-client-info,prefer,accept-profile,content-profile,x-supabase-api-version,x-upsert,cache-control');res.setHeader('Access-Control-Allow-Methods','GET,POST,PUT,PATCH,DELETE,OPTIONS');
@@ -139,6 +141,24 @@ createServer((req,res)=>{queue=queue.then(async()=>{
  }
  const body=bytes.toString(),payload=body?JSON.parse(body):{};
  if(url.pathname.startsWith('/auth/v1/')){
+  if(process.env.CHAT_FIXTURE_ONE_SIGNIN==='on'){
+   if(url.pathname.startsWith('/auth/v1/admin/users/')){
+    const p=people.find(p=>p.id===url.pathname.split('/').pop());
+    return p?send(user(p)):send({},404);
+   }
+   if(url.pathname.endsWith('/generate_link')){
+    const p=people.find(p=>p.email===payload.email);
+    if(!p)return send({},404);
+    const hash=crypto.randomUUID();
+    fixtureLinks.set(hash,p);
+    return send({...user(p),hashed_token:hash});
+   }
+   if(url.pathname.endsWith('/verify')){
+    const p=fixtureLinks.get(payload.token_hash);
+    fixtureLinks.delete(payload.token_hash);
+    return p?send(session(p)):send({},400);
+   }
+  }
   if(url.pathname.endsWith('/token')) {const p=people.find(p=>p.email===payload.email||`refresh-${p.id}`===payload.refresh_token);return p&&(!payload.password||payload.password==='demo-only')?send(session(p)):send({msg:'Invalid credentials'},400);}
   if(url.pathname.endsWith('/user'))return person?send(user(person)):send({msg:'Not signed in'},401);
   if(url.pathname.endsWith('/logout'))return send({});
