@@ -215,6 +215,7 @@ function createKnownBalloonMaterial(sharedUniforms: SharedUniforms) {
         attribute float aStrain;
         attribute vec3 aStrainTint;
         attribute float aBurst;
+        attribute float aGlow;
         attribute float aSelected;
         attribute float aPhase;
         uniform float uTime;
@@ -222,6 +223,7 @@ function createKnownBalloonMaterial(sharedUniforms: SharedUniforms) {
         varying float vStrain;
         varying vec3 vStrainTint;
         varying float vBurst;
+        varying float vGlow;
         varying float vSelected;
         varying vec3 vWorldNorm;
         varying vec3 vWorldPosition;
@@ -234,6 +236,7 @@ function createKnownBalloonMaterial(sharedUniforms: SharedUniforms) {
         vStrain = aStrain;
         vStrainTint = aStrainTint;
         vBurst = aBurst;
+        vGlow = aGlow;
         vSelected = aSelected;
 
         // Subtle elastic tension vibration on over-inflated skin (zero at knot)
@@ -278,6 +281,7 @@ function createKnownBalloonMaterial(sharedUniforms: SharedUniforms) {
         varying float vStrain;
         varying vec3 vStrainTint;
         varying float vBurst;
+        varying float vGlow;
         varying float vSelected;
         varying vec3 vWorldNorm;
         varying vec3 vWorldPosition;
@@ -322,6 +326,7 @@ function createKnownBalloonMaterial(sharedUniforms: SharedUniforms) {
         totalEmissiveRadiance += mix(vStrainTint, vec3(1.0, 0.96, 0.86), 0.5) * vBurst * (0.24 + 0.48 * fresnel);
 
         // Selected balloon crisp rim highlight
+        totalEmissiveRadiance += vec3(1.0, 0.48, 0.035) * vGlow * (0.26 + 0.62 * fresnel);
         if (vSelected > 0.5) {
           totalEmissiveRadiance += vec3(0.95, 0.98, 1.0) * (0.06 + 0.58 * fresnel);
         }
@@ -358,8 +363,10 @@ function createUnknownBalloonMaterial(sharedUniforms: SharedUniforms, frostedTex
         /* glsl */ `
         #include <common>
         attribute float aBurst;
+        attribute float aGlow;
         attribute float aSelected;
         varying float vBurst;
+        varying float vGlow;
         varying float vSelected;
         varying vec3 vWorldNorm;
         varying vec3 vWorldPosition;
@@ -370,6 +377,7 @@ function createUnknownBalloonMaterial(sharedUniforms: SharedUniforms, frostedTex
         /* glsl */ `
         #include <begin_vertex>
         vBurst = aBurst;
+        vGlow = aGlow;
         vSelected = aSelected;
         float bodyMask = smoothstep(-0.95, -0.25, transformed.y);
         if (aBurst > 0.01) {
@@ -401,6 +409,7 @@ function createUnknownBalloonMaterial(sharedUniforms: SharedUniforms, frostedTex
         /* glsl */ `
         #include <common>
         varying float vBurst;
+        varying float vGlow;
         varying float vSelected;
         varying vec3 vWorldNorm;
         varying vec3 vWorldPosition;
@@ -420,6 +429,7 @@ function createUnknownBalloonMaterial(sharedUniforms: SharedUniforms, frostedTex
         // Fresh volume burst pulse
         totalEmissiveRadiance += vec3(0.98, 0.95, 0.88) * vBurst * (0.24 + 0.38 * fresnel);
 
+        totalEmissiveRadiance += vec3(1.0, 0.48, 0.035) * vGlow * (0.26 + 0.62 * fresnel);
         if (vSelected > 0.5) {
           totalEmissiveRadiance += vec3(0.95, 0.98, 1.0) * (0.12 + 0.52 * fresnel);
         }
@@ -514,17 +524,21 @@ export function createBalloonField(
   const kStrain = new Float32Array(kCount);
   const kStrainTint = new Float32Array(kCount * 3);
   const kBurst = new Float32Array(kCount);
+  const kGlow = new Float32Array(kCount);
   const kSelected = new Float32Array(kCount);
   const kPhase = new Float32Array(kCount);
   knownGeo.setAttribute("aStrain", new InstancedBufferAttribute(kStrain, 1));
   knownGeo.setAttribute("aStrainTint", new InstancedBufferAttribute(kStrainTint, 3));
   knownGeo.setAttribute("aBurst", new InstancedBufferAttribute(kBurst, 1));
+  knownGeo.setAttribute("aGlow", new InstancedBufferAttribute(kGlow, 1));
   knownGeo.setAttribute("aSelected", new InstancedBufferAttribute(kSelected, 1));
   knownGeo.setAttribute("aPhase", new InstancedBufferAttribute(kPhase, 1));
   const uCount = Math.max(1, unknownIds.length);
   const uBurst = new Float32Array(uCount);
+  const uGlow = new Float32Array(uCount);
   const uSelected = new Float32Array(uCount);
   unknownGeo.setAttribute("aBurst", new InstancedBufferAttribute(uBurst, 1));
+  unknownGeo.setAttribute("aGlow", new InstancedBufferAttribute(uGlow, 1));
   unknownGeo.setAttribute("aSelected", new InstancedBufferAttribute(uSelected, 1));
 
   const frostedTex = createUnknownFloatTexture();
@@ -715,6 +729,7 @@ export function createBalloonField(
     sunDir: Vector3 | null,
     snapImmediately: boolean,
     labelOptions: LabelOptions,
+    glowId: number,
   ) {
     sharedUniforms.uTime.value = elapsedSec;
     sharedUniforms.uReducedMotion.value = reducedMotion ? 1.0 : 0.0;
@@ -797,10 +812,12 @@ export function createBalloonField(
         knownMesh.setMatrixAt(slot.idx, mat4);
         kStrain[slot.idx] = d.strain;
         kBurst[slot.idx] = d.burst;
+        kGlow[slot.idx] = i === glowId ? 1 : 0;
         kSelected[slot.idx] = selVal;
       } else {
         unknownMesh.setMatrixAt(slot.idx, mat4);
         uBurst[slot.idx] = d.burst;
+        uGlow[slot.idx] = i === glowId ? 1 : 0;
         uSelected[slot.idx] = selVal;
       }
 
@@ -898,9 +915,11 @@ export function createBalloonField(
     knownMesh.instanceMatrix.needsUpdate = true;
     knownGeo.attributes.aStrain.needsUpdate = true;
     knownGeo.attributes.aBurst.needsUpdate = true;
+    knownGeo.attributes.aGlow.needsUpdate = true;
     knownGeo.attributes.aSelected.needsUpdate = true;
     unknownMesh.instanceMatrix.needsUpdate = true;
     unknownGeo.attributes.aBurst.needsUpdate = true;
+    unknownGeo.attributes.aGlow.needsUpdate = true;
     unknownGeo.attributes.aSelected.needsUpdate = true;
     anchorMesh.instanceMatrix.needsUpdate = true;
     shadowMesh.instanceMatrix.needsUpdate = true;
@@ -967,6 +986,12 @@ export function createBalloonField(
     resolveHit,
     setSelectedId,
     getBalloonWorldPosition,
+    crown(id: number) {
+      const d = dyn[id];
+      const at = getBalloonWorldPosition(id);
+      at.y += d.radius * d.elongation;
+      return at;
+    },
     motion,
     dispose,
     labelsShown: () => labelsShown,
