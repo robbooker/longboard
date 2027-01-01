@@ -113,7 +113,10 @@ export default async function ChatPage({
   const sidebarPins = loadSidebarPinsWithin(auth);
   let bootstrap;
   try {
-    bootstrap = await loadChatBootstrap(auth, room);
+    const early =
+      !!params.room && !!parseChatRoom(params.room) && !isPopout &&
+      !params.dm && !params.thread && !params.page && !params.stage;
+    bootstrap = await loadChatBootstrap(auth, room, early);
   } catch {
     return (
       <main style={{ padding: 32 }}>

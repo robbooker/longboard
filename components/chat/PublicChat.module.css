@@ -1079,8 +1079,17 @@
 
 .roomPane:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
 
-/* Keep rows invisible until the room is scrolled to its landing spot, so it never opens at the top and jumps. */
-.messages[data-positioning] > :not(.loading) { visibility: hidden; }
+/* Reserve the phone header before React swaps in its controls. */
+@media (max-width: 40rem) and (pointer: coarse) {
+  .shell:not([data-phone]):has(.messages[data-landing]) .header {
+    min-height: 56px;
+    padding-block: max(6px, env(safe-area-inset-top)) 6px;
+  }
+}
+/* While a menu is open the scroll owner holds the list; the browser's own adjustment would move it. */
+.messages[data-landing]:has(details[open]) { overflow-anchor: none; }
+.messages[data-landing][data-positioning] :is(.messageIdentity, .alertStamp) .time { display: none; }
+.messages[data-positioning]:not([data-placed]) > :not(.loading) { visibility: hidden; }
 
 /* Floating return-to-latest control, docked just above the composer. */
 .jumpDock { position: relative; height: 0; z-index: 3; }

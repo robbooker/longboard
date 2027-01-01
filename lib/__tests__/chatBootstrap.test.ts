@@ -67,3 +67,23 @@ it('#619: loads private location on browser sessions only, never for API tokens,
  expect(m.location).not.toHaveBeenCalled();
  expect(token.member).toEqual({id:'member',display_name:'Alice'});
 });
+
+it("names the row the first paint opens at, only when asked and only when the page holds it", async () => {
+  m.opening.mockResolvedValue(landing(null));
+  const latest = await loadChatBootstrap(auth, "social", true);
+  expect(latest.firstPaint).toBe("newest");
+  expect(latest.opening?.messageId).toBeNull();
+  expect((await loadChatBootstrap(auth, "social")).firstPaint).toBeUndefined();
+
+  m.history.mockImplementationOnce(async () => Response.json({ messages: [{ id: "message" }], hasMore: true }));
+  m.opening.mockResolvedValueOnce(landing("message"));
+  expect(await loadChatBootstrap(auth, "social", true)).toMatchObject({ firstPaint: "message", hasEarlier: true, opening: { messageId: "message", readThrough: 41 } });
+
+  m.opening.mockResolvedValueOnce(landing("older"));
+  const above = await loadChatBootstrap(auth, "social", true);
+  expect(above.firstPaint).toBeUndefined();
+  expect(above.opening?.window).toBeTruthy();
+
+  m.opening.mockRejectedValueOnce(new Error("offline"));
+  expect((await loadChatBootstrap(auth, "social", true)).firstPaint).toBeUndefined();
+});

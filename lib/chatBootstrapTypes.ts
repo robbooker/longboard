@@ -22,4 +22,8 @@ export type ChatBootstrap = {
   featureChannel: boolean;
   /** Absent when the server could not resolve it; the client then looks it up itself. */
   opening?: ChatBootstrapOpening;
+  /** Where the server's own HTML opens the room before React loads: a message id, or "newest". */
+  firstPaint?: string;
+  /** With firstPaint: older messages exist, so the button above them is in the first paint too. */
+  hasEarlier?: boolean;
 };

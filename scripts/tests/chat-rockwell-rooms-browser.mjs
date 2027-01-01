@@ -338,6 +338,8 @@ try{
  await m.goto(`${base}/chat?room=rockwell`,{waitUntil:'domcontentloaded'});
  await m.waitForFunction(sel=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility({visibilityProperty:true})),{timeout:90000*scale},COMPOSER);
  await waitRow(m,'slides are sharp');
+ // Messages show before the app is ready to send: wait for the composer itself.
+ await m.waitForFunction(sel=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility()&&Object.keys(e).some(k=>k.startsWith('__reactProps$'))),{timeout:60000*scale},COMPOSER);
  assert(await sideways(m)<=0,'phone: no sideways scroll');
  await shot(m,'rockwell-live-phone');
  const PHONE_POST='Watching on my phone. Great session!';

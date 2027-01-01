@@ -199,6 +199,15 @@ try {
     );
   try {
     await adminItem(false);
+    // Messages show before the app answers clicks: wait for this card's own buttons.
+    await feed.waitForFunction(
+      (selector) =>
+        [...document.querySelectorAll(selector + " details button")].some((b) =>
+          Object.keys(b).some((key) => key.startsWith("__reactProps$")),
+        ),
+      { timeout },
+      article,
+    );
     await feed.$eval(article + ' summary[aria-label^="Actions for message by"]', (e) => e.click());
     await adminItem(true);
   } catch (error) {
