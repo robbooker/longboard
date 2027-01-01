@@ -1,6 +1,9 @@
 import { expect,it,vi } from 'vitest';
 import type {SupabaseClient} from '@supabase/supabase-js';
-import {withMessageMemberships} from '@/lib/chatMembershipProjection';
+import {withMessageMemberships, createBadgeCache, sentRoomMessage} from '@/lib/chatMembershipProjection';
+import {memberBadges} from '@/lib/chatMemberships';
+import {createSessionCache} from '@/lib/chatSessionCache';
+import type {ChatAuthResult} from '@/lib/chatAuth';
 const id='00000000-0000-4000-8000-000000000001';
 // SS badges come from the local ShortScout copy (A6): one RPC after the sources read.
 const db=(sources:(()=>Promise<unknown>)|unknown,paid:unknown[]=[id])=>{
@@ -42,4 +45,48 @@ it('keeps independent LB membership when the copy has no current SS answer',asyn
 it('hides SS badges, keeping LB, when the copy cannot be read',async()=>{
  const rpc=vi.fn(async(name:string)=>name==='chat_shortscout_paid_subjects'?{error:{message:'down'}}:{data:[{member_id:id,longboard:true,shortscout_subject:id}]});
  expect((await withMessageMemberships({rpc} as unknown as SupabaseClient,[{member_id:id}]))[0].memberships).toEqual(['LB']);
+});
+
+const viewer={ok:true, access:{longboard:true}} as Extract<ChatAuthResult,{ok:true}>;
+
+it('puts one level first, orders all six and counts distinct levels only',()=>{
+ const all=memberBadges(['club','ic','rockwell','inner','boardroom','mastermind','founding','other','LB']);
+ expect(all[0]).toBe('mastermind');
+ expect(all).toEqual(['mastermind','boardroom','inner','ic','rockwell','club','founding','triple']);
+ expect(memberBadges(['club','club','founding','ic','triple'])).toEqual(['ic','club','founding']);
+ expect(memberBadges(['founding','triple','ic'])).toEqual(['ic']);
+ expect(memberBadges(['founding','triple','public-webinar'])).toEqual([]);
+ expect(memberBadges(['club','bot'])).toEqual([]);
+});
+it('uses one directory batch for signed-in room readers and excludes agents',async()=>{
+ const rpc=vi.fn().mockResolvedValue({data:[{member_id:id,badges:['club','mastermind'],email:'private'}]});
+ const client={rpc} as unknown as SupabaseClient;
+ const result=await withMessageMemberships(client,[{member_id:id},{member_id:id},{member_id:id,agent_id:id}],viewer);
+ expect(rpc).toHaveBeenCalledExactlyOnceWith('chat_member_badges',{p_member_ids:[id]});
+ expect(result.map(r=>r.memberships)).toEqual([['mastermind','club'],['mastermind','club'],[]]);
+ expect(result[0]).not.toHaveProperty('email');
+ expect(await sentRoomMessage(client,{member_id:id,memberships:['LB']},viewer)).toEqual({member_id:id,memberships:['mastermind','club']});
+});
+it('never gives directory badges to tokens, agents or bot accounts',async()=>{
+ const rpc=vi.fn().mockResolvedValue({data:[{member_id:id,badges:['club']}]});
+ const client={rpc} as unknown as SupabaseClient;
+ for(const extra of [{apiToken:true},{agent:{}},{access:{botRooms:['main']}}]){
+  const auth={...viewer,...extra} as typeof viewer;
+  expect((await withMessageMemberships(client,[{member_id:id}],auth))[0].memberships).toEqual([]);
+  expect(await sentRoomMessage(client,{member_id:id},auth)).toEqual({member_id:id});
+ }
+ expect(rpc.mock.calls.every(([name])=>name==='chat_member_membership_sources')).toBe(true);
+});
+it('hides failures, retries, caches only keys and refreshes at expiry',async()=>{
+ let now=0;
+ const read=createBadgeCache(createSessionCache({ttlMs:100,now:()=>now,enabled:()=>true}),true);
+ const rpc=vi.fn().mockResolvedValueOnce({error:{message:'down'}}).mockRejectedValueOnce(Error('offline'))
+  .mockResolvedValueOnce({data:[{member_id:id,badges:['bot','club']}]})
+  .mockResolvedValue({data:[{member_id:id,badges:[]}]});
+ const client={rpc} as unknown as SupabaseClient;
+ for(const expected of [undefined,undefined,['bot'],['bot']])expect((await read(client,[id])).get(id)).toEqual(expected);
+ expect(rpc).toHaveBeenCalledTimes(3);
+ now=101;
+ expect((await read(client,[id])).get(id)).toEqual([]);
+ expect(rpc).toHaveBeenCalledTimes(4);
 });

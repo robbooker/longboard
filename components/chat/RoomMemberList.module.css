@@ -10,10 +10,10 @@
 .content input { box-sizing:border-box; width:100%; min-height:44px; margin-top:6px; padding:10px; border:1px solid var(--chat-line); border-radius:8px; background:var(--chat-bg); color:var(--chat-text); font:calc(16px * var(--chat-text-scale, 1)) var(--chat-font-ui); }
 .note { color:var(--chat-muted); font-size:calc(12px * var(--chat-text-scale, 1)); }
 .members { list-style:none; padding:0; margin:12px 0; max-height:40dvh; overflow:auto; }
-.members button { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:52px; padding:10px 12px; border:0; border-bottom:1px solid var(--chat-line); background:var(--chat-panel); color:var(--chat-text); font:calc(14px * var(--chat-text-scale, 1)) var(--chat-font-ui); text-align:left; cursor:pointer; }
+.members > li > button:first-child { display:flex; align-items:center; min-width:0; min-height:52px; padding:10px 0; border:0; background:var(--chat-panel); color:var(--chat-text); font:calc(14px * var(--chat-text-scale, 1)) var(--chat-font-ui); text-align:left; cursor:pointer; }
 .members strong { min-width:0; overflow-wrap:anywhere; }
-.members button:disabled { cursor:default; }
-.members button:not(:disabled):hover { background:var(--chat-palm-soft); }
+.members > li > button:first-child:disabled { cursor:default; }
+.members > li > button:first-child:not(:disabled):hover { background:var(--chat-palm-soft); }
 .presence { display:flex; align-items:center; gap:6px; flex-shrink:0; color:var(--chat-muted); font-size:calc(12px * var(--chat-text-scale, 1)); }
 .presence i { width:8px; height:8px; border-radius:50%; background:var(--chat-muted); }
 .presence[data-online="true"] i { background:var(--chat-palm); }
@@ -25,6 +25,6 @@
 /* UI-COLOR: a secondary button reads in ink; green is for the primary action. */
 .launch { color: var(--chat-text); }
 /* #410: admins can remove a member's picture beside their row. */
-.members .withPicture { display:flex; align-items:stretch; }
-.members .withPicture > button:first-child { flex:1; min-width:0; }
-.members .removePicture { flex:none; width:auto; justify-content:center; padding:8px 10px; color:var(--chat-error, #b42318); font-size:calc(12px * var(--chat-text-scale, 1)); font-weight:600; }
+.members > li { display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--chat-line); }
+.members .presence { margin-left:auto; }
+.members .removePicture { flex:0 1 auto; min-width:60px; overflow-wrap:anywhere; min-height:44px; border:0; background:transparent; cursor:pointer; padding:8px 10px; color:var(--chat-error, #b42318); font-size:calc(12px * var(--chat-text-scale, 1)); font-weight:600; }

@@ -19,9 +19,9 @@ const row = (extra: Record<string, unknown> = {}) => ({
 });
 
 it("borrows badges from the same author already on screen without a history reload", () => {
-  const result = realtimeRoomMessage([shown({ memberships: ["LB", "SS"] })], row());
+  const result = realtimeRoomMessage([shown({ memberships: ["mastermind", "boardroom"] })], row());
   expect(result.needsProjection).toBe(false);
-  expect(result.message.memberships).toEqual(["LB", "SS"]);
+  expect(result.message.memberships).toEqual(["mastermind", "boardroom"]);
   expect(result.message).not.toHaveProperty("search_document");
 });
 
@@ -46,4 +46,12 @@ it("refreshes thread data only for replies, edits and deletes", () => {
   expect(realtimeRoomEventChangesThreads({ eventType: "INSERT", new: { reply_to_id: "p" } })).toBe(true);
   expect(realtimeRoomEventChangesThreads({ eventType: "UPDATE", new: {} })).toBe(true);
   expect(realtimeRoomEventChangesThreads({ eventType: "DELETE", old: { id: "a" } })).toBe(true);
+});
+
+it("never borrows the owner’s levels for an unprojected agent or trusts realtime badges", () => {
+  const owner = shown({ memberships: ["club"] });
+  const result = realtimeRoomMessage([owner], row({ agent_id: "agent", memberships: ["mastermind"] }));
+  expect(result.needsProjection).toBe(true);
+  expect(result.message.memberships).toBeUndefined();
+  expect(realtimeRoomMessage([owner, result.message], row({ id: "next" })).message.memberships).toEqual(["club"]);
 });

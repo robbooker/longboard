@@ -4,7 +4,7 @@ import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { canAccessChatRoom } from "@/lib/chatAccess";
 import { CHAT_UUID } from "@/lib/chatMembers";
-import { chatMemberMemberships } from "@/lib/chatMembershipProjection";
+import { roomMemberships } from "@/lib/chatMembershipProjection";
 import { avatarField, memberAvatars } from "@/lib/chatAvatarMembers";
 import { parseChatRoom } from "@/lib/publicChat";
 import { memberCount, memberNames } from "@/lib/chatRoomMemberLookup";
@@ -62,13 +62,14 @@ export async function GET(req: NextRequest) {
     });
     if (error) return failure(error.message);
     const rows = (data ?? []) as Array<{ id: string; display_name: string }>;
-    // Explicit projection: never expose account IDs, provider metadata or email (only LB/SS badges).
+    // Explicit projection: never expose account IDs, provider metadata or email.
     const page = rows.slice(0, 50);
     // #410: pictures for the page, read alongside the badges.
     const [badges, avatars] = await Promise.all([
-      chatMemberMemberships(
+      roomMemberships(
         admin,
         page.map((member) => member.id),
+        auth,
       ),
       memberAvatars(
         admin,
@@ -206,11 +207,12 @@ export async function POST(req: NextRequest) {
             JSON.stringify({ v: 1, scope, rank: last.sort_rank, name: last.sort_name, id: last.id }),
           ).toString("base64url")
         : null;
-    // D-218: LB/SS badges live here (and not on messages), one lookup per page of 50.
+    // One badge lookup per page of 50.
     const [badges, avatars] = await Promise.all([
-      chatMemberMemberships(
+      roomMemberships(
         admin,
         page.map((member) => member.id),
+        auth,
       ),
       memberAvatars(
         admin,

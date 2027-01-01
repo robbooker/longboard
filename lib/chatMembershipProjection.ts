@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { type ChatMembership } from "./chatMemberships";
+import type { ChatMessageAgent } from "./chatAgents";
+import type { ChatAuthResult } from "./chatAuth";
+import { memberBadges, type ChatMembership } from "./chatMemberships";
 import { withCurrentChatNames } from "./chatNameProjection";
 import { CHAT_UUID } from "./chatMembers";
 import { createSessionCache, onChatSessionForget, type SessionCache } from "./chatSessionCache";
@@ -9,15 +11,15 @@ export const CHAT_BADGE_CACHE_TTL_MS = 5 * 60_000;
 
 /** Call only after authorizing the message result. Never accepts client-selected members. */
 // prettier-ignore
-export async function withMessageMemberships<T extends { member_id?: string | null; sender_id?: string | null; bot_slug?: string | null; author_label?: string }>(db: SupabaseClient, messages: T[]): Promise<Array<T & { memberships: ChatMembership[] }>> {
+export async function withMessageMemberships<T extends { member_id?: string | null; sender_id?: string | null; agent_id?: string | null; agent?: ChatMessageAgent; bot_slug?: string | null; author_label?: string }>(db: SupabaseClient, messages: T[], viewer?: Viewer): Promise<Array<T & { memberships: ChatMembership[] }>> {
   const names = withCurrentChatNames(db, messages);
-  const memberId = (message: T) => (message.bot_slug ? null : (message.member_id ?? message.sender_id));
+  const memberId = (message: T) => (message.bot_slug || message.agent_id || message.agent ? null : (message.member_id ?? message.sender_id));
   const ids = [
     ...new Set(
       messages.map(memberId).filter((id): id is string => typeof id === "string" && CHAT_UUID.test(id)),
     ),
   ];
-  const badges = await chatMemberMemberships(db, ids);
+  const badges = await roomMemberships(db, ids, viewer);
   return (await names).map((message) => ({
     ...message,
     memberships: badges.get(memberId(message) ?? "") ?? [],
@@ -25,13 +27,14 @@ export async function withMessageMemberships<T extends { member_id?: string | nu
 }
 
 /**
- * #557: cached reader for LB/SS/bot badges (5-minute TTL, turned off by CHAT_SESSION_CACHE=off).
+ * #557: cached reader for membership labels (5-minute TTL, turned off by CHAT_SESSION_CACHE=off).
  * When ANY id in a call is not in memory, reads ALL ids of that call from the database and stores
  * them together so they expire together. Failed reads are never stored, and any session-cache
  * forget clears the whole badge cache.
  */
 export function createBadgeCache(
   cache: SessionCache<ChatMembership[]> = createSessionCache<ChatMembership[]>({ ttlMs: CHAT_BADGE_CACHE_TTL_MS }),
+  directory = false,
 ) {
   onChatSessionForget({
     session: () => cache.clear(),
@@ -64,6 +67,18 @@ export function createBadgeCache(
       // Readers are bounded, but chunk defensively rather than widening the RPC input.
       for (let offset = 0; offset < ids.length; offset += 200) {
         const batch = ids.slice(offset, offset + 200);
+        if (directory) {
+          const { data, error } = await db.rpc("chat_member_badges", { p_member_ids: batch });
+          if (error || !Array.isArray(data)) {
+            failed = true;
+            continue;
+          }
+          for (const row of data) {
+            if (!row || !batch.includes(row.member_id) || !Array.isArray(row.badges)) continue;
+            badges.set(row.member_id, row.badges.includes("bot") ? ["bot"] : memberBadges(row.badges));
+          }
+          continue;
+        }
         const { data, error } = await db.rpc("chat_member_membership_sources", { p_member_ids: batch });
         if (error || !Array.isArray(data)) {
           failed = true;
@@ -109,9 +124,26 @@ export function createBadgeCache(
   };
 }
 
-/**
- * LB/SS badges for chat members (D-218: shown in the Member List, not on messages). A bot account
- * gets only "bot" (#330), which messages do show. Call only
- * for members the caller is already allowed to list. Failures hide badges, never block a read.
- */
+// Keep legacy DM and token responses isolated from the member-only cache.
 export const chatMemberMemberships = createBadgeCache();
+const directoryMemberships = createBadgeCache(undefined, true);
+type Viewer = Extract<ChatAuthResult, { ok: true }>;
+
+function canSeeLevels(viewer?: Viewer) {
+  return viewer?.ok && !viewer.apiToken && !viewer.agent && !viewer.access?.botRooms;
+}
+
+export function roomMemberships(db: SupabaseClient, ids: string[], viewer?: Viewer) {
+  return canSeeLevels(viewer)
+    ? directoryMemberships(db, ids)
+    : chatMemberMemberships(db, ids);
+}
+
+// Send and poll RPCs return the old labels. Replace them only in the sender's
+// browser response. Published rows and token responses keep their existing shape.
+export async function sentRoomMessage(db: SupabaseClient, message: Record<string, unknown>, viewer: Viewer) {
+  const id = message.member_id;
+  if (!canSeeLevels(viewer) || typeof id !== "string") return message;
+  const memberships = (await directoryMemberships(db, [id])).get(id) ?? [];
+  return { ...message, memberships };
+}

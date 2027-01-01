@@ -245,10 +245,7 @@ export default function RoomMemberList({
             )}
             <ul className={styles.members} aria-label="Room members" aria-busy={pageLoading}>
               {visibleMembers.map((member) => (
-                <li
-                  key={member.id}
-                  className={canRemovePictures && member.avatar_path ? styles.withPicture : undefined}
-                >
+                <li key={member.id}>
                   {/* #414: a row opens the larger view of that member and the list stays open behind
                       it. Choosing a row used to open a DM: the view offers that as a button, except
                       for yourself and bots (#330: nobody can message a bot privately). */}
@@ -293,20 +290,20 @@ export default function RoomMemberList({
                       />
                       {nameLabel(member.id, member.display_name)}
                       {member.id === memberId ? " (you)" : ""}
-                      <MembershipBadges memberships={member.memberships} />
                     </strong>
-                    <span
-                      className={styles.presence}
-                      data-online={presenceReady && onlineSnapshot.has(member.id.toLowerCase())}
-                    >
-                      <i aria-hidden="true" />
-                      {!presenceReady
-                        ? "Status unavailable"
-                        : onlineSnapshot.has(member.id.toLowerCase())
-                          ? "Online"
-                          : "Offline"}
-                    </span>
                   </button>
+                  <MembershipBadges name={nameLabel(member.id, member.display_name)} memberships={member.memberships} />
+                  <span
+                    className={styles.presence}
+                    data-online={presenceReady && onlineSnapshot.has(member.id.toLowerCase())}
+                  >
+                    <i aria-hidden="true" />
+                    {!presenceReady
+                      ? "Status unavailable"
+                      : onlineSnapshot.has(member.id.toLowerCase())
+                        ? "Online"
+                        : "Offline"}
+                  </span>
                   {canRemovePictures && member.avatar_path && (
                     <button
                       type="button"

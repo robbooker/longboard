@@ -91,7 +91,7 @@ export async function readThread(req: NextRequest, auth: ChatAuthResult) {
       const canonical = mergeConfirmedMessages(page.messages, deleted.data ?? []),
         rows = [parent.data as unknown as (typeof canonical)[number], ...canonical],
         [members, media, replies] = await Promise.all([
-          withMessageMemberships(db, rows),
+          withMessageMemberships(db, rows, auth),
           messageAttachmentMedia(db, { room }, rows),
           withAnsweredMessages(db, room, canonical),
         ]),
@@ -127,7 +127,7 @@ export async function readThread(req: NextRequest, auth: ChatAuthResult) {
   const canonical = mergeConfirmedMessages((replies.data ?? []).slice(0, 100).reverse(), deleted.data ?? []);
   const rows = [parent.data, ...canonical];
   const [members, media, answered] = await Promise.all([
-    withMessageMemberships(db, rows),
+    withMessageMemberships(db, rows, auth),
     messageAttachmentMedia(db, { room }, rows),
     withAnsweredMessages(db, room, canonical),
   ]);
