@@ -1,8 +1,23 @@
 import {
   AmbientLight, BufferGeometry, DirectionalLight, DoubleSide, ExtrudeGeometry,
-  Group, Mesh, MeshPhongMaterial, OrthographicCamera, Scene, WebGLRenderer,
+  Group, Mesh, MeshPhongMaterial, OrthographicCamera, Scene, Shape, WebGLRenderer, type Vector2,
 } from "three";
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
+
+// Points that all but touch (where a circle closes) would leave a nick in the edge.
+function clean(points: Vector2[]) {
+  const kept: Vector2[] = [];
+  for (const p of points) if (!kept.length || p.distanceTo(kept[kept.length - 1]) > 0.05) kept.push(p);
+  if (kept.length > 3 && kept[kept.length - 1].distanceTo(kept[0]) < 0.05) kept.pop();
+  return kept;
+}
+
+function smooth(shape: Shape) {
+  const { shape: outline, holes } = shape.extractPoints(48);
+  const result = new Shape(clean(outline));
+  result.holes = holes.map(hole => new Shape(clean(hole)));
+  return result;
+}
 
 function buildPin(pin: Group, svg: SVGSVGElement) {
   const { paths } = new SVGLoader().parse(new XMLSerializer().serializeToString(svg));
@@ -25,10 +40,10 @@ function buildPin(pin: Group, svg: SVGSVGElement) {
   paths.forEach((path, i) => {
     const style = path.userData!.style;
     const shapes = style.fill === "none" || path.subPaths.every(p => p.curves.length === 1 && p.curves[0].type === "LineCurve")
-      ? [] : SVGLoader.createShapes(path);
+      ? [] : SVGLoader.createShapes(path).map(smooth);
     function relief(color: string, z: number, depth: number, offset = 0, bevel = 0.13) {
       layer(new ExtrudeGeometry(shapes, {
-        depth, bevelOffset: offset, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 48,
+        depth, bevelOffset: offset, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3,
       }), color, z, bevel > 0.2);
     }
     // Each drawing starts with a filled silhouette and a centered border.
@@ -43,7 +58,11 @@ function buildPin(pin: Group, svg: SVGSVGElement) {
     if (style.fill !== "none" && shapes.length) relief(style.fill, 3.15, z - 3.15);
     if (style.stroke && style.stroke !== "none") {
       for (const sub of path.subPaths) {
-        const stroke = SVGLoader.pointsToStroke(sub.getPoints(32), style);
+        const raw = sub.getPoints(32);
+        const points = clean(raw);
+        // The same point first and last tells three the ring is closed.
+        if (raw[0].distanceTo(raw[raw.length - 1]) < 0.05) points.push(points[0].clone());
+        const stroke = SVGLoader.pointsToStroke(points, style);
         if (stroke) layer(stroke, style.stroke, z + 0.14);
       }
     }
