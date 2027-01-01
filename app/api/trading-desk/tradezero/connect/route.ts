@@ -40,6 +40,16 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  // TradeZero sends people back to the one address registered with it, and the state cookie below
+  // must be there. On the app's newer address, open the desk at the registered one instead.
+  const registered = new URL(config.redirectUri).origin;
+  if (request.nextUrl.origin === "https://app.robbooker.com" && registered !== request.nextUrl.origin) {
+    return new NextResponse(null, {
+      status: 303,
+      headers: { Location: `${registered}/chat?page=trading-desk`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+    });
+  }
+
   const env = parseTradeZeroEnv(request.nextUrl.searchParams.get("env"));
   if (!env) return json({ error: "invalid_env" }, 400);
 

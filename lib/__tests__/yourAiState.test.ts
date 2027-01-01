@@ -56,6 +56,9 @@ describe("Review C point 5: yourAiCanonicalRedirect", () => {
     expect(fn!("www.longboardai.com", "members", "production")).toBe("https://chat.robbooker.com/chat/your-bot");
     expect(fn!("www.longboardai.com", "admins", "production")).toBe("https://chat.robbooker.com/chat/your-bot");
     expect(fn!("chat.robbooker.com", "members", "production")).toBeNull();
+    expect(fn!("app.robbooker.com", "members", "production")).toBeNull();
+    expect(fn!("app.robbooker.com.evil.test", "members", "production")).toBe("https://chat.robbooker.com/chat/your-bot");
+    expect(fn!("tv.robbooker.com", "members", "production")).toBe("https://chat.robbooker.com/chat/your-bot");
     expect(fn!("www.longboardai.com", undefined, "production")).toBeNull();
     expect(fn!("www.longboardai.com", "members", "preview")).toBeNull();
   });
@@ -406,6 +409,8 @@ describe("Private chat helpers: parseAiMessageText, mergeChatMessages, shouldSch
     ]);
     expect(parts.map((p) => (p.kind === "text" ? p.text : p.label)).join("")).toContain("<script>alert(1)</script>");
 
+    expect(parse!(good.replace("chat.robbooker", "app.robbooker")).filter((p) => p.kind === "link")).toHaveLength(1);
+
     // Hostile / external / look-alike / javascript: all stay plain text (zero links!)
     const hostile = [
       "<script>alert(1)</script>",
@@ -413,6 +418,8 @@ describe("Private chat helpers: parseAiMessageText, mergeChatMessages, shouldSch
       "javascript:alert(1)",
       `https://chat.robbooker.com.evil.test/chat?room=social#chat-message-${id}`,
       `https://evil.test/chat?room=social#chat-message-${id}`,
+      `https://app.robbooker.com.evil.test/chat?room=social#chat-message-${id}`,
+      `https://tv.robbooker.com/chat?room=social#chat-message-${id}`,
       `http://chat.robbooker.com/chat?room=social#chat-message-${id}`,
       `https://chat.robbooker.com/chat?room=not-a-room#chat-message-${id}`,
       "https://chat.robbooker.com/chat?room=social#chat-message-not-a-uuid",

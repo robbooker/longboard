@@ -42,7 +42,7 @@ const nextConfig = {
   // fixed string worked out here at build time; CSP_REPORT_ONLY=off leaves it out.
   async headers() { return [{source:'/chat-sw.js',headers:[{key:'Cache-Control',value:'no-cache, no-store, must-revalidate'}]}, ...cspReportOnlyHeaders()]; },
   async redirects() {
-    return [{source: "/", has: [{type: "host", value: "chat\\.robbooker\\.com"}], destination: "/chat", permanent: false}];
+    return [{source: "/", has: [{type: "host", value: "(?:chat|app)\\.robbooker\\.com"}], destination: "/chat", permanent: false}];
   },
   async rewrites() {
     return [

@@ -428,11 +428,11 @@ export type YourAiChatList = {
 export type AiTextPart = { kind: "text"; text: string } | { kind: "link"; href: string; label: string };
 
 const ROOM_LINK_RE =
-  /https:\/\/chat\.robbooker\.com\/chat\?room=([a-z-]{1,48})#chat-message-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(?![A-Za-z0-9_-])/gi;
+  /https:\/\/(?:chat|app)\.robbooker\.com\/chat\?room=([a-z-]{1,48})#chat-message-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(?![A-Za-z0-9_-])/gi;
 
 /**
  * Splits AI text into plain text segments and safe in-app room message links.
- * Only exact https://chat.robbooker.com/chat?room=<known-slug>#chat-message-<uuid> links
+ * Only exact /chat?room=<known-slug>#chat-message-<uuid> links on chat. or app.robbooker.com
  * become links; everything else stays plain text.
  */
 export function parseAiMessageText(text: string): AiTextPart[] {
@@ -608,7 +608,7 @@ export function replyModeLabel(mode: YourAiReplyMode): string {
 }
 
 const SAFE_ROOM_URL_RE =
-  /^https:\/\/chat\.robbooker\.com\/chat\?room=([a-z-]{1,48})(?:#chat-message-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?$/i;
+  /^https:\/\/(?:chat|app)\.robbooker\.com\/chat\?room=([a-z-]{1,48})(?:#chat-message-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?$/i;
 
 /** Converts a canonical Booker App room/message URL into a safe relative href, or null for anything else. */
 export function safeRoomHref(raw: string | null | undefined): string | null {

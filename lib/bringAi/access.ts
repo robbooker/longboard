@@ -1,3 +1,4 @@
+import { appOrigin } from "@/lib/chatOrigins";
 import type { ChatEntitlements } from "@/lib/chatAccess";
 
 // Mirrors chat_account_can_bring_ai. Chat auth has already verified the paid tier.
@@ -23,10 +24,9 @@ export function canOpenYourAiPage(
 }
 
 const CANONICAL_ISSUER = "https://chat.robbooker.com";
-const CANONICAL_HOST = "chat.robbooker.com";
 
 /**
- * In production, /api/ai/settings only accepts requests from the canonical chat host.
+ * In production, /api/ai/settings only accepts requests from the app's own addresses.
  * Redirects any other host to https://chat.robbooker.com/chat/your-bot when the feature is on.
  */
 export function yourAiCanonicalRedirect(
@@ -39,6 +39,6 @@ export function yourAiCanonicalRedirect(
   if (vercelEnv !== "production") return null;
   if (!host) return null;
   const hostname = host.split(",")[0].trim().replace(/:\d+$/, "").toLowerCase();
-  if (!hostname || hostname === CANONICAL_HOST) return null;
+  if (!hostname || appOrigin(`https://${hostname}`)) return null;
   return `${CANONICAL_ISSUER}${path}`;
 }

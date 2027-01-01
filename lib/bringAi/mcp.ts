@@ -51,7 +51,7 @@ function roomText(text: string) {
     .map((part) => {
       if (
         part.kind === "text" ||
-        /^https:\/\/chat[.]robbooker[.]com\/chat[?]room=[a-z-]{1,48}(?:#chat-message-[a-f0-9-]{36})?$/i.test(
+        /^https:\/\/(?:chat|app)[.]robbooker[.]com\/chat[?]room=[a-z-]{1,48}(?:#chat-message-[a-f0-9-]{36})?$/i.test(
           part.value,
         )
       )
