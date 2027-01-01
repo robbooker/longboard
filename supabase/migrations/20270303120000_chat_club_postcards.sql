@@ -1,3 +1,16 @@
+-- When a float was really read. A lookup that finds none keeps the older number and moves only
+-- float_checked_at, so that date cannot tell whether the number is from before a split.
+alter table public.chat_gainers_facts add column float_seen_at timestamptz;
+create or replace function public.save_chat_gainers_float(p_ticker text,p_float_shares numeric)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ insert into public.chat_gainers_facts as f(ticker,float_shares,float_checked_at,float_seen_at)
+ values(p_ticker,p_float_shares,now(),case when p_float_shares is not null then now() end)
+ on conflict(ticker) do update set float_shares=coalesce(excluded.float_shares,f.float_shares),
+  float_seen_at=coalesce(excluded.float_seen_at,f.float_seen_at),
+  float_checked_at=now(),updated_at=now();
+end $$;
+
 -- Save the card before the message so the existing BEFORE INSERT guard can verify it.
 create table public.chat_club_postcards(
  message_id uuid primary key references public.longboard_chat_messages(id) on delete cascade deferrable initially deferred,

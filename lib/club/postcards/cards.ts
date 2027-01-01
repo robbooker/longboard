@@ -99,8 +99,13 @@ export function usableFloat(s: Stock) {
   return s.float;
 }
 export function firstSentence(description: string) {
-  const segments = new Intl.Segmenter("en", { granularity: "sentence" }).segment(description.trim());
-  const sentence = segments.containing(0)?.segment.trim().replace(/!/g, ".");
+  // The splitter also stops after "Inc." or "U.S.", so pieces are joined until a real sentence ends.
+  let joined = "";
+  for (const { segment } of new Intl.Segmenter("en", { granularity: "sentence" }).segment(description.trim())) {
+    joined += segment;
+    if (!/(^|[\s(.,])(Inc|Corp|Ltd|Co|Cos|LLC|L\.L\.C|S\.A|N\.V|plc|Dr|Mr|Ms|Mrs|St|No|vs|[A-Z]|([A-Z]\.)+[A-Z])\.\s*$/i.test(joined)) break;
+  }
+  const sentence = joined.trim().replace(/!/g, ".");
   if (!sentence || sentence.length <= 220) return sentence;
   const cut = sentence.slice(0, 220).search(/\s+\S*$/);
   return cut > 0 ? sentence.slice(0, cut) + "…" : undefined;
@@ -143,14 +148,15 @@ export function buildCard(kind: Kind, stocks: Stock[], day: string, closeAt: num
       let best: { ratio: number; note: string } | undefined;
       for (const x of stocks) {
         const end = closing ? x.close : x.now;
+        // An alert after the close has no regular-session move to report.
+        if (closing && x.at >= closeAt) continue;
         if (!positive(x.price) || !positive(end)) return null;
         rows.push({
           label: x.ticker,
           detail: levelPrice(x.price) + " to " + levelPrice(end),
           value: change(x.price, end),
         });
-        if (closing) {
-          if (!positive(x.high?.price)) return null;
+        if (closing && positive(x.high?.price)) {
           const ratio = x.high.price / x.price;
           if (!best || ratio > best.ratio)
             best = {
@@ -159,6 +165,7 @@ export function buildCard(kind: Kind, stocks: Stock[], day: string, closeAt: num
             };
         }
       }
+      if (!rows.length) return null;
       return closing
         ? card("How the day ended", `Alert price to the ${time(closeAt)} close`, rows, best?.note)
         : card("Today’s alerts so far", "Alert price to now", rows);
@@ -182,6 +189,8 @@ export function buildCard(kind: Kind, stocks: Stock[], day: string, closeAt: num
       };
     }
     case "splits": {
+      // A failed read is not "no splits": the card waits for the next try.
+      if (stocks.some((x) => !x.splits)) return null;
       const start = String(Number(day.slice(0, 4)) - 1) + day.slice(4);
       // One line for each stock: its latest split, and how many there were.
       const rows = stocks.flatMap((x) => {

@@ -166,6 +166,8 @@ const saveFloat=(t,n)=>db.query('select public.save_chat_gainers_float($1,$2)',[
  await assert.rejects(saveFloat('bad ticker',1),/check/);checks++;
  eq(await one(`select p.proacl::text acl,p.proconfig::text cfg,p.provolatile::text vol,p.prosecdef def from pg_proc p where p.oid='public.chat_gainers_table(date)'::regprocedure`),{acl:(await one(`select p.proacl::text acl from pg_proc p where p.oid='public.chat_gainers_borrow_day(date)'::regprocedure`)).acl,cfg:'{"search_path=\\"\\""}',vol:'s',def:false},'#466: same settings and grants (service role only)');
  eq((await one(`select p.proacl::text acl from pg_proc p where p.oid='public.save_chat_gainers_float(text,numeric)'::regprocedure`)).acl,(await one(`select p.proacl::text acl from pg_proc p where p.oid='public.save_chat_gainers_facts(text,text,numeric,numeric,boolean,numeric,boolean)'::regprocedure`)).acl,'#466: the float save has the facts save\'s grants');
+ // The postcards migration also dates the float, so it comes off first.
+ await db.exec(await readFile(`${root}supabase/rollbacks/20270303120000_chat_club_postcards.down.sql`,'utf8'));
  await db.exec(floatDown+"\n-- again");
  const old=(await db.query(`select * from chat_gainers_table('2026-11-06')`)).rows;
  eq(old,before,'#466 rollback: the same rows and columns as before it');

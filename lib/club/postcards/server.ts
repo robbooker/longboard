@@ -83,7 +83,10 @@ export async function runPostcards(db: SupabaseClient, at?: Date) {
       const week = await db.from("chat_club_picks").select(pickFields).gte("day", monday).lte("day", day);
       if (week.error) return [];
       return Promise.all(
-        (week.data as PickRow[]).map(async (r) => ({ ...stock(r), close: await getClose(r.ticker, r.day) })),
+        (week.data as PickRow[])
+          // Alerts after that day's close are left out: the close came before them.
+          .filter((r) => Date.parse(r.created_at) < closingTime(r.day))
+          .map(async (r) => ({ ...stock(r), close: await getClose(r.ticker, r.day) })),
       );
     }
     await Promise.all(
@@ -97,7 +100,7 @@ export async function runPostcards(db: SupabaseClient, at?: Date) {
         if (["update", "float", "float-traded", "inst-own", "cash", "country"].includes(kind)) {
           const f = (await (facts ??= readFacts(db, tickers).catch(() => null)))?.get(s.ticker);
           s.float = numberOrNull(f?.float_shares);
-          const checked = Date.parse(f?.float_checked_at ?? "");
+          const checked = Date.parse(f?.float_seen_at ?? "");
           s.checked = Number.isFinite(checked) ? easternDay(checked) : undefined;
           s.own = numberOrNull(f?.inst_own_pct);
           s.months = numberOrNull(f?.cash_months_left);

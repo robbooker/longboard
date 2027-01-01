@@ -60,6 +60,8 @@ export type ClubFactsRow = {
   cash_flow_positive?: boolean | null;
   float_shares?: number | string | null;
   float_checked_at?: string | null;
+  /** When float_shares itself was last read: a lookup that finds none moves only float_checked_at. */
+  float_seen_at?: string | null;
   cash_checked_at: string | null;
   not_found: boolean;
   checked_at: string | null;
@@ -123,7 +125,7 @@ export async function readFacts(db: SupabaseClient, tickers: string[]): Promise<
   if (!tickers.length) return new Map();
   const { data, error } = await db
     .from("chat_gainers_facts")
-    .select("ticker, country, country_checked_at, inst_own_pct, inst_own_checked_at, cash_usd, cash_months_left, cash_flow_positive, cash_checked_at, float_shares, float_checked_at, not_found, checked_at")
+    .select("ticker, country, country_checked_at, inst_own_pct, inst_own_checked_at, cash_usd, cash_months_left, cash_flow_positive, cash_checked_at, float_shares, float_checked_at, float_seen_at, not_found, checked_at")
     .in("ticker", tickers);
   if (error) throw new Error("facts_unavailable");
   return new Map(((data ?? []) as ClubFactsRow[]).map((row) => [row.ticker, row]));

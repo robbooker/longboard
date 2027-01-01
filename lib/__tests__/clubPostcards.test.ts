@@ -173,6 +173,22 @@ describe("saved words", () => {
       { label: "QZZQ", detail: "2 splits, latest Dec 30, 2026", value: "1-for-20" },
     ]);
   });
+  it("does not stop a description at an abbreviation", () => {
+    for (const text of ["U.S. Gold Corp. is a gold explorer.", "Dr. Oaks Laboratories is a maker.", "Acme, Inc. (Nasdaq: X) is a firm."])
+      expect(firstSentence(text + " It has offices.")).toBe(text);
+  });
+  it("closes the day for the other stocks when an alert came at or after the bell", () => {
+    const late = { ...b, at: close + 2 * minute, high: undefined };
+    expect(buildCard("close", [a, late], day, close)?.rows.map((r) => r.label)).toEqual(["QZZQ"]);
+    expect(buildCard("close", [late], day, close)).toBeNull();
+    const last = { ...b, at: close - 20000, high: undefined };
+    const both = buildCard("close", [a, last], day, close);
+    expect(both?.rows).toHaveLength(2);
+    expect(both?.note).toContain("QZZQ reached $3.00");
+  });
+  it("holds the splits card when one stock could not be read", () => {
+    expect(buildCard("splits", [a, { ...b, splits: undefined }], day, close)).toBeNull();
+  });
   it("introduces a company with no address or head count, without its share class", () => {
     const company = { name: "Cloud Oaks Holdings Limited Class A Ordinary Shares", description: "It grows trees." };
     expect(postcardBody(buildCard("company", [{ ...a, company }], day, close)!)).toBe(
@@ -254,6 +270,7 @@ it("publishes only room history after a saved Friday recap, using each day's reg
   vi.stubEnv("CRON_SECRET", "fixture");
   const friday = "2027-01-08";
   const today = { day: friday, ticker: b.ticker, created_at: friday + "T15:00Z", price: 2 };
+  const late = { day, ticker: "QYYQ", created_at: day + "T21:02Z", price: 1 };
   const monday = { day, ticker: a.ticker, created_at: day + "T15:00Z", price: 2 };
   const rpc = vi.fn(async () => ({ data: { posted: true } }));
   const db = {
@@ -266,7 +283,7 @@ it("publishes only room history after a saved Friday recap, using each day's reg
             : { data: [{ kind: "close", ticker: null, created_at: friday + "T21:05Z" }] },
         gte: (_key: string, start: string) => ({
           lte: (_key: string, end: string) => ({
-            data: start === day && end === friday ? [monday, today] : [],
+            data: start === day && end === friday ? [monday, late, today] : [],
           }),
         }),
       }),

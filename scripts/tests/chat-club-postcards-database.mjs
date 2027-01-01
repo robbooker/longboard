@@ -27,6 +27,14 @@ await one("select post_chat_club_pick($1,'QZZQ','auto','QZZQ','{}')", [day]);
 assert.equal((await post()).reason, "gap");
 await db.exec("update chat_club_picks set created_at=now()-interval '4 hours' where ticker='QZZQ'");
 assert.equal((await post("update", "ZZZX")).reason, "no_pick");
+// A lookup with no float keeps the old number and the date it was read.
+await one("select save_chat_gainers_float('QZZQ',5000000)");
+await db.exec("update chat_gainers_facts set float_seen_at='2026-12-01',float_checked_at='2026-12-01' where ticker='QZZQ'");
+await one("select save_chat_gainers_float('QZZQ',null)");
+assert.deepEqual(
+  await one("select float_shares::int f, float_seen_at='2026-12-01' old, float_checked_at>now()-interval '1 minute' checked from chat_gainers_facts where ticker='QZZQ'"),
+  { f: 5000000, old: true, checked: true },
+);
 const privileges = await one(`select
  has_table_privilege('authenticated','public.chat_club_postcards','select') as member_read,
  has_table_privilege('service_role','public.chat_club_postcards','update') as service_write,

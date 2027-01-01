@@ -23,3 +23,13 @@ begin
 end $$;
 delete from public.longboard_chat_messages m using public.chat_club_postcards c where m.id=c.message_id;
 drop table public.chat_club_postcards;
+
+create or replace function public.save_chat_gainers_float(p_ticker text,p_float_shares numeric)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ insert into public.chat_gainers_facts as f(ticker,float_shares,float_checked_at)
+ values(p_ticker,p_float_shares,now())
+ on conflict(ticker) do update set float_shares=coalesce(excluded.float_shares,f.float_shares),
+  float_checked_at=now(),updated_at=now();
+end $$;
+alter table public.chat_gainers_facts drop column float_seen_at;
