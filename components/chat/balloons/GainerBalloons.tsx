@@ -67,11 +67,15 @@ import {
 } from "@/lib/gainerBalloons/weather";
 import { QUALITY, cardSizeClass, labelBudget, labelTextPx, type SizeClass } from "./scene/quality";
 import type { BalloonScene } from "./scene/scene";
+import { checkHighs, type HighHistory } from "@/lib/gainerBalloons/highs";
 import { useBalloonsFeed } from "./useBalloonsFeed";
 import { searchWeatherPlaces, useBalloonsWeather, type ChosenPlace } from "./useBalloonsWeather";
 import { useChatSavedPlace } from "../ChatUpdates";
 import WeatherIcon from "./WeatherIcon";
 import styles from "./GainerBalloons.module.css";
+
+// Multiple cards on the same page share the highs and both cooldowns.
+let highs: HighHistory | null = null;
 
 type Mode = "live" | "replay";
 type WebGl = "pending" | "on" | "off" | "lost";
@@ -222,7 +226,7 @@ export default function GainerBalloons({
   }, []);
 
   // --- Data.
-  const { feed, status, clockOffsetMs } = useBalloonsFeed(onScreen);
+  const { feed, baseline, status, clockOffsetMs } = useBalloonsFeed(onScreen);
   const offset = useRef(0);
   offset.current = clockOffsetMs;
   const marketNow = useCallback(() => Date.now() + offset.current, []);
@@ -446,6 +450,18 @@ export default function GainerBalloons({
     if (selected && feed && idOf(selected) < 0) setSelected(null);
   }, [selected, feed, idOf]);
 
+  const checked = useRef<typeof feed>(null);
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const live = onScreen && mode === "live" && webgl === "on";
+    if (!live || baseline || highs?.day !== day) scene?.clearSparks();
+    if (!feed || checked.current === feed) return;
+    checked.current = feed;
+    const result = checkHighs(highs, feed, performance.now(), baseline || !live || !liveCapable);
+    highs = result.history;
+    if (result.ticker) scene?.celebrate(idOf(result.ticker), reducedMotion.current);
+  }, [feed, day, baseline, mode, onScreen, webgl, liveCapable, idOf]);
+
   // --- The frame loop: runs only while on screen.
   const running = onScreen && !!source && (webgl === "on" || webgl === "off" || webgl === "lost");
   useEffect(() => {
@@ -555,6 +571,11 @@ export default function GainerBalloons({
     const el = root.current as (HTMLDivElement & { __balloons?: unknown }) | null;
     if (!el) return;
     el.__balloons = {
+      ...(process.env.NODE_ENV !== "production" && {
+        spark: (ticker: string) => sceneRef.current?.celebrate(
+          metadataRef.current.findIndex((m) => m.ticker === ticker), reducedMotion.current,
+        ),
+      }),
       scene: () => sceneRef.current?.stats ?? null,
       time: () => time.current,
       mode: () => modeRef.current,

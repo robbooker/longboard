@@ -30,6 +30,7 @@ import type { Snapshot, StockMetadata } from "@/lib/gainerBalloons/data";
 import type { Anchor } from "@/lib/gainerBalloons/layout";
 import type { SkyWeather } from "@/lib/gainerBalloons/weather";
 import { createBalloonField, type BalloonMotion, type LabelOptions } from "./balloons";
+import { createSparks } from "./sparks";
 import { createSkySystem } from "./sky";
 import type { SceneQuality } from "./quality";
 
@@ -181,6 +182,7 @@ export function createBalloonScene(
   controls.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
   controls.update();
 
+  const sparks = createSparks(scene, quality.sparks);
   const sky = createSkySystem(scene, quality);
   const setPointScale = () => sky.setPointScale(height / (2 * Math.tan((camera.fov * Math.PI) / 360)));
   setPointScale();
@@ -284,6 +286,7 @@ export function createBalloonScene(
   }
 
   const stats = {
+    sparks: sparks.stats,
     frames: 0,
     contextLost: false,
     labelsShown: 0,
@@ -297,8 +300,18 @@ export function createBalloonScene(
   return {
     canvas,
     stats,
+    clearSparks: sparks.clear,
+    celebrate(id: number, reduced: boolean) {
+      if (!field || id < 0) return;
+      const crown = field.crown(id);
+      // Labels stay the same size in pixels. Give the arcs room to clear them on a phone.
+      const pixelsPerUnit = height * camera.projectionMatrix.elements[5] / (2 * camera.position.distanceTo(crown));
+      const scale = Math.min(3, Math.max(1, 18 / pixelsPerUnit));
+      sparks.fire(id, crown, reduced, performance.now(), scale);
+    },
     /** A new list of stocks (or the same stocks re-laid): the balloons already flying keep their places and glide. */
     setStocks(stockMetadata: StockMetadata[], anchors: Anchor[]) {
+      sparks.clear();
       const carried: Map<string, BalloonMotion> | undefined = field?.motion();
       field?.dispose();
       field = createBalloonField(scene, stockMetadata, anchors, quality, carried);
@@ -370,11 +383,12 @@ export function createBalloonScene(
       controls.update();
       keepInBounds();
       const skyState = sky.update(snapshot.progress, options.weather, dt, elapsedSec, options.reducedMotion);
+      sparks.update(performance.now(), options.reducedMotion, stats.pixelRatio);
       field?.update(snapshot, camera, dt, elapsedSec, options.reducedMotion, skyState.sunDir, options.snap, {
         ...options.labels,
         width,
         height,
-      });
+      }, sparks.stats.glowId);
       renderer.render(scene, camera);
       stats.frames++;
       stats.drawCalls = renderer.info.render.calls;
@@ -395,6 +409,7 @@ export function createBalloonScene(
       controls.dispose();
       field?.dispose();
       field = null;
+      sparks.dispose();
       sky.dispose();
       scene.environment = null;
       environment.dispose();
