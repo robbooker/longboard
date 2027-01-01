@@ -22,4 +22,6 @@ export type ChatBootstrap = {
   featureChannel: boolean;
   /** Absent when the server could not resolve it; the client then looks it up itself. */
   opening?: ChatBootstrapOpening;
+  hasEarlier?: boolean;
+  firstPaint?: "newest" | { unread: string } | { threadRoot: string };
 };

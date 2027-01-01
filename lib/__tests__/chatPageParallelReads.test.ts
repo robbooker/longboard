@@ -17,7 +17,7 @@ const at = (text: string) => {
 describe("the first chat page reads in parallel", () => {
   it("starts the ShortScout profile lookup before waiting for the bootstrap, and uses it after", () => {
     const started = at("const shortScoutProfileRead = shortScoutProfileState(createChatAdminClient(), auth);");
-    const bootstrap = at("bootstrap = await loadChatBootstrap(auth, room);");
+    const bootstrap = at("bootstrap = await loadChatBootstrap(auth, room, early);");
     const used = at("const shortScoutProfile = await shortScoutProfileRead;");
     expect(started).toBeLessThan(bootstrap);
     expect(bootstrap).toBeLessThan(used);
@@ -28,7 +28,7 @@ describe("the first chat page reads in parallel", () => {
   it("a failed bootstrap still answers its own page: the lookup started early is never left unhandled", () => {
     const started = at("const shortScoutProfileRead = shortScoutProfileState(createChatAdminClient(), auth);");
     const guarded = at("shortScoutProfileRead.catch(() => undefined);");
-    const bootstrap = at("bootstrap = await loadChatBootstrap(auth, room);");
+    const bootstrap = at("bootstrap = await loadChatBootstrap(auth, room, early);");
     expect(started).toBeLessThan(guarded);
     expect(guarded).toBeLessThan(bootstrap);
     // The bootstrap's failure page comes before the lookup is awaited.

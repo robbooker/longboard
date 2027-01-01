@@ -32,6 +32,7 @@ export type RoomMessageListProps = {
   recordings: boolean;
   announcement: boolean;
   juniper?: boolean;
+  earlyLayout?: boolean;
   themeReady: boolean;
   unreadStart: string | null;
   /** When the room finished loading; newer messages slide in. 0 while loading. */
@@ -69,6 +70,7 @@ function RoomMessageList({
   recordings,
   announcement,
   juniper,
+  earlyLayout,
   themeReady,
   unreadStart,
   loadedAt,
@@ -92,10 +94,9 @@ function RoomMessageList({
 }: RoomMessageListProps) {
   useRevealGroupedActions();
   const timeZone = useChatTimeZone();
-  // Day dividers and grouping use the viewer's clock, so they wait for hydration like the
-  // timestamps do.
+  // Reserve the groups before paint. Local dates wait for the viewer's clock.
   const placements = messages.map((message, index) =>
-    themeReady
+    themeReady || earlyLayout
       ? chatMessagePlacement(messages[index - 1], message, {
           // A thread link under the message before sits between them: start a new group.
           // #343: in LB Review every post keeps its own name and time. #352: so does each suggestion.
@@ -107,7 +108,7 @@ function RoomMessageList({
             unreadStart === message.id ||
             !!replyCounts[messages[index - 1]?.id] ||
             !!shortSellingReportPageHref({ ...message, room }),
-          timeZone,
+          timeZone: themeReady ? timeZone : member?.time_zone || "UTC",
         })
       : { day: null, continued: false },
   );
@@ -195,8 +196,8 @@ function RoomMessageList({
         return (
           <Fragment key={message.id}>
             {placement.day && (
-              <div className={styles.dayDivider} role="separator" aria-label={placement.day}>
-                <span>{placement.day}</span>
+              <div className={styles.dayDivider} role="separator" aria-label={themeReady ? placement.day : undefined}>
+                <span>{themeReady ? placement.day : "\u00a0"}</span>
               </div>
             )}
             <RoomMessageRow

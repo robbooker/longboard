@@ -23,6 +23,7 @@ try{
  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.evaluateOnNewDocument(()=>{
+  if(location.protocol==='about:')return;
   sessionStorage.setItem('longboard-chat-timings-v1','1');
   window.__beacons=[];const send=navigator.sendBeacon.bind(navigator);
   navigator.sendBeacon=(url,data)=>{if(String(url).includes('/api/chat/timings'))data.text().then(t=>window.__beacons.push(t));return send(url,data);};
@@ -98,4 +99,54 @@ try{
  assert.ok(batch.rows.filter(r=>r.m==='room_switch').length>=3,'room switches are still timed, the thread opening too');
  assert.deepEqual(errors,[]);
  console.log('PASS phone landing: LB from the list at the newest message, SOCIAL at its first unread, LB at the message with an unread reply, its thread on request and back to the message, SOCIAL again; wrong_landing',JSON.stringify(landings));
+
+ // Hold all external scripts, then watch the same row on every frame through hydration.
+ await page.goto('about:blank');
+ await page.setCacheEnabled(false);
+ await page.setRequestInterception(true);
+ let held=null;
+ page.on('request',request=>{
+  if(held && request.resourceType()==='script') held.push(request);
+  else void request.continue();
+ });
+ page.on('console',message=>{
+  if(/hydration|hydrated but|didn't match|Minified React error #418/i.test(message.text())) errors.push(message.text());
+ });
+ const [last]=await rest('longboard_chat_messages',{room_slug:'social',member_id:bob.id,guest_id:bob.id,author_label:'Bob',body:'Newest social message'});
+ for(const newest of [true,false]){
+  const id=newest?last.id:firstUnread;
+  const marker=newest?last:social[49];
+  await rest('chat_room_reads?account_id=eq.00000000-0000-4000-8000-000000000001&room_slug=eq.social',{through_seq:marker.unread_seq},'PATCH');
+  held=[];
+  const navigation=page.goto(`${app}/chat?room=social`,{waitUntil:'load'});
+  await page.waitForSelector(`${list}[data-positioning][data-placed] #chat-message-${id}`,{visible:true});
+  await page.waitForSelector('textarea[data-chat-composer]');
+  await pause(250);
+  assert.ok(held.length,'external scripts held');
+  assert.ok(await rowInView(id),'landing row visible before React');
+  if(newest) assert.ok(await fromBottom()<=2);
+  else assert.ok(await fromBottom()>844);
+  await page.$eval(list,(log,id)=>{
+   const row=document.getElementById('chat-message-'+id);
+   const start=log.scrollTop, y=row.getBoundingClientRect().top;
+   const sample=window.landingSample={frames:0,maxScroll:0,maxShift:0,hidden:false};
+   function check(){
+    sample.frames++;
+    sample.maxScroll=Math.max(sample.maxScroll,Math.abs(log.scrollTop-start));
+    sample.maxShift=Math.max(sample.maxShift,Math.abs(row.getBoundingClientRect().top-y));
+    if(!row.isConnected||!row.getClientRects().length||getComputedStyle(row).visibility!=='visible')sample.hidden=true;
+    if(!sample.done)requestAnimationFrame(check);
+   }
+   check();
+  },id);
+  const release=held;held=null;
+  await Promise.all([navigation,...release.map(request=>request.continue())]);
+  await page.waitForSelector(`${list}:not([data-positioning]) #chat-message-${id}${newest?'':'[data-unread-start]'}`);
+  await judged();
+  const result=await page.evaluate(()=>{window.landingSample.done=true;return window.landingSample;});
+  assert.ok(result.frames>2&&!result.hidden&&result.maxScroll<=2&&result.maxShift<=2,JSON.stringify({newest,...result}));
+  assert.ok(await rowInView(id));
+  await page.goto('about:blank');
+ }
+ assert.deepEqual(errors,[]);
 }finally{await browser.close();}

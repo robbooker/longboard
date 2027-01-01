@@ -77,6 +77,7 @@ import { ChatUpdatesProvider, useChatUpdates, useChatAccess, useChatIdentity, us
 import { CHAT_TROUBLE_NOTICE } from "@/lib/chatServiceTrouble";
 import AttachmentMetadataProvider from "./AttachmentMetadata";
 
+import { CHAT_EARLY_LANDING_SCRIPT, earlyOpening, tookEarlyScroll } from "@/lib/chatEarlyLanding";
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
 import type { ChatSidebarPages } from "@/lib/chatPages";
 import type { SidebarPins } from "@/lib/chatFavorite";
@@ -1070,14 +1071,20 @@ function PublicChatContent({
   // Where the list stood before the phone was turned (keepChatPaneTail).
   const tail = useRef<ChatPaneTail | null>(null);
   const [openingReady, setOpeningReady] = useState(pane?.active === false);
-  const [unreadStart, setUnreadStart] = useState<string | null>(null);
+  const [spot] = useState(() =>
+    !cold && !snapshot && !pane && bootstrap?.room === room ? bootstrap.firstPaint : undefined,
+  );
+  const landing = !spot || spot === "newest" ? spot : "unread" in spot ? spot.unread : spot.threadRoot;
+  const [unreadStart, setUnreadStart] = useState<string | null>(
+    spot && spot !== "newest" && "unread" in spot ? spot.unread : null,
+  );
   const [unreadThread, setUnreadThread] = useState<{
     parentId: string;
     messageId: string;
     readThrough: number;
   } | null>(null);
   const [historyPage, setHistoryPage] = useState<{ hasMore: boolean; hasNewer: boolean }>({
-    hasMore: false,
+    hasMore: !!spot && !!bootstrap?.hasEarlier,
     hasNewer: false,
   });
   const historyWindow = useRef<string | null>(null);
@@ -1113,7 +1120,9 @@ function PublicChatContent({
   };
 
   // The server-rendered landing spot, used once for the first open of this room.
-  const initialOpening = useRef(!cold && bootstrap?.room === room ? bootstrap.opening : undefined);
+  const [firstOpening] = useState(() => spot && bootstrap ? earlyOpening(bootstrap) : undefined);
+  const initialOpening = useRef(!cold && bootstrap?.room === room ? firstOpening ?? bootstrap.opening : undefined);
+  const firstSpot = useRef(spot);
   const openingPending = useRef(pane?.active !== false),
     openingAnchor = useRef<string | null>(null),
     openingMoved = useRef(false),
@@ -1563,7 +1572,11 @@ function PublicChatContent({
     dropPinJump();
     setPinReplyJump(null);
     setPinJumpError("");
-    setUnreadStart(null);
+    const painted = firstSpot.current;
+    firstSpot.current = undefined;
+    const node = messagesRef.current;
+    const scrolled = painted && tookEarlyScroll(node);
+    if (!painted) setUnreadStart(null);
     setUnreadThread(null);
     historyWindow.current = null;
     scrollIntent.current = null;
@@ -1574,7 +1587,8 @@ function PublicChatContent({
     latestReadPending.current = 0;
     latestReadConfirmed.current = 0;
     // Unchanged when already so (a room shown again), which saves a render of the whole room.
-    setHistoryPage((page) => (page.hasMore || page.hasNewer ? { hasMore: false, hasNewer: false } : page));
+    if (!painted)
+      setHistoryPage((page) => (page.hasMore || page.hasNewer ? { hasMore: false, hasNewer: false } : page));
     openingPending.current = true;
     setOpeningReady(false);
     openingCancelled.current = false;
@@ -1590,13 +1604,14 @@ function PublicChatContent({
     // after all (the count was a few seconds old), it moves there as before. Rooms with unread
     // messages, and rooms with nothing kept, wait for the server's landing spot as before.
     const instant =
-      !preset && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === 0;
+      !painted && !preset && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === 0;
     openingInstant.current = instant;
     openingAwaitsCounts.current = false;
     const deepLink =
       window.location.hash.startsWith("#chat-message-") ||
       new URL(window.location.href).searchParams.has("thread");
     if (deepLink) {
+      if (painted) setUnreadStart(null);
       // The server may have rendered a page around the unread anchor; keep paging consistent with it.
       if (preset?.window) {
         historyWindow.current = preset.window.range;
@@ -1626,6 +1641,14 @@ function PublicChatContent({
         setOpeningReady(true);
       }
     };
+    if (scrolled && node) {
+      openingMoved.current = true;
+      cancelOpening();
+      scrollOwner.remember(node);
+      openingPending.current = false;
+      setOpeningReady(true);
+      return cleanup;
+    }
     if (preset) {
       // The server already found the landing spot and loaded its messages: no round trips.
       openingReadThrough.current = preset.parentId ? 0 : preset.readThrough || 0;
@@ -1634,7 +1657,7 @@ function PublicChatContent({
         openingJump.current = scrollOwner.dispatch({ type: "open", anchor: preset.messageId });
         awaySeq.current = preset.parentId ? Infinity : Math.max(0, preset.readThrough - 1);
         historyWindow.current = preset.window?.range ?? null;
-        setHistoryPage({ hasMore: !!preset.window?.hasMore, hasNewer: !!preset.window?.hasNewer });
+        if (!painted) setHistoryPage({ hasMore: !!preset.window?.hasMore, hasNewer: !!preset.window?.hasNewer });
         setUnreadStart(preset.parentId ? null : (preset.unreadMessageId ?? preset.messageId));
         if (preset.parentId && preset.unreadMessageId) {
           setUnreadThread({
@@ -1652,11 +1675,11 @@ function PublicChatContent({
     }
     if (instant) setOpeningReady(true);
     openingAwaitsCounts.current =
-      !instant && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === undefined;
+      !painted && !instant && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === undefined;
     void (async () => {
       // SWITCH-FAST: one request answers where the room opens, the page of messages there and
       // their reply counts (lib/chatRoomSwitch.ts); the page used to be a second request.
-      const asked = openingCarriesPage;
+      const asked = !painted && openingCarriesPage;
       const response = await fetch(
         `/api/chat/opening?room=${room}${asked ? `&page=1&${knownMessageIds.current}` : ""}`,
         { cache: "no-store", signal: controller.signal },
@@ -1674,8 +1697,11 @@ function PublicChatContent({
       if (asked && result.combined !== true) openingCarriesPage = false;
       // The page came with the landing spot, or (the server's switch for that is off, or an older
       // server answered) it is asked for now, as it always was.
+      // The reply's root is already on the latest page. Keep those rows in place.
+      const sameRoot =
+        painted && painted !== "newest" && "threadRoot" in painted && painted.threadRoot === result.messageId;
       let page = result.page;
-      if (result.messageId) {
+      if (result.messageId && !sameRoot) {
         if (!page) {
           if (result.pageError) throw new Error("Could not load your unread conversation.");
           const history = await fetch(
@@ -1699,14 +1725,14 @@ function PublicChatContent({
           // Drawn in this same turn (below): nothing counts as read from where the list stands now.
           if (result.page) landingJumpWaits.current = true;
           awaySeq.current = result.parentId ? Infinity : Math.max(0, (Number(result.readThrough) || 0) - 1);
-          historyWindow.current = page.range ?? null;
+          historyWindow.current = page?.range ?? null;
           // A kept room is drawn one screen of rows at first (rowLimit). The landing message can be
           // further up than that, and a landing message that is not drawn is taken for one that is
           // gone (the room would open at its newest message): the whole page is drawn with the jump.
           setRowLimit(Infinity);
-          setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
+          if (!sameRoot) setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
           setUnreadStart(result.parentId ? null : (result.unreadMessageId ?? result.messageId));
-          setMessages((current) => reconcileRoomMessages(current, page.messages));
+          if (!sameRoot) setMessages((current) => reconcileRoomMessages(current, page.messages));
           if (result.page) {
             // SWITCH-FAST: what came with the page is drawn with it, so the list is measured and put
             // at its landing spot on rows of their full height: the reply counts of its messages
@@ -2518,10 +2544,12 @@ function PublicChatContent({
   }, []);
   useEffect(() => {
     const page = mobilePage.current;
+    const log = messagesRef.current;
     return () => {
       // Only when hidden (not on closing, nor on React's development-only effect replay).
       if (page?.style.display !== "none") return;
       wasHidden.current = true;
+      if (log) delete log.dataset.placed;
       setOpeningReady(false);
       setFresh(false);
       // Shown again, it draws one screen of rows first and the rest right after, as a kept copy
@@ -3718,6 +3746,8 @@ function PublicChatContent({
                       }
                     }}
                     className={styles.messages}
+                    data-landing={landing}
+                    suppressHydrationWarning={!!landing}
                     data-positioning={(!openingReady && !!member && identityStatus === "ready") || undefined}
                     role="log"
                     // #375: the open photo viewer steps through this room's loaded photos.
@@ -3767,6 +3797,7 @@ function PublicChatContent({
                       gainers={gainers}
                       recordings={recordings}
                       announcement={announcement}
+                      earlyLayout={!!spot}
                       themeReady={themeReady}
                       unreadStart={unreadStart}
                       loadedAt={loadedAt.current}
@@ -3800,6 +3831,7 @@ function PublicChatContent({
                       </button>
                     )}
                   </div>
+                  {landing && <script dangerouslySetInnerHTML={{ __html: CHAT_EARLY_LANDING_SCRIPT }} />}
                   {(() => {
                     if (loading || !openingReady || searchOpen || inlineDm) return null;
                     const node = messagesRef.current;
