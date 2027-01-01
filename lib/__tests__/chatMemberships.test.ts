@@ -67,10 +67,10 @@ it('uses one directory batch for signed-in room readers and excludes agents',asy
  expect(result[0]).not.toHaveProperty('email');
  expect(await sentRoomMessage(client,{member_id:id,memberships:['LB']},viewer)).toEqual({member_id:id,memberships:['mastermind','club']});
 });
-it('never gives directory badges to tokens, agents or bot accounts',async()=>{
+it('never gives directory badges to tokens, agents, bot accounts or free webinar guests',async()=>{
  const rpc=vi.fn().mockResolvedValue({data:[{member_id:id,badges:['club']}]});
  const client={rpc} as unknown as SupabaseClient;
- for(const extra of [{apiToken:true},{agent:{}},{access:{botRooms:['main']}}]){
+ for(const extra of [{apiToken:true},{agent:{}},{access:{botRooms:['main']}},{access:{member:['public-webinar']}}]){
   const auth={...viewer,...extra} as typeof viewer;
   expect((await withMessageMemberships(client,[{member_id:id}],auth))[0].memberships).toEqual([]);
   expect(await sentRoomMessage(client,{member_id:id},auth)).toEqual({member_id:id});

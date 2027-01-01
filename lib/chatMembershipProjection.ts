@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatMessageAgent } from "./chatAgents";
+import { isPublicOnlyAccount } from "./chatAccess";
 import type { ChatAuthResult } from "./chatAuth";
 import { memberBadges, type ChatMembership } from "./chatMemberships";
 import { withCurrentChatNames } from "./chatNameProjection";
@@ -129,8 +130,9 @@ export const chatMemberMemberships = createBadgeCache();
 const directoryMemberships = createBadgeCache(undefined, true);
 type Viewer = Extract<ChatAuthResult, { ok: true }>;
 
+// Members see each other's levels; a free webinar guest does not.
 function canSeeLevels(viewer?: Viewer) {
-  return viewer?.ok && !viewer.apiToken && !viewer.agent && !viewer.access?.botRooms;
+  return viewer?.ok && !viewer.apiToken && !viewer.agent && !viewer.access?.botRooms && !isPublicOnlyAccount(viewer.access);
 }
 
 export function roomMemberships(db: SupabaseClient, ids: string[], viewer?: Viewer) {

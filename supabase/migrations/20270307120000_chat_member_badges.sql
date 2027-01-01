@@ -16,6 +16,11 @@ language sql stable security definer set search_path='' as $$
    -- Longboard sign-in uses the profile id as the chat user id.
    select m.id, p.id from members m join public.profiles pr on pr.id=m.user_id
    join public.member_people p on p.email=lower(btrim(pr.email)) where not m.bot
+   union
+   -- A member who only has ShortScout is joined to the directory by the ShortScout id.
+   select m.id, p.id from members m
+   join public.chat_provider_identities i on i.account_id=m.user_id and i.provider='shortscout'
+   join public.member_people p on p.shortscout_id=i.subject where not m.bot
  ), products as (
    -- Keep the person filter inside the view's grouping, including both identity branches.
    select p.id, array_agg(distinct d.product_key) keys from people p
@@ -33,7 +38,8 @@ language sql stable security definer set search_path='' as $$
    || case when 'club'=any(l.keys) and exists (
      select from people p join public.member_purchases s on s.person_id=p.person_id
      where p.id=l.id and s.product_key='booker-stock-club' and s.livemode
-       and not s.refunded and s.refunded_amount=0 and s.status in ('paid','active','canceled')
+       -- A failed card or a small refund does not undo having joined; a full refund does.
+       and not s.refunded and s.status in ('paid','active','trialing','past_due','canceled')
        and s.created_at < timestamptz '2027-01-01 00:00 America/Chicago'
    ) then array['founding'] else '{}'::text[] end
    || case when cardinality(l.keys)>=3 then array['triple'] else '{}'::text[] end

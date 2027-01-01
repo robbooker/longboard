@@ -32,6 +32,11 @@ await db.exec(`
 assert.deepEqual(await badge(c),['bot']);
 const scout={member:scoutMember};
 assert.deepEqual(await badge(scout),[],'no directory record');
+// A ShortScout-only member has no Longboard profile and no chat_account_id: only the ShortScout id ties them to the directory.
+await db.query("insert into member_people(email,shortscout_id) select 'scout-only@example.test',subject from chat_provider_identities where account_id=$1 and provider='shortscout'",[scoutId]);
+await db.exec("insert into member_person_products(person_id,product_key) select id,'ss-mastermind' from member_people where email='scout-only@example.test'");
+assert.deepEqual(await badge(scout),['mastermind'],'by ShortScout id');
+await db.exec("delete from member_person_products where person_id=(select id from member_people where email='scout-only@example.test');delete from member_people where email='scout-only@example.test'");
 await db.query("insert into member_people(email,chat_account_id) values('direct@example.test',$1)",[scoutId]);
 assert.deepEqual(await badge(scout),['mastermind']);
 await db.query('insert into chat_shortscout_membership_links(lb_account_id,source_account_id,subject) values($1,$2,$2)',[b.id,scoutId]);
@@ -53,6 +58,8 @@ await db.exec(`insert into member_purchases(person_id,product_key,kind,status,li
  values('${a.id}','booker-stock-club','one_time','paid',true,'2027-01-01 05:59:59+00');
  insert into member_person_products(person_id,product_key) values('${a.id}','longboard-boardroom');`);
 assert.deepEqual(await badge(a),['boardroom','club','founding']);
+await db.exec("update member_purchases set status='past_due',refunded_amount=1 where not refunded and livemode and created_at<'2027-01-01 06:00:00+00'");
+assert.deepEqual(await badge(a),['boardroom','club','founding'],'a failed card or a part refund keeps it');
 await db.exec(`insert into chat_provider_identities(provider,subject,account_id,membership_level,verified_at)
  values('shortscout','${a.id}','${a.id}','mastermind',now());`);
 assert.deepEqual(await badge(a),['mastermind','boardroom','club','founding','triple']);
