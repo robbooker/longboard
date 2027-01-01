@@ -29,8 +29,12 @@ const ok = (v, m) => { assert.ok(v, m); checks++; };
 const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; };
 
 // Restore the definition this historical migration checks before its rollback and replay.
+// Restore the personal AI room reader before checking the earlier room migrations.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270303120000_chat_club_postcards.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270226120000_chat_inner_circle_room.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270218120000_chat_sol_alerts.down.sql`, 'utf8'));
+// Restore the earlier definitions checked by this historical test.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270301120000_chat_chart_drawings_alerts.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270216120000_chat_big_news.down.sql`, "utf8"));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270217120000_chat_two_bots.down.sql`, "utf8"));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270214120000_chat_ai_replies.down.sql`, "utf8"));

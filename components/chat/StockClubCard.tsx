@@ -14,6 +14,8 @@ import {
   type ClubChart,
   type ClubPick,
 } from "@/lib/stockClub";
+import { StockClubPostcard } from "./StockClubPostcard";
+import type { Postcard } from "@/lib/club/postcards/cards";
 import { loadClubPick } from "@/lib/stockClubCardLoader";
 import type { LevelAbove } from "@/lib/stockClubLevels";
 import { AlertTradeButton } from "./tradingDesk/AlertTradeButton";
@@ -94,8 +96,8 @@ function Field({
   );
 }
 
-export function StockClubCard({ messageId, fallback }: { messageId: string; fallback: ReactNode }) {
-  const [pick, setPick] = useState<ClubPick | null | undefined>(undefined);
+export function StockClubCard({ messageId, createdAt, fallback }: { messageId: string; createdAt: string; fallback: ReactNode }) {
+  const [pick, setPick] = useState<ClubPick | Postcard | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     loadClubPick(messageId, () => live).then((value) => live && setPick(value));
@@ -104,11 +106,24 @@ export function StockClubCard({ messageId, fallback }: { messageId: string; fall
     };
   }, [messageId]);
   if (!pick) return <>{fallback}</>;
+  if ("kind" in pick) return <StockClubPostcard card={pick} createdAt={createdAt} />;
+  return <AlertCard pick={pick} createdAt={createdAt} messageId={messageId} />;
+}
+
+function AlertCard({ pick, createdAt, messageId }: { pick: ClubPick; createdAt: string; messageId: string }) {
+  const expires = Date.parse(createdAt) + 300_000;
+  const [fresh, setFresh] = useState(() => expires > Date.now());
+  useEffect(() => {
+    if (!fresh) return;
+    const timer = setTimeout(() => setFresh(false), Math.max(0, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires, fresh]);
   const quote = { price: pick.price, changePct: pick.changePct, volume: pick.volume };
   const tone = changeTone(quote);
   return (
     <section
-      className={styles.card}
+      className={fresh ? `${styles.card} ${styles.fresh}` : styles.card}
+      data-club-fresh={fresh || undefined}
       data-club-card={pick.ticker}
       aria-label={`${pick.ticker}, ${pick.source === "admin" ? "today's pick" : "#1 stock of the day"}`}
     >

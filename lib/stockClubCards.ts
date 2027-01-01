@@ -1,3 +1,4 @@
+import type { Postcard } from "@/lib/club/postcards/cards";
 // The Booker Stock Club card's reads (GET /api/chat/club/pick), shared between members on one
 // server instance. Nothing here is about a member: a saved pick, a stock's country and inst own,
 // and a day's stored borrow quotes are the same for everyone who may open the room, and the route
@@ -74,10 +75,12 @@ export function sharedReads<V>(keepMs: number, max = KEEP_MAX) {
   };
 }
 
+const postcards = sharedReads<Postcard>(CARD_PICK_KEEP_MS);
 const picks = sharedReads<ClubPick>(CARD_PICK_KEEP_MS);
 const facts = sharedReads<ClubFactsRow>(CARD_FRESH_SHARE_MS);
 const borrows = sharedReads<Map<string, GainersBorrow>>(CARD_FRESH_SHARE_MS);
 export function forgetClubCardsForTests() {
+  postcards.forget();
   picks.forget();
   facts.forget();
   borrows.forget();
@@ -132,4 +135,13 @@ export async function readClubCards(db: SupabaseClient, messageIds: string[], st
       ];
     }),
   );
+}
+
+// Only IDs with no pick can be postcards. Saved values never receive live quote or fact overrides.
+export function readPostcards(db: SupabaseClient, ids: string[]) {
+  return postcards.read(ids, async (missing) => {
+    const { data, error } = await db.from("chat_club_postcards").select("message_id, data").in("message_id", missing);
+    if (error) throw new Error("club_unavailable");
+    return new Map((data ?? []).map(row => [row.message_id, row.data as Postcard]));
+  });
 }

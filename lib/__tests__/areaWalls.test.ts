@@ -415,6 +415,18 @@ describe("the real repo", { timeout: 30_000 }, () => {
       for (const entry of area.allowed) expect(entry.reason, JSON.stringify(entry)).toBeTruthy();
     }
   });
+  it("keeps postcard data, rendering and posting private to the club and scheduling shared", () => {
+    const { areas } = checkAreaWalls({ root, config });
+    const club = areas.find((area: { id: string }) => area.id === "club");
+    for (const file of ["lib/club/postcards/cards.ts", "lib/club/postcards/server.ts", "components/chat/StockClubPostcard.tsx", "app/api/cron/club-postcards/route.ts"]) {
+      expect(club.files).toContain(file);
+      expect(club.public.map((entry: { file: string }) => entry.file)).not.toContain(file);
+    }
+    // The import graph scans source, so check the stylesheet with the area's glob matcher.
+    const patterns = config.areas.find((area: Area) => area.id === "club").files;
+    expect(matcher(patterns)("components/chat/StockClubPostcard.module.css")).toBe(true);
+    expect(areas.flatMap((area: { files: string[] }) => area.files)).not.toContain("lib/postcards/schedule.ts");
+  });
   it("keeps price alerts and their early styles private to the chat page", () => {
     const chart = checkAreaWalls({ root, config }).areas.find((area: { id: string }) => area.id === "live-chart");
     expect(chart.public.map((entry: { file: string }) => entry.file)).toEqual([

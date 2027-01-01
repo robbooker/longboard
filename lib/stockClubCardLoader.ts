@@ -1,18 +1,24 @@
 // The Booker Stock Club card's loader (browser): every card that mounts in the same moment is
 // asked for in one request, and a card already loaded on this page is not asked for again.
+import type { Postcard } from "@/lib/club/postcards/cards";
 import { CLUB_CARDS_PER_REQUEST, type ClubPick } from "@/lib/stockClub";
 
 /** A request that failed is sent once more after this long, for the cards still on screen. */
 export const CLUB_CARDS_RETRY_MS = 2_000;
-const cache = new Map<string, Promise<ClubPick | null>>();
+type Card = ClubPick | Postcard;
+const cache = new Map<string, Promise<Card | null>>();
 /** For each card being loaded: whether a card that asked for it is still mounted. */
 const wanted = new Map<string, Array<() => boolean>>();
-let waiting: Map<string, (pick: ClubPick | null) => void> | null = null;
+let waiting: Map<string, (pick: Card | null) => void> | null = null;
 
 /** The cards of one request by message id, or null when the request failed. */
-const ask = (ids: string[]): Promise<Record<string, ClubPick> | null> =>
+const ask = (ids: string[]): Promise<Record<string, Card> | null> =>
   fetch(`/api/chat/club/pick?messages=${ids.join(",")}`, { cache: "no-store" })
-    .then(async (response) => (response.ok ? (((await response.json()) as { picks?: Record<string, ClubPick> }).picks ?? {}) : null))
+    .then(async (response) => {
+      if (!response.ok) return null;
+      const body = await response.json() as { picks?: Record<string, ClubPick>; postcards?: Record<string, Postcard> };
+      return { ...body.postcards, ...body.picks };
+    })
     .catch(() => null);
 
 function send() {
@@ -44,11 +50,11 @@ function send() {
  * One post's card, or null when it can't be read (the post's plain text shows instead).
  * `mounted` says whether the card asking is still on the page, for the one retry after a failure.
  */
-export function loadClubPick(messageId: string, mounted: () => boolean = () => true): Promise<ClubPick | null> {
+export function loadClubPick(messageId: string, mounted: () => boolean = () => true): Promise<Card | null> {
   let entry = cache.get(messageId);
   if (!entry) {
     wanted.set(messageId, []);
-    entry = new Promise<ClubPick | null>((resolve) => {
+    entry = new Promise<Card | null>((resolve) => {
       if (!waiting) {
         waiting = new Map();
         setTimeout(send, 0);

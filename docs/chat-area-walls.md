@@ -129,7 +129,7 @@ Allowed crossings: none.
 
 Only `components/chat/PublicChat.tsx` opens `components/chat/rockwell/Journal.tsx`, on demand. The remaining files in that folder, `lib/rockwell/`, `app/api/chat/rockwell-journal/` and `app/api/cron/rockwell-journal/` stay private. The journal owns the trade calculations, voice review and settlement.
 
-#### Booker Stock Club (`club`, 44 files)
+#### Booker Stock Club (`club`, 63 files)
 
 The club's alerts and cards, the club admin panel, the alerts journal, the Monday reminders, the
 club apps (Free Willy, The $5,000 Project, Big Trades) and Superstar Shorts.
@@ -137,10 +137,13 @@ club apps (Free Willy, The $5,000 Project, Big Trades) and Superstar Shorts.
 Lives in: `lib/stockClub*`, `lib/club/`, `lib/chatClub*`, `lib/clubApps*`, `lib/superstarShorts*`,
 `lib/freeWilly*`, `components/chat/StockClub*`, `components/chat/clubApps/`,
 `components/chat/superstar/`, `app/api/chat/club/`, `app/api/chat/superstar/`,
-`app/api/chat/free-willy/`, `app/api/chat/big-trades/`, `lib/bigTrades/`, `app/api/cron/stock-club/`, `app/api/cron/club-monday-reminders/`,
+`app/api/chat/free-willy/`, `app/api/chat/big-trades/`, `lib/bigTrades/`, `app/api/cron/stock-club/`, `app/api/cron/club-postcards/`, `app/api/cron/club-monday-reminders/`,
 `app/api/admin/club-monday-reminders/`, `app/api/admin/stock-club-alerts/`, `app/api/club/`,
 `app/admin/club-monday-reminders/`, `app/admin/stock-club-alerts/`, `app/chat/superstar/`,
-`app/chat/club-journal/`, `scripts/club/`.
+`app/chat/club-journal/`, `app/chat/club-reports/`, `scripts/club/`.
+
+The shared scheduler in `lib/postcards/schedule.ts` takes a calendar and an ordered list of cards.
+The menu, facts, saved postcards and cron stay inside the club. Only picks enter the alerts feed.
 
 Not in it: joining, paying and member records (`lib/members/`, `components/members/`,
 `app/join/`, `app/api/members/`). That is Membership and Billing, below.
@@ -149,9 +152,11 @@ Not in it: joining, paying and member records (`lib/members/`, `components/membe
 | --- | --- | --- |
 | `components/chat/StockClubAdmin.tsx` | The club admin panel | Only `PublicChat.tsx` |
 | `components/chat/StockClubJournalLink.tsx` | The Journal link at the top of the club room | Only `room/ChatHeader.tsx` |
-| `components/chat/StockClubCard.tsx` | The club alert card | Only `RoomMessageRow.tsx` |
+| `components/chat/StockClubCard.tsx` | The club alert card and saved postcards | Only `RoomMessageRow.tsx` |
 | `components/chat/clubApps/ClubAppPage.tsx` | The club app pages | Only `PublicChat.tsx` and `cards/cardComponents.tsx` |
 | `components/chat/superstar/SuperstarShorts.tsx` | The Superstar Shorts page | Only `PublicChat.tsx` and `cards/cardComponents.tsx` |
+| `components/chat/clubReports/Research.tsx` | Club research pages | Only `PublicChat.tsx` |
+| `lib/club/reports.ts` | Report names and page ids | Only `PublicChat.tsx`, `room/RoomNav.tsx` and `lib/chatLoginPage.ts` |
 | `lib/clubApps.ts` | The names and ids of the club apps | Anyone |
 | `lib/clubAppsAccess.ts` | Who may open each club app | Anyone (today: the Apps list, the upgrade page rules) |
 | `lib/superstarShortsAccess.ts` | Who may open Superstar Shorts | Anyone (today: the Apps list, Booker Bot, activity) |
