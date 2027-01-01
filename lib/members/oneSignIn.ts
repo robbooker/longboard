@@ -25,7 +25,7 @@ async function liveAccess(db: SupabaseClient, offer: Extract<Offer, { kind: "sho
   const args = { p_subject: offer.subject, p_run: randomUUID() };
   const start = await db.rpc("begin_chat_shortscout_sync", args);
   if (start.error || start.data?.mode !== "refresh" || !Number.isSafeInteger(start.data.generation))
-    return false;
+    return "unavailable";
   const proof = await verifyCurrentShortScoutAuthorization(offer.subject);
   const applied = await db.rpc("finish_chat_shortscout_sync", {
     ...args,
@@ -33,10 +33,10 @@ async function liveAccess(db: SupabaseClient, offer: Extract<Offer, { kind: "sho
     p_state: proof.state,
     p_level: proof.level,
   });
-  if (applied.error || applied.data !== true) return false;
+  if (applied.error || applied.data !== true) return "unavailable";
   forgetChatUser(offer.source);
   forgetChatUser(offer.account);
-  return proof.state === "allow";
+  return proof.state;
 }
 
 async function signInOptions(db: SupabaseClient, email: string, selected?: Offer) {
@@ -66,8 +66,12 @@ async function signInOptions(db: SupabaseClient, email: string, selected?: Offer
         source: data.source,
         subject: data.subject,
       } as const;
-      if ((!selected || isDeepStrictEqual(selected, offer)) && (await liveAccess(db, offer)))
-        offers.push(offer);
+      if (!selected || isDeepStrictEqual(selected, offer)) {
+        const access = await liveAccess(db, offer);
+        if (access === "allow") offers.push(offer);
+        // An outage is not a refusal: say so, unless the person has another profile to open.
+        else if (access === "unavailable" && !offers.length) throw Error("shortscout_unavailable");
+      }
     }
   }
   return { password: false, offers };

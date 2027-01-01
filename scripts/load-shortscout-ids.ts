@@ -1,16 +1,21 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail } from "../lib/memberAccess";
 
 const columns = "email,user_id,user_level,full_name,display_name,email_confirmed,created_at";
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
+/** Member data never sits inside a repository, this one or any other. */
 export function externalFile(path: string) {
-  const root = realpathSync(resolve(__dirname, ".."));
-  const outside = (file: string) => relative(root, file).startsWith(".." + sep);
+  const inRepository = (file: string) => {
+    for (let folder = dirname(file); ; folder = dirname(folder)) {
+      if (existsSync(join(folder, ".git"))) return true;
+      if (folder === dirname(folder)) return false;
+    }
+  };
   const file = realpathSync(path);
-  if (!outside(resolve(path)) || !outside(file) || !statSync(file).isFile()) throw Error("invalid_file");
+  if (inRepository(resolve(path)) || inRepository(file) || !statSync(file).isFile()) throw Error("invalid_file");
   return file;
 }
 

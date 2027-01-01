@@ -37,7 +37,8 @@ export default async function ChatLogin({
   const webinarStage = room === "public-webinar" && parseJoinStage(params.stage);
   if (oneSignInEnabled()) {
     const hasChatTarget =
-      (params.room && parseChatRoom(params.room)) ||
+      // Every signed-out visit to /chat arrives here with the main room, which is not a choice.
+      (params.room && params.room !== "main" && parseChatRoom(params.room)) ||
       params.popout === "1" ||
       params.stage === "1" ||
       chatLoginPageQuery(params.page);

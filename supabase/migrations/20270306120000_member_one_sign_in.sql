@@ -1,3 +1,4 @@
+set local lock_timeout = '5s';
 alter table public.member_people add column shortscout_id uuid unique;
 alter table public.member_login_codes add column choice_hash text unique, add column choice_offers jsonb;
 
@@ -31,7 +32,10 @@ begin
     select from auth.users u join public.profiles p on p.id=u.id
     where u.id=a.longboard_user_id and u.deleted_at is null and (u.banned_until is null or u.banned_until<=now())
     and p.role='user' and not exists(select from public.chat_member_managers where user_id=u.id)))
- or (public.chat_shortscout_authorized_identity(target)->>'subject') is distinct from sub::text
+ -- A lookup only needs the connection: the saved answer may be old, and ShortScout is asked next.
+ -- Opening a session needs the fresh "allow" that came back.
+ or (case when p_session_hash is null then public.chat_shortscout_binding(target)
+   else public.chat_shortscout_authorized_identity(target) end->>'subject') is distinct from sub::text
  then return refused; end if;
  offer:=jsonb_build_object('account',target,'subject',sub,'source',source_id);
  if p_session_hash is null then return offer; end if;

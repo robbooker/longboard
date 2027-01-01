@@ -98,7 +98,7 @@ try {
         await page.keyboard.press("Backspace");
       }
       await page.focus("#one-code");
-      await page.keyboard.insertText(code.slice(0, 4) + " " + code.slice(4));
+      await page.keyboard.type(code.slice(0, 4) + " " + code.slice(4));
       await submit();
       if (email === both) {
         await page.waitForSelector('[data-profile="shortscout"]');

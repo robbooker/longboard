@@ -83,12 +83,17 @@ try {
     ),
     scoutId,
   );
+  // An old or refused saved answer still gets looked up, so ShortScout can be asked. It opens nothing.
+  const openSaved = async () =>
+    query("select member_open_provider_session($1,$2,repeat('b',64)) value", [email, await lookup()]);
   await exec("reset role; update chat_shortscout_authorization set valid_until=now()");
-  await denied();
+  assert.equal((await lookup()).account, scoutId);
+  assert.equal((await openSaved()).status, "no_access");
   await exec(
     "update chat_shortscout_authorization set valid_until=now()+interval '1 day',decision='deny',membership_level=null",
   );
-  await denied();
+  assert.equal((await lookup()).account, scoutId);
+  assert.equal((await openSaved()).status, "no_access");
   await exec("update chat_shortscout_authorization set decision='allow',membership_level='monthly'");
   const id = people[1].id;
   await db.query(

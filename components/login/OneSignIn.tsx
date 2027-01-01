@@ -75,7 +75,11 @@ export default function OneSignIn({
       window.location.assign(destination ?? data.next);
     } catch {
       if (choice) reset();
-      setStatus("We couldn’t sign you in. Please try again.");
+      setStatus(
+        send
+          ? "We couldn’t send a code. Please try again."
+          : "We couldn’t sign you in. Please wait a minute and request a new code.",
+      );
     } finally {
       setBusy(false);
     }

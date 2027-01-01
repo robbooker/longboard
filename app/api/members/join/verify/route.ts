@@ -45,8 +45,11 @@ export async function POST(request: NextRequest) {
   if (slot === "ip_rate_limited") return json({ error: "too_many_tries" }, 429);
   if (slot !== "ok") return json({ error: "unavailable" }, 503);
   if (unified) {
+    // A refused code takes the same time whether or not the email is on the list.
+    const pause = new Promise((resolve) => setTimeout(resolve, 600));
     try {
       const result = await verifyOneSignIn(db, email, payload);
+      if ("error" in result && result.error === "code_refused") await pause;
       if ("error" in result) return json({ error: result.error }, result.status);
       if ("choices" in result) return json(result);
       if (result.kind === "longboard") return await signInAccount(db, request, email, result.id, "/chat");

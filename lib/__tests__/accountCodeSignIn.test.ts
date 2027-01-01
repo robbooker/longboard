@@ -442,11 +442,23 @@ it.each(["allow", "deny", "unavailable", "superseded", "absent"])(
     mode = state;
     if (state === "deny" || state === "unavailable") proof.mockResolvedValue({ state, level: null });
     const response = await one(verify, { code: await ask() });
-    expect(response.status).toBe(state === "allow" ? 200 : 403);
+    // An outage is not a refusal.
+    const down = state === "unavailable" || state === "superseded";
+    expect(response.status).toBe(state === "allow" ? 200 : down ? 503 : 403);
     expect(proof).toHaveBeenCalledTimes(state === "absent" ? 0 : 1);
     expect(Boolean(response.cookies.get(CHAT_SESSION_COOKIE))).toBe(state === "allow");
   },
 );
+
+it("takes as long to refuse a code for an unlisted email as for a listed one", async () => {
+  await ask();
+  for (const listed of [true, false]) {
+    directory = listed;
+    const started = performance.now();
+    expect((await one(verify, { code: "00000000" })).status).toBe(400);
+    expect(performance.now() - started).toBeGreaterThan(590);
+  }
+});
 
 it("rechecks removal after sending", async () => {
   const code = await ask();
