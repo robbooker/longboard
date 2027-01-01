@@ -1,0 +1,140 @@
+.wrap {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: 24px 20px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.card {
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  font-size: 13px;
+}
+.brand span {
+  padding: 8px;
+  background: #a8342e;
+  color: white;
+  letter-spacing: 0;
+}
+.card h1 {
+  font:
+    800 48px/1.1 var(--chat-login-heading),
+    sans-serif;
+  margin: 24px 0 20px;
+}
+.card label {
+  display: block;
+  font-weight: 600;
+}
+.card button,
+.card input {
+  display: block;
+  width: 100%;
+  min-height: 50px;
+  padding: 10px 14px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 17px;
+}
+.card input {
+  margin: 6px 0 14px;
+  border: 1px solid #89766a;
+  background: #fffaf5;
+  color: #17211f;
+  font-weight: 400;
+}
+.card input[inputmode="numeric"] {
+  font-size: 21px;
+  letter-spacing: 0.25em;
+  height: 50px;
+}
+.card button {
+  background: #a8342e;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+  border: 0;
+}
+.card button:hover {
+  background: #842723;
+}
+.card button:disabled {
+  background: #64706a;
+  cursor: default;
+}
+.card a,
+.card .small,
+.card .small:hover {
+  background: transparent;
+  color: #8b2b26;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0;
+}
+.card :focus-visible {
+  outline: 3px solid #17211f;
+  outline-offset: 3px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  color: #53605a;
+  font-size: 14px;
+}
+.options {
+  display: grid;
+  gap: 14px;
+  min-height: 190px;
+  align-content: start;
+}
+.step {
+  min-height: 266px;
+}
+.status {
+  font-weight: 500;
+  line-height: 1.4;
+}
+.card p {
+  margin: 0 0 10px;
+  color: #53605a;
+  font-size: 14px;
+}
+.card p a {
+  display: inline;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+.card nav {
+  border-top: 1px solid #d5bfb1;
+  padding-top: 8px;
+}
+.webinar {
+  margin-top: 16px;
+  border-bottom: 1px solid #d5bfb1;
+}
+@media (min-width: 550px) {
+  .card {
+    padding: 38px;
+    background: #fff8f1;
+    border: 1px solid #dcc6b7;
+    border-radius: 6px;
+    max-width: 472px;
+  }
+}
