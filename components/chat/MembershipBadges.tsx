@@ -6,7 +6,7 @@ import styles from "./MembershipBadges.module.css";
 const drawings = {
   club: {
     name: "Booker Stock Club",
-    meaning: "Rising candles on club burgundy.",
+    meaning: "A member of the Booker Stock Club.",
     art: (
       <>
         <circle cx="24" cy="24" r="21" fill="#8c1d2f" stroke="#5e0f1d" strokeWidth="3" />
@@ -21,7 +21,7 @@ const drawings = {
   },
   inner: {
     name: "BSC Inner Circle",
-    meaning: "The same burgundy, with gold rings.",
+    meaning: "A Stock Club member with the Inner Circle upgrade.",
     art: (
       <>
         <circle cx="24" cy="24" r="21" fill="#8c1d2f" stroke="#e9b949" strokeWidth="4" />
@@ -32,7 +32,7 @@ const drawings = {
   },
   ic: {
     name: "IC Short Sellers",
-    meaning: "Points down, like the trade.",
+    meaning: "One of the IC Short Sellers.",
     art: (
       <>
         <path
@@ -47,7 +47,7 @@ const drawings = {
   },
   mastermind: {
     name: "ShortScout Mastermind",
-    meaning: "A scout’s sights, on plum.",
+    meaning: "A member of the ShortScout Mastermind.",
     art: (
       <>
         <path
@@ -66,7 +66,7 @@ const drawings = {
   },
   boardroom: {
     name: "Longboard Boardroom",
-    meaning: "A longboard standing in the surf.",
+    meaning: "A member of the Longboard Boardroom.",
     art: (
       <>
         <rect
@@ -90,7 +90,7 @@ const drawings = {
   },
   rockwell: {
     name: "Rockwell",
-    meaning: "A rook, for playing the long game.",
+    meaning: "A Rockwell member.",
     art: (
       <>
         <path
@@ -129,7 +129,7 @@ const drawings = {
   },
   triple: {
     name: "Triple Threat",
-    meaning: "Belongs to three or more of your groups.",
+    meaning: "Belongs to three or more groups.",
     art: (
       <>
         <path

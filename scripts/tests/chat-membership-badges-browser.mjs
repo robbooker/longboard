@@ -34,7 +34,7 @@ try{for(const width of [320,360,390,1100]){await p.setViewport({width,height:844
  }else{await p.focus(badge);await p.keyboard.press('Enter');}
  await p.waitForSelector(card);
  assert.equal(await p.$eval(card+' h3',e=>e.textContent),'ShortScout Mastermind');
- assert.equal(await p.$eval(card+' p',e=>e.textContent),'A scout’s sights, on plum.');
+ assert.equal(await p.$eval(card+' p',e=>e.textContent),'A member of the ShortScout Mastermind.');
  assert.deepEqual(await p.$$eval(card+' [aria-pressed]',els=>els.map(e=>e.getAttribute('aria-label'))),
  ['ShortScout Mastermind','Longboard Boardroom','Booker Stock Club','Founding Member','Triple Threat']);
  await p.click(card+' [aria-label="Founding Member"]');
