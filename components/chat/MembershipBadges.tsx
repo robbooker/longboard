@@ -234,8 +234,6 @@ export function BotBadge({ memberships }: { memberships?: unknown }) {
 export default function MembershipBadges({ name, memberships, ownerId }: { name: string; memberships?: unknown; ownerId?: string }) {
   const [selected, setSelected] = useState<MemberBadge | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const moved = useRef(false);
   const badges = memberBadges(memberships);
   const top = badges[0];
   if (!top) return <BotBadge memberships={memberships} />;
@@ -249,27 +247,10 @@ export default function MembershipBadges({ name, memberships, ownerId }: { name:
         data-membership={top}
         aria-haspopup="dialog"
         aria-label={name + ": " + drawings[top].name}
-        onPointerDown={(e) => {
-          moved.current = false;
-          start.current = { x: e.clientX, y: e.clientY };
-        }}
-        onPointerMove={(e) => {
-          const p = start.current;
-          if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) moved.current = true;
-        }}
-        onPointerCancel={() => {
-          moved.current = true;
-          start.current = null;
-        }}
-        onPointerUp={() => {
-          start.current = null;
-        }}
         onClick={(e) => {
           e.stopPropagation();
-          if (!e.detail || !moved.current) {
-            trigger.current?.focus({ preventScroll: true });
-            setSelected(top);
-          }
+          trigger.current?.focus({ preventScroll: true });
+          setSelected(top);
         }}
       >
         <Pin badge={top} size={19} />

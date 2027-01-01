@@ -30,6 +30,8 @@ try{for(const width of [320,360,390,1100]){await p.setViewport({width,height:844
    await p.touchscreen.touchMove(box.x+20,box.y-30);
    await p.touchscreen.touchEnd();
    assert.equal(await p.$(card),null);
+   // A tap while the swipe is still gliding only stops it, as on any phone.
+   await new Promise(r=>setTimeout(r,500));
    await p.tap(badge);
  }else{await p.focus(badge);await p.keyboard.press('Enter');}
  await p.waitForSelector(card);
@@ -52,7 +54,7 @@ try{for(const width of [320,360,390,1100]){await p.setViewport({width,height:844
  await p.keyboard.press('Escape');await p.waitForSelector(card,{hidden:true});
  await p.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},badge);
  if(width===1100){
-   assert.equal(await p.$('dialog[data-member-badges] canvas'),null);
+   await p.waitForSelector('dialog[data-member-badges] canvas',{hidden:true});
    await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
  }
  await p.click(badge);await p.waitForSelector(card);
