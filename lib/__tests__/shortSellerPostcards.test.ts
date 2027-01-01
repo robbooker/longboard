@@ -68,15 +68,15 @@ const stocks: Stock[] = ["QZZQ", "QXZX", "QYYQ", "XQZX", "ZXQZ", "ZZQX", "XXQZ"]
 }));
 const expected: Record<Kind, string[]> = {
   score: ["Higher · 3", "Lower · 3", "Unchanged · 1"],
-  top: ["QZZQ · +50.0%\nQXZX · +40.0%\nQYYQ · +30.0%"],
+  top: ["QZZQ · $10.00 to $15.00 · +50.0%\nQXZX · $10.00 to $14.00 · +40.0%\nQYYQ · $10.00 to $13.00 · +30.0%"],
   average: ["Average · +7.1%", "Middle · 0.0%", "counts every move equally"],
-  fade: ["ZZQX · −40.0%\nZXQZ · −20.0%\nXQZX · −10.0%"],
+  fade: ["ZZQX · $10.00 to $6.00 · −40.0%\nZXQZ · $10.00 to $8.00 · −20.0%\nXQZX · $10.00 to $9.00 · −10.0%"],
   "most-alerts": ["XXQZ · 7\nZZQX · 6\nZXQZ · 5"],
   "small-floats": ["QZZQ · 1,000,000", "ZXQZ · 5,000,000"],
   "float-traded": ["QZZQ · 6 times", "QXZX · 3 times", "QYYQ · 2 times"],
   country: ["Canada · 4", "France · 3"],
   cash: ["6 of 7 stocks", "QXZX · 1 month", "QYYQ · 2 months"],
-  "below-yesterday": ["ZZQX · −40.0%", "XQZX · −10.0%"],
+  "below-yesterday": ["ZZQX · $10.00 to $6.00 · −40.0%", "XQZX · $10.00 to $9.00 · −10.0%"],
   close: [
     "4:00 PM ET",
     "Higher · 4",
