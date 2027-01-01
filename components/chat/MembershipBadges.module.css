@@ -47,7 +47,7 @@ button.trigger.trigger[data-membership][aria-haspopup] {
 .card::backdrop { background: #0008; }
 .card > div { padding: 24px 14px 16px; }
 .card > div > svg { display: block; margin: 0 auto; }
-.card h3 { margin: 6px 0; font-size: 1.15em; }
+.card h3 { margin: 6px 0; font-size: 1.15em; font-weight: 650; }
 .card p { margin: 0 0 14px; }
 .set { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 .card button {
