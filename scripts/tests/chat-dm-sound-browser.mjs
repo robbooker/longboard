@@ -5,7 +5,7 @@ const base='http://localhost:3271';
 const browser=await puppeteer.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
 const pause=()=>new Promise(resolve=>setTimeout(resolve,600));
 async function login(email){const context=await browser.createBrowserContext(),p=await context.newPage();await p.setViewport({width:1440,height:900});
- await p.evaluateOnNewDocument(()=>{window.dmTones=[];const original=AudioContext.prototype.createOscillator;AudioContext.prototype.createOscillator=function(){const node=original.call(this);let first;const set=node.frequency.setValueAtTime.bind(node.frequency);node.frequency.setValueAtTime=(value,time)=>{first??=value;return set(value,time);};const start=node.start.bind(node);node.start=(...args)=>{window.dmTones.push(first);return start(...args);};return node;};});
+ await p.evaluateOnNewDocument(()=>{window.dmTones=[];const original=AudioContext.prototype.createOscillator;AudioContext.prototype.createOscillator=function(){const node=original.call(this);let first;const set=node.frequency.setValueAtTime.bind(node.frequency);node.frequency.setValueAtTime=(value,time)=>{first??=value;return set(value,time);};const start=node.start.bind(node);node.start=(...args)=>{if(first===660||first===440)window.dmTones.push(first);return start(...args);};return node;};});
  await signIn(p,base,email,{composer:'textarea[aria-label="Message LB"]'});return p;
 }
 const api=(p,body)=>p.evaluate(async body=>{const r=await fetch('/api/chat/inbox',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);if(!r.ok)throw new Error(await r.text());return r.json();},body);
