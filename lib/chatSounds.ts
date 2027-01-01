@@ -1,7 +1,5 @@
-import type { DmTone } from "./dmSound";
-import type { NotificationCategory } from "./chatFeatureNotifications";
-
-export type ChatSound = DmTone | NotificationCategory | "room" | "price" | "scanner" | "live";
+// Written out here, so the sounds need nothing from the areas that play them.
+export type ChatSound = "chime" | "pulse" | "requests" | "replies" | "mentions" | "assistant" | "status" | "room" | "price" | "scanner" | "live";
 
 // Frequency ratio, relative level and fraction of the note's decay.
 const wood = [[1, 1, 1], [2.01, .25, .55], [4.08, .14, .24]];
