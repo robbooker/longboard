@@ -125,3 +125,67 @@
 .card[data-ss-postcard="cash"] .list div {
   grid-template-columns: 1fr 0 1fr;
 }
+
+/* A card that arrives while the room is open comes in from the side, lands, gets its postmark and
+   glows for a moment. data-fresh is on the message row; cards from the past just sit there. */
+[data-fresh] .card {
+  animation: postcardGlow 3.2s ease-out both;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-fresh] .card {
+    animation:
+      postcardArrive 0.72s cubic-bezier(0.2, 0.75, 0.25, 1) both,
+      postcardGlow 3.2s ease-out 0.5s both;
+  }
+  [data-fresh] .mail svg {
+    animation: postcardPostmark 0.34s cubic-bezier(0.3, 0, 0.2, 1) 0.78s both;
+  }
+}
+@keyframes postcardArrive {
+  from {
+    opacity: 0;
+    transform: translateX(-108%) rotate(-9deg);
+  }
+  62% {
+    opacity: 1;
+    transform: translateX(10px) rotate(1.4deg);
+  }
+  82% {
+    transform: translateX(-3px) rotate(-0.4deg);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes postcardPostmark {
+  from {
+    opacity: 0;
+    transform: scale(1.7) rotate(-14deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.94);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes postcardGlow {
+  from,
+  to {
+    box-shadow:
+      0 2px var(--chat-line),
+      0 6px 16px color-mix(in srgb, var(--chat-text) 7%, transparent);
+  }
+  12%,
+  45% {
+    box-shadow:
+      0 0 0 2px var(--stamp),
+      0 0 26px 3px color-mix(in srgb, var(--stamp) 55%, transparent);
+  }
+  28% {
+    box-shadow:
+      0 0 0 2px var(--stamp),
+      0 0 14px 1px color-mix(in srgb, var(--stamp) 35%, transparent);
+  }
+}

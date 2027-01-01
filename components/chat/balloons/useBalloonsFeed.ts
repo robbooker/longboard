@@ -13,6 +13,7 @@ const REREAD_MS = 6 * 60_000;
 
 export type FeedState = {
   feed: BalloonsFeed | null;
+  baseline: boolean;
   /** loading: nothing yet. ready: a day to show. error: no answer yet and the last try failed. */
   status: "loading" | "ready" | "error";
   /** The server's clock minus this device's, so "now" is the market's now even on a wrong clock. */
@@ -25,13 +26,18 @@ const testWait = () =>
   FEED_REFRESH_MS;
 
 export function useBalloonsFeed(active: boolean): FeedState {
-  const [state, setState] = useState<FeedState>({ feed: null, status: "loading", clockOffsetMs: 0 });
+  const [state, setState] = useState<FeedState>({ feed: null, baseline: true, status: "loading", clockOffsetMs: 0 });
   const held = useRef<BalloonsFeed | null>(null);
   const readAt = useRef(0);
   const failures = useRef(0);
 
   useEffect(() => {
     if (!active) return;
+    // First read on screen, or after a connection gap, only sets the baseline.
+    let baseline = true;
+    const reset = () => { baseline = true; };
+    window.addEventListener("offline", reset);
+    window.addEventListener("online", reset);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -62,9 +68,11 @@ export function useBalloonsFeed(active: boolean): FeedState {
         if (!merged) return read(true);
         held.current = merged;
         failures.current = 0;
-        setState({ feed: merged, status: "ready", clockOffsetMs: answer.now - Date.now() });
+        setState({ feed: merged, baseline, status: "ready", clockOffsetMs: answer.now - Date.now() });
+        baseline = false;
       } catch {
         if (controller.signal.aborted) return;
+        baseline = true;
         failures.current += 1;
         setState((before) => (before.feed ? before : { ...before, status: "error" }));
       }
@@ -80,6 +88,8 @@ export function useBalloonsFeed(active: boolean): FeedState {
     // Started a moment later, so an effect that is set up and torn down at once sends nothing.
     timer = setTimeout(() => void loop(true), 0);
     return () => {
+      window.removeEventListener("offline", reset);
+      window.removeEventListener("online", reset);
       controller.abort();
       clearTimeout(timer);
     };

@@ -8,6 +8,7 @@ export type SceneQuality = {
   tether: number;
   /** Rain streaks / snow flakes at full weather (0: none). #539: a small card has a few, so rain reads as rain there too. */
   particles: number;
+  sparks: number;
   /** Cloud shapes standing around the field under an overcast sky (#539), all in one draw call. */
   cloudShapes: number;
   /** Cloud layers painted in the sky (1 or 2). */
@@ -21,10 +22,10 @@ export type SceneQuality = {
 export type SizeClass = "full" | "large" | "medium" | "small";
 
 export const QUALITY: Readonly<Record<SizeClass, SceneQuality>> = {
-  full: { lathe: 22, tether: 10, particles: 900, cloudShapes: 18, cloudLayers: 2, maxPixelRatio: 2, idleFps: 60 },
-  large: { lathe: 18, tether: 8, particles: 500, cloudShapes: 14, cloudLayers: 2, maxPixelRatio: 1.5, idleFps: 30 },
-  medium: { lathe: 16, tether: 8, particles: 320, cloudShapes: 10, cloudLayers: 1, maxPixelRatio: 1.5, idleFps: 30 },
-  small: { lathe: 12, tether: 6, particles: 160, cloudShapes: 8, cloudLayers: 1, maxPixelRatio: 1.25, idleFps: 24 },
+  full: { lathe: 22, tether: 10, particles: 900, sparks: 56, cloudShapes: 18, cloudLayers: 2, maxPixelRatio: 2, idleFps: 60 },
+  large: { lathe: 18, tether: 8, particles: 500, sparks: 48, cloudShapes: 14, cloudLayers: 2, maxPixelRatio: 1.5, idleFps: 30 },
+  medium: { lathe: 16, tether: 8, particles: 320, sparks: 32, cloudShapes: 10, cloudLayers: 1, maxPixelRatio: 1.5, idleFps: 30 },
+  small: { lathe: 12, tether: 6, particles: 160, sparks: 24, cloudShapes: 8, cloudLayers: 1, maxPixelRatio: 1.25, idleFps: 24 },
 };
 
 /** A card's size class from its box. The full app is always "full". */

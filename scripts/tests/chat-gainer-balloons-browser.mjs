@@ -689,6 +689,29 @@ try{
 
  }
  if(runs('small')){
+ // Raise only the bar high. A steady close should still give one burst, or just a glow.
+ for(const reduced of [false,true]){
+  const day='2026-01-05',now=Date.parse(day+'T14:00:00Z');
+  let high=1.4;
+  const feed=()=>({day,today:day,now,barMinutes:2,since:null,stocks:[
+   {ticker:'GOLD',country:'U.S.',floatShares:1000000,prevClose:1,earlier:0,bars:[[now-240000,1,high,1,1.3,500000]]},
+  ]});
+  const page=await open({viewport:{width:360,height:800},path:'/chat?page=balloons',composer:false,feed,refreshMs:400});
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:reduced?'reduce':'no-preference'}]);
+  await drawn(page,SEL.app);
+  assert.deepEqual((await scene(page,SEL.app)).sparks,{active:0,glowId:-1},'first read stays quiet');
+  high=1.5;
+  await page.waitForFunction((s,reduced)=>{
+   const fx=document.querySelector(s).__balloons.scene().sparks;
+   return reduced?fx.active===0&&fx.glowId===0:fx.active===56&&fx.glowId===-1;
+  },{},SEL.app,reduced);
+  await shot(page,reduced?'gold-glow.png':'gold-sparks.png');
+  await page.waitForFunction(s=>{
+   const fx=document.querySelector(s).__balloons.scene().sparks;
+   return fx.active===0&&fx.glowId===-1;
+  },{},SEL.app);
+  await page.close();
+ }
  // ---------- No WebGL: a plain list (#591: sortable columns, narrow desktop, phone, live updates).
  {
   const listOrder=(page,root=SEL.app)=>page.$$eval(`${root} [data-balloons-row]`,trs=>trs.map(tr=>tr.dataset.balloonsRow));
