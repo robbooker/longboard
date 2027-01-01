@@ -1,5 +1,6 @@
+import { directoryPerson } from "@/lib/members/oneSignIn";
 import { after, NextRequest, NextResponse } from "next/server";
-import { accountCodeSignInEnabled } from "@/lib/accountCodeSignIn";
+import { accountCodeSignInEnabled, oneSignInEnabled } from "@/lib/accountCodeSignIn";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { JOIN_DOORS, doorLongboardLoginHref, parseJoinDoor, parseJoinStage, parseOpenDoorName } from "@/lib/members/doors";
@@ -14,6 +15,8 @@ export async function POST(request: NextRequest) {
   const payload = await request.json().catch(() => null);
   const doorKey = parseJoinDoor(payload?.door);
   const accountOnly = payload?.accountOnly === true;
+  const unified = payload?.oneSignIn === true;
+  if (unified && (!oneSignInEnabled() || accountOnly || payload.door !== undefined)) return json({ error: "invalid_door" }, 400);
   if (accountOnly && (!accountCodeSignInEnabled() || payload.door !== undefined)) return json({ error: "invalid_door" }, 400);
   if (!doorKey) return json({ error: "invalid_door" }, 400);
   const door = JOIN_DOORS[doorKey];
@@ -43,10 +46,10 @@ export async function POST(request: NextRequest) {
     if (slot !== "ok") return json({ error: "unavailable" }, 503);
     // The sign-in form never says whether an email has an account. Everything that differs from one
     // email to the next happens after the answer, so its speed does not say either.
-    if (accountOnly) {
+    if (accountOnly || unified) {
       after(async () => {
         try {
-          if ((await profileStatus(db, email)).status !== "account") return;
+          if (unified ? !(await directoryPerson(db, email)) : (await profileStatus(db, email)).status !== "account") return;
           const made = await createJoinCode(db, email);
           if (made.ok && (await sendJoinCodeEmail(email, made.code, "account")) === "failed") await forgetUnsentJoinCode(db, made.id);
         } catch {
