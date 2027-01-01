@@ -21,7 +21,7 @@ import { ChatAttachments } from "./ChatAttachments";
 import MessageActions from "./MessageActions";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import ChatIcon from "./ChatIcon";
-import { BotBadge } from "./MembershipBadges";
+import MembershipBadges from "./MembershipBadges";
 import { AgentByline, PersonalAiMuteMenuItem, agentPerson, useAgentMuted } from "./AgentByline";
 import { canPinMessage, MessagePinButton, type MessagePinControls } from "./RoomMessagePins";
 import MessageReactions, { openRowReactionPicker } from "./MessageReactions";
@@ -372,11 +372,11 @@ function RoomMessageRowContent({
     >
       {unreadStart && <UnreadStart />}
       <AvatarTile className={styles.avatar} {...person} view />
-      <div className={styles.messageIdentity}>
+      <div className={styles.messageIdentity} data-member-byline={(!agent && !message.bot_slug && !continued) || undefined}>
         <PictureName className={`${styles.author} ${styles.memberAuthor}`} person={person} hidden={continued}>
           {buddy ? "@Buddy" : person.name}
         </PictureName>
-        <BotBadge memberships={message.memberships} />
+        {!continued && !agent && !message.bot_slug && <MembershipBadges ownerId={own ? memberId : undefined} name={person.name} memberships={message.memberships} />}
         <AgentByline agent={agent} />
         {own && <span className={styles.youTag}>you</span>}
         {!stampInBody && (

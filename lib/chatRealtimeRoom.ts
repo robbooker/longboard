@@ -38,6 +38,9 @@ export function realtimeRoomMessage(
     ROOM_MESSAGE_FIELDS.filter((field) => field in row).map((field) => [field, row[field]]),
   ) as PublicChatMessage;
   const existing = current.find((message) => message.id === picked.id && !message.pending);
+  // Postgres can arrive before the projected agent byline. Never borrow the owner's levels.
+  if (row.agent_id && !picked.agent && !existing?.agent)
+    return { message: picked, needsProjection: true };
   if (existing)
     return {
       message: {
@@ -61,6 +64,7 @@ export function realtimeRoomMessage(
     (message) =>
       message.member_id === picked.member_id &&
       !message.agent &&
+      !message.bot_slug &&
       !message.pending &&
       message.memberships !== undefined,
   );
@@ -73,7 +77,7 @@ export function realtimeRoomMessage(
         },
         needsProjection: false,
       }
-    : { message: { ...picked, memberships: [] }, needsProjection: true };
+    : { message: picked, needsProjection: true };
 }
 
 /** Only replies and edits/deletes change reply counts, pins or the open thread. */

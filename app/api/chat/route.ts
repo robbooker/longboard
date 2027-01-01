@@ -16,7 +16,8 @@ import { answerAiInsightsReply } from "@/lib/chatAiInsightsAnswers";
 import { readPublicRoomState, requestOriginAllowed } from "@/lib/chatAdmin";
 import { attachmentIds } from "@/lib/chatAttachments";
 import { withAttachmentMedia } from "@/lib/chatAttachmentMedia";
-import { requireChatUser } from "@/lib/chatAuth";
+import { sentRoomMessage } from "@/lib/chatMembershipProjection";
+import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { processBuddyJobs } from "@/lib/chatBuddyJobs";
 import { findChatMember } from "@/lib/chatMembers";
 import { readRoom } from "@/lib/chatReads/room";
@@ -29,7 +30,7 @@ import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { ChatServerTiming } from "@/lib/chatServerTiming";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CHAT_MESSAGE_MAX_LENGTH } from "@/lib/chatMessageLimit";
-import { agentSendError, type ChatAgentIdentity } from "@/lib/chatAgents";
+import { agentSendError } from "@/lib/chatAgents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,12 +73,12 @@ type SendResult =
 // P10: every check and the insert run in one database call (send_chat_room_message).
 async function send(
   admin: SupabaseClient,
-  userId: string,
+  auth: Extract<ChatAuthResult, { ok: true }>,
   roomSlug: ChatRoom,
   payload: ChatPayload,
   timing: ChatServerTiming,
-  agent?: ChatAgentIdentity,
 ) {
+  const agent = auth.agent;
   let files: string[];
   try {
     files = attachmentIds(payload.attachmentIds);
@@ -112,7 +113,7 @@ async function send(
   const { data, error } = await timing.time("send", () =>
     agent
       ? admin.rpc("send_chat_agent_message", { p_agent: agent.id, ...sendArgs })
-      : admin.rpc("send_chat_room_message", { p_user: userId, ...sendArgs }),
+      : admin.rpc("send_chat_room_message", { p_user: auth.user.id, ...sendArgs }),
   );
   const refused = agent && data && typeof data.status === "string" ? agentSendError(data.status, data) : null;
   if (refused) return json({ error: refused.error, message: refused.message }, refused.status, timing);
@@ -171,7 +172,7 @@ async function send(
         timing,
       );
     case "duplicate":
-      return json({ message: result.message }, 200, timing);
+      return json({ message: await sentRoomMessage(admin, result.message, auth) }, 200, timing);
   }
   const message = result.message;
   // Fan out the confirmed row so every open window can merge it without polling.
@@ -219,7 +220,7 @@ async function send(
         console.error("[api/chat] Deferred Buddy worker unavailable; durable queue retained");
       }
     });
-  return json({ message }, 200, timing);
+  return json({ message: await sentRoomMessage(admin, message, auth) }, 200, timing);
 }
 
 export async function GET(request: NextRequest) {
@@ -332,7 +333,7 @@ export async function POST(request: NextRequest) {
     return json({ error: "reactions_not_allowed", message: "This agent may not react." }, 403);
   if (action === "send" && Array.isArray(payload.attachmentIds) && payload.attachmentIds.length && !canUploadChatAttachments(auth.access))
     return json({ error: "files_not_allowed", message: "File uploads aren't available on a webinar-only sign-in." }, 403);
-  if (action === "send") return send(admin, auth.user.id, roomSlug, payload, timing, agent);
+  if (action === "send") return send(admin, auth, roomSlug, payload, timing);
 
   if (action !== "session") {
     try {

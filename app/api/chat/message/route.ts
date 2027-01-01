@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
   if (p.action === "delete")
     return json({
       ...data,
-      message: data.message ? (await withMessageMemberships(admin, [data.message]))[0] : null,
+      message: data.message ? (await withMessageMemberships(admin, [data.message], auth))[0] : null,
     });
-  return json({ message: (await withMessageMemberships(admin, [data]))[0] });
+  return json({ message: (await withMessageMemberships(admin, [data], auth))[0] });
 }

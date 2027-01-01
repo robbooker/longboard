@@ -13,7 +13,11 @@ import type { ChatBootstrap, ChatBootstrapOpening } from "@/lib/chatBootstrapTyp
 import type { ChatRoom } from "@/lib/publicChat";
 
 /** Request-local only. Never cache this result across identities or requests. */
-export async function loadChatBootstrap(auth: ChatAuthResult, room: ChatRoom): Promise<ChatBootstrap> {
+export async function loadChatBootstrap(
+  auth: ChatAuthResult,
+  room: ChatRoom,
+  early = false,
+): Promise<ChatBootstrap> {
   if (!auth.ok || !canAccessChatRoom(auth.access, room)) throw new Error("room_forbidden");
   const db = createChatAdminClient();
   if (!db) throw new Error("chat_unavailable");
@@ -56,8 +60,12 @@ export async function loadChatBootstrap(auth: ChatAuthResult, room: ChatRoom): P
   const member = baseMember && location ? { ...baseMember, ...location } : baseMember;
   let initial = latest;
   let landing: ChatBootstrapOpening | undefined;
+  // The row the server's HTML can already show in its place; a landing spot above this page cannot.
+  let firstPaint: string | undefined;
   if (opening?.ok) {
     const { messageId, unreadMessageId, parentId, readThrough } = opening.body;
+    if (early && !messageId) firstPaint = "newest";
+    else if (early && messageId && latest.messages.some((m: { id: string }) => m.id === messageId)) firstPaint = messageId;
     landing = { messageId, unreadMessageId, parentId, readThrough, window: null };
     // Only page around the anchor when it is older than the latest page already loaded.
     if (messageId && !latest.messages.some((m: { id: string }) => m.id === messageId)) {
@@ -84,6 +92,8 @@ export async function loadChatBootstrap(auth: ChatAuthResult, room: ChatRoom): P
     counts: initial.counts,
     threads: initial.threads,
     featureChannel: !!features,
+    ...(firstPaint ? { firstPaint } : {}),
+    ...(firstPaint && latest.hasMore ? { hasEarlier: true } : {}),
     ...(landing ? { opening: landing } : {}),
   };
 }

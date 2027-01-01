@@ -113,15 +113,14 @@ it('authenticates and checks room access before hint lookup, including hinted se
 it.each(['member_required', 'room_access_required'])('ordered directory fails closed after eligibility changes: %s', async message => {
   mocks.rpc.mockResolvedValue({ error: { message } }); expect((await POST(post({ room: 'social' }))).status).toBe(403);
 });
-it('D-218: shows each listed member\'s LB/SS badges (one lookup per page), never other members\'', async () => {
-  const subject = '30000000-0000-4000-8000-000000000001';
+it('shows each listed member\'s directory badges (one lookup per page), never other members\'', async () => {
   mocks.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) =>
     name === 'longboard_chat_room_members_ordered' ? { data: [1, 2].map(i => ({ id: memberId(i), display_name: 'Name ' + i, sort_rank: 0, sort_name: 'name ' + i })) }
-      : name === 'chat_member_membership_sources' ? { data: [{ member_id: memberId(1), longboard: true, shortscout_subject: subject }, { member_id: memberId(9), longboard: true }].filter(row => (args.p_member_ids as string[]).includes(row.member_id)) }
-        : name === 'chat_shortscout_paid_subjects' ? { data: [subject] } : { data: [] });
+      : name === 'chat_member_badges' ? { data: [{ member_id: memberId(1), badges: ['mastermind','boardroom'] }, { member_id: memberId(9), badges: ['club'] }].filter(row => (args.p_member_ids as string[]).includes(row.member_id)) }
+        : { data: [] });
   const result = await (await POST(post({ room: 'social', q: '', onlineIds: [] }))).json();
-  expect(result.members).toEqual([{ id: memberId(1), display_name: 'Name 1', memberships: ['LB', 'SS'] }, { id: memberId(2), display_name: 'Name 2', memberships: [] }]);
-  expect(mocks.rpc).toHaveBeenCalledWith('chat_member_membership_sources', { p_member_ids: [memberId(1), memberId(2)] });
+  expect(result.members).toEqual([{ id: memberId(1), display_name: 'Name 1', memberships: ['mastermind', 'boardroom'] }, { id: memberId(2), display_name: 'Name 2', memberships: [] }]);
+  expect(mocks.rpc).toHaveBeenCalledWith('chat_member_badges', { p_member_ids: [memberId(1), memberId(2)] });
   mocks.rpc.mockImplementation(async (name: string) => name === 'longboard_chat_room_members_ordered' ? { data: [{ id: memberId(1), display_name: 'Name 1', sort_rank: 0, sort_name: 'name 1' }] } : { error: { message: 'badge source unavailable' } });
   expect((await (await POST(post({ room: 'social', q: '', onlineIds: [] }))).json()).members).toEqual([{ id: memberId(1), display_name: 'Name 1', memberships: [] }]);
 });
