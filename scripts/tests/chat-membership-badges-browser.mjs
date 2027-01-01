@@ -8,7 +8,7 @@ function App(){return <MemberPictureProvider><main>{combos.map((memberships,i)=>
 const bundle=await build({stdin:{contents:source,loader:'tsx',resolveDir:root},bundle:true,write:false,outdir:resolve(root,'.badges-fixture'),jsx:'automatic',alias:{'@':root},loader:{'.module.css':'local-css'},define:{'process.env.NODE_ENV':'"development"'},plugins:[{name:'row-service-stubs',setup(b){b.onResolve({filter:/^\.\/(MessageActions|MessageReactions|ChatAttachments|BuddyStatus|ChatMessageBody)$/},a=>({path:a.path,namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},()=>({contents:'export default function Stub(){return null};export function ChatAttachments(){return null};export function openRowReactionPicker(){}',loader:'js'}));}}]});
 const js=bundle.outputFiles.find(f=>f.path.endsWith('.js')).contents,css=bundle.outputFiles.find(f=>f.path.endsWith('.css')).contents;
 const server=createServer((req,res)=>{res.setHeader('Content-Type',req.url==='/bundle.js'?'text/javascript':req.url==='/bundle.css'?'text/css':'text/html');res.end(req.url==='/bundle.js'?js:req.url==='/bundle.css'?css:'<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/bundle.css"><style>body{margin:0}main{padding:12px;--chat-text:#eee;--chat-muted:#aaa;--chat-panel:#123;--chat-border:#567;background:#123}button{color:inherit}</style><div id="root"></div><script src="/bundle.js"></script>');});await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await puppeteer.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+const browser=await puppeteer.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--enable-unsafe-swiftshader']});const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
 try{for(const width of [320,360,390,1100]){await p.setViewport({width,height:844,hasTouch:width<500});await p.goto(`http://127.0.0.1:${server.address().port}`);await p.waitForSelector('[data-membership]');
  for(const [n,want] of [[0,['club']],[1,['ic']],[2,['mastermind']],[3,[]],[4,[]],[5,[]],[6,['bot']],[7,[]],[8,[]]])
    assert.deepEqual(await p.$$eval(`[data-case="${n}"] [data-membership]`,els=>els.map(e=>e.dataset.membership)),want);
@@ -30,6 +30,8 @@ try{for(const width of [320,360,390,1100]){await p.setViewport({width,height:844
    await p.touchscreen.touchMove(box.x+20,box.y-30);
    await p.touchscreen.touchEnd();
    assert.equal(await p.$(card),null);
+   // A tap while the swipe is still gliding only stops it, as on any phone.
+   await new Promise(r=>setTimeout(r,500));
    await p.tap(badge);
  }else{await p.focus(badge);await p.keyboard.press('Enter');}
  await p.waitForSelector(card);
@@ -37,11 +39,31 @@ try{for(const width of [320,360,390,1100]){await p.setViewport({width,height:844
  assert.equal(await p.$eval(card+' p',e=>e.textContent),'A member of the ShortScout Mastermind.');
  assert.deepEqual(await p.$$eval(card+' [aria-pressed]',els=>els.map(e=>e.getAttribute('aria-label'))),
  ['ShortScout Mastermind','Longboard Boardroom','Booker Stock Club','Founding Member','Triple Threat']);
+ if(width===1100){
+   const pin=await p.waitForSelector(card+' canvas',{visible:true});
+   const {x,y,width:w,height:h}=await pin.boundingBox();
+   await p.mouse.move(x+w/2,y+h/2);
+   await p.mouse.down(); // Hold the opening turn still for both pictures.
+   const before=await pin.screenshot();
+   await p.mouse.move(x+w/2+56,y+h/2+16,{steps:5});
+   assert.notDeepEqual(await pin.screenshot(),before,'drag rotates the pin');
+   await p.mouse.up();
+ }
  await p.click(card+' [aria-label="Founding Member"]');
  await p.waitForFunction(()=>document.querySelector('dialog[open] h3')?.textContent==='Founding Member');
  await p.keyboard.press('Escape');await p.waitForSelector(card,{hidden:true});
  await p.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},badge);
- await p.click(badge);await p.waitForSelector(card);await p.mouse.click(2,2);await p.waitForSelector(card,{hidden:true});
+ if(width===1100){
+   await p.waitForSelector('dialog[data-member-badges] canvas',{hidden:true});
+   await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ }
+ await p.click(badge);await p.waitForSelector(card);
+ if(width===1100){
+   await p.waitForSelector(card+' svg[width="160"]',{visible:true});
+   await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   assert.equal(await p.$(card+' canvas'),null,'reduced motion keeps the flat badge');
+ }
+ await p.mouse.click(2,2);await p.waitForSelector(card,{hidden:true});
  await p.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},badge);
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no page horizontal overflow');await p.click('[data-case="2"] button[title]');await p.waitForSelector('dialog[data-member-picture-view][open]');assert.equal(await p.$eval('dialog[data-member-picture-view] h2',e=>e.textContent),'A longer member name');
  assert.equal(await p.evaluate(()=>window.clicked),undefined,'the name alone no longer starts a message');await p.evaluate(()=>[...document.querySelectorAll('dialog[data-member-picture-view] button')].find(b=>b.textContent==='Message privately').click());assert.equal(await p.evaluate(()=>window.clicked),true);

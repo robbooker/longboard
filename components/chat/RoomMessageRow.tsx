@@ -376,7 +376,7 @@ function RoomMessageRowContent({
         <PictureName className={`${styles.author} ${styles.memberAuthor}`} person={person} hidden={continued}>
           {buddy ? "@Buddy" : person.name}
         </PictureName>
-        {!continued && !agent && !message.bot_slug && <MembershipBadges name={person.name} memberships={message.memberships} />}
+        {!continued && !agent && !message.bot_slug && <MembershipBadges ownerId={own ? memberId : undefined} name={person.name} memberships={message.memberships} />}
         <AgentByline agent={agent} />
         {own && <span className={styles.youTag}>you</span>}
         {!stampInBody && (

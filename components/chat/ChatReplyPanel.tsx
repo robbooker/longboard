@@ -1166,7 +1166,7 @@ export default function ChatReplyPanel({
             {avatar(parent, authorName(parent))}
             <div className={styles.messageIdentity} data-member-byline={(!parent.agent && !parent.bot_slug) || undefined}>
               <strong>{nameButton(parent, authorName(parent))}</strong>
-              {!parent.agent && !parent.bot_slug && <MembershipBadges name={authorName(parent)} memberships={parent.memberships} />}
+              {!parent.agent && !parent.bot_slug && <MembershipBadges ownerId={parent.member_id === memberId ? memberId : undefined} name={authorName(parent)} memberships={parent.memberships} />}
               <AgentByline agent={parent.bot_slug ? undefined : parent.agent} />
               <time dateTime={parent.created_at} title={chatTimestampTitle(parent.created_at, timeZone)}>
                 {chatTimestamp(parent.created_at, undefined, timeZone ? { timeZone } : undefined)}
@@ -1259,7 +1259,7 @@ export default function ChatReplyPanel({
                       {avatar(reply, authorName(reply))}
                       <div className={styles.messageIdentity} data-member-byline={(!continued[index] && !reply.agent && !reply.bot_slug) || undefined}>
                         <strong>{nameButton(reply, authorName(reply), continued[index])}</strong>
-                        {!continued[index] && !reply.agent && !reply.bot_slug && <MembershipBadges name={authorName(reply)} memberships={reply.memberships} />}
+                        {!continued[index] && !reply.agent && !reply.bot_slug && <MembershipBadges ownerId={reply.member_id === memberId ? memberId : undefined} name={authorName(reply)} memberships={reply.memberships} />}
                         <AgentByline agent={reply.bot_slug ? undefined : reply.agent} />
                         <time dateTime={reply.created_at} title={chatTimestampTitle(reply.created_at, timeZone)}>
                           {chatTimestamp(reply.created_at, undefined, timeZone ? { timeZone } : undefined)}
