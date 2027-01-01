@@ -543,6 +543,6 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
     expect(tags.filter(([, area]) => !ids.has(area))).toEqual([]);
     for (const id of ids) expect(browserTestsFor(TESTS, id).run.length, id).toBeGreaterThan(0);
     expect(browserTestsFor(TESTS, "tv").run).toEqual(["chat-tv-home", "chat-video-picks"]);
-    expect(browserTestsFor(TESTS, "billing").run).toEqual(["chat-member-management", "chat-members-join", "chat-members-welcome", "chat-rockwell-door"]);
+    expect(browserTestsFor(TESTS, "billing").run).toEqual(["chat-member-management", "chat-members-join", "chat-members-welcome", "chat-one-signin", "chat-rockwell-door"]);
   });
 });

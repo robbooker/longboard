@@ -1,3 +1,5 @@
+import { oneSignInEnabled } from "@/lib/accountCodeSignIn";
+import OneSignIn from "@/components/login/OneSignIn";
 import type { Metadata } from "next";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { parseChatRoom } from "@/lib/publicChat";
@@ -33,6 +35,26 @@ export default async function ChatLogin({
   const icStage = (room === "ic-chat" || room === "ic-webinar") && parseJoinStage(params.stage);
   const webinarFirst = room === "public-webinar";
   const webinarStage = room === "public-webinar" && parseJoinStage(params.stage);
+  if (oneSignInEnabled()) {
+    const hasChatTarget =
+      // Every signed-out visit to /chat arrives here with the main room, which is not a choice.
+      (params.room && params.room !== "main" && parseChatRoom(params.room)) ||
+      params.popout === "1" ||
+      params.stage === "1" ||
+      chatLoginPageQuery(params.page);
+    const next = marketReturn ?? `/chat?${query}`;
+    return (
+      <div className={`${styles.page} ${chatLoginFonts}`}>
+        <OneSignIn
+          destination={marketReturn || hasChatTarget ? next : null}
+          passwordHref={`/login?next=${encodeURIComponent(next)}`}
+          scoutHref={`/api/chat/login/start?${query}`}
+          webinarFirst={webinarFirst}
+          webinarHref={webinarStage ? "/join/webinar?stage=1" : "/join/webinar"}
+        />
+      </div>
+    );
+  }
   const clubOption = (
     <a className={innerCircleFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={clubReturn ? `/join/club?next=${encodeURIComponent(clubReturn)}` : "/join/club"}>
       <span className={styles.optionTop}>

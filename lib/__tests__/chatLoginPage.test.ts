@@ -227,3 +227,36 @@ describe("a signed-out visitor to /chat?page=<name>", () => {
     expect(dropped).toContain('href="/chat?room=social"');
   });
 });
+
+it.each(["on", "off", "yes", undefined])("one sign-in, setting %s", async (value) => {
+  vi.stubEnv("CHAT_ONE_SIGNIN", value);
+  try {
+    const page = await ChatLogin({
+      searchParams: Promise.resolve({ room: "public-webinar", stage: "1", popout: "1", page: "faq" }),
+    });
+    const html = renderToStaticMarkup(page);
+    if (value !== "on") {
+      expect(html).toContain("Choose your membership");
+      expect(html).not.toContain("one-email");
+      return;
+    }
+    expect(html).not.toContain("Choose your membership");
+    expect(html).toContain("Email me a code");
+    expect(html.indexOf("/join/webinar?stage=1")).toBeLessThan(html.indexOf("one-email"));
+    expect(html).toContain("/api/chat/login/start?room=public-webinar&amp;popout=1&amp;stage=1&amp;page=faq");
+    expect(page.props.children.props.destination).toBe("/chat?room=public-webinar&popout=1&stage=1&page=faq");
+    const market = await ChatLogin({ searchParams: Promise.resolve({ from: "/scanner?view=all" }) });
+    expect(market.props.children.props.destination).toBe("/scanner?view=all");
+    const bad = await ChatLogin({
+      searchParams: Promise.resolve({
+        from: "//outside.test",
+        page: ["faq", "faq"],
+        room: "club",
+        stage: "yes",
+      }),
+    });
+    expect(bad.props.children.props.destination).toBe("/chat?room=club");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
