@@ -1,6 +1,7 @@
 import { priceLabel } from "@/lib/chatGainersFacts";
 import { usableFloat, type Postcard, type Row } from "@/lib/postcards/card";
 
+import { stockFacts, time, type Company, type Split } from "@/lib/postcards/stockFacts";
 const rotation = [
   "score",
   "top",
@@ -12,8 +13,22 @@ const rotation = [
   "country",
   "cash",
   "below-yesterday",
+  "newest",
+  "volume",
+  "movers",
+  "off-high",
+  "under-dollar",
+  "inst-own",
+  "gave-back",
 ] as const;
-export const menu = [...rotation.map((kind) => ({ kind })), { kind: "close", afterClose: true } as const];
+export const menu = [
+  ...rotation.map((kind) => ({ kind, slow: ["country", "cash", "small-floats", "inst-own"].includes(kind) })),
+  ...(["stock-move", "stock-company", "stock-high", "stock-splits"] as const).map((kind) => ({
+    kind,
+    perStock: true,
+  })),
+  { kind: "close", afterClose: true } as const,
+];
 export type Kind = (typeof menu)[number]["kind"];
 export type Stock = {
   ticker: string;
@@ -26,7 +41,13 @@ export type Stock = {
   months?: number | null;
   float?: number | null;
   checked?: string;
-  splits?: { execution_date: string }[];
+  splits?: Split[];
+  company?: Company;
+  at?: number;
+  joined?: number;
+  high?: { price: number; at: number };
+  ago?: number;
+  own?: number | null;
   volume?: number | null;
 };
 const positive = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
@@ -45,6 +66,86 @@ export function buildCard(kind: Kind, stocks: Stock[], closeAt: number): Postcar
     if (n < 3 || !rows.length) return null;
     const coverage = n === stocks.length ? n : n + " of " + stocks.length;
     return { kind, stamp: "SS", title, sub: sub + " · " + coverage + " stocks", rows, note };
+  }
+  const s = stocks[0];
+  if (!s) return null;
+  const single = (title: string, sub: string, rows: Row[], note?: string) => ({
+    kind,
+    stamp: s.ticker,
+    title,
+    sub,
+    rows,
+    note,
+  });
+  if (kind === "stock-move") {
+    if (!positive(s.price) || !positive(s.now) || !positive(s.volume)) return null;
+    const f = usableFloat(s);
+    return single(
+      s.ticker + " since the first alert",
+      "First alert at " + dollars(s.price),
+      [
+        row("Price now", dollars(s.now)),
+        row("Move", percent((100 * (s.now - s.price)) / s.price)),
+        row("Shares traded today", s.volume.toLocaleString("en-US")),
+      ],
+      f ? decimal(s.volume / f) + " times the shares free to trade." : undefined,
+    );
+  }
+  if (kind === "stock-company" || kind === "stock-splits" || kind === "stock-high") {
+    const fact = kind === "stock-company" ? "company" : kind === "stock-splits" ? "splits" : "high";
+    if (
+      fact === "company" &&
+      (!s.company?.address?.city ||
+        !positive(s.company.total_employees) ||
+        !/^\d{4}-/.test(s.company.list_date ?? ""))
+    )
+      return null;
+    return stockFacts(fact, [s], new Date(closeAt).toISOString().slice(0, 10), single, dollars, true);
+  }
+  if (kind === "newest") {
+    const recent = stocks
+      .filter((x) => positive(x.joined))
+      .sort((a, b) => b.joined! - a.joined!)
+      .slice(0, 3);
+    if (recent.length < 3 || recent.some((x) => !positive(x.price))) return null;
+    return card(
+      stocks.length,
+      "Newest on the list",
+      "Time added and first alert price",
+      recent.map((x) => ({ ...row(x.ticker, dollars(x.price!)), detail: time(x.joined!) })),
+    );
+  }
+  if (kind === "volume" || kind === "inst-own" || kind === "under-dollar") {
+    const values = stocks
+      .flatMap((x) => {
+        const n = kind === "volume" ? x.volume : kind === "inst-own" ? x.own : x.now;
+        return (kind === "inst-own" && n === 0) || positive(n) ? [{ ticker: x.ticker, n }] : [];
+      })
+      .sort((a, b) => a.n - b.n);
+    const n = values.length;
+    if (n < 3) return null;
+    if (kind === "volume")
+      return card(
+        n,
+        "Most traded today",
+        "Shares traded",
+        values
+          .reverse()
+          .slice(0, 3)
+          .map((x) => row(x.ticker, x.n.toLocaleString("en-US"))),
+      );
+    if (kind === "under-dollar")
+      return card(
+        n,
+        "Under $1",
+        "Price now",
+        values.filter((x) => x.n < 1).map((x) => row(x.ticker, dollars(x.n))),
+      );
+    const share = (v: number) => (v === 0 ? "0" : decimal(v)) + "%";
+    return card(n, "How much do big funds own?", "Average and three lowest shares", [
+      row("Average", share(values.reduce((sum, x) => sum + x.n, 0) / n)),
+      ...values.slice(0, 3).map((x) => row(x.ticker, share(x.n))),
+    ]);
   }
   if (kind === "country") {
     const counts = new Map<string, number>();
@@ -127,10 +228,26 @@ export function buildCard(kind: Kind, stocks: Stock[], closeAt: number): Postcar
   const closing = kind === "close";
   const moves = stocks
     .flatMap((s) => {
-      const start = kind === "below-yesterday" ? s.previous : s.price;
+      const start =
+        kind === "below-yesterday"
+          ? s.previous
+          : kind === "movers"
+            ? s.ago
+            : kind === "off-high"
+              ? s.high?.price
+              : s.price;
+      if (kind === "gave-back" && !positive(s.high?.price)) return [];
+      if (kind === "off-high" && positive(s.now) && positive(start) && s.now > start) return [];
       const end = closing ? s.close : s.now;
       return positive(start) && positive(end)
-        ? [{ ticker: s.ticker, move: (100 * (end - start)) / start, prices: dollars(start) + " to " + dollars(end) }]
+        ? [
+            {
+              ticker: s.ticker,
+              wasUp: positive(s.high?.price) && s.high.price > start,
+              move: (100 * (end - start)) / start,
+              prices: dollars(start) + " to " + dollars(end),
+            },
+          ]
         : [];
     })
     .sort((a, b) => a.move - b.move);
@@ -171,9 +288,33 @@ export function buildCard(kind: Kind, stocks: Stock[], closeAt: number): Postcar
       extreme("Biggest fall", lower[0]),
     ]);
   }
-  const lines = (list: typeof moves) => list.map((x) => ({ ...row(x.ticker, percent(x.move)), detail: x.prices }));
+  const lines = (list: typeof moves) =>
+    list.map((x) => ({ ...row(x.ticker, percent(x.move)), detail: x.prices }));
   if (kind === "below-yesterday")
     return card(n, "Below yesterday’s close", "From yesterday’s close to now", lines(lower));
+  if (kind === "movers")
+    return card(
+      n,
+      "Biggest moves",
+      "In the last 30 minutes",
+      lines(moves.sort((a, b) => Math.abs(b.move) - Math.abs(a.move)).slice(0, 3)),
+    );
+  if (kind === "off-high")
+    return lower.length < 3
+      ? null
+      : card(
+          n,
+          "Furthest below the high",
+          "From the high since the first alert to now",
+          lines(lower.slice(0, 3)),
+        );
+  if (kind === "gave-back")
+    return card(
+      n,
+      "Above the first alert, then below",
+      "First alert price to now",
+      lines(lower.filter((x) => x.wasUp)),
+    );
   const rising = kind === "top";
   const ranked = rising ? higher.reverse() : lower;
   return ranked.length < 3
