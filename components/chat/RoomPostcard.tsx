@@ -17,7 +17,8 @@ export function RoomPostcard({
   // One bar on its own compares nothing, so a single stock shows as a large number.
   const alone = card.rows.length === 1 && card.rows[0].bar !== undefined;
   const figures =
-    (!club && ["score", "average", "close"].includes(card.kind)) ||
+    (!club &&
+      ["score", "average", "close", "stock-move", "stock-high", "stock-company"].includes(card.kind)) ||
     alone ||
     ["update", "company", "high", "week"].includes(card.kind);
   const max = Math.max(0, ...card.rows.map((r) => r.bar ?? 0));
