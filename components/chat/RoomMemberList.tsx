@@ -292,7 +292,7 @@ export default function RoomMemberList({
                       {member.id === memberId ? " (you)" : ""}
                     </strong>
                   </button>
-                  <MembershipBadges name={nameLabel(member.id, member.display_name)} memberships={member.memberships} />
+                  <MembershipBadges ownerId={member.id === memberId ? memberId : undefined} name={nameLabel(member.id, member.display_name)} memberships={member.memberships} />
                   <span
                     className={styles.presence}
                     data-online={presenceReady && onlineSnapshot.has(member.id.toLowerCase())}

@@ -46,7 +46,6 @@ button.trigger.trigger[data-membership][aria-haspopup] {
 }
 .card::backdrop { background: #0008; }
 .card > div { padding: 24px 14px 16px; }
-.card > div > svg { display: block; margin: 0 auto; }
 .card h3 { margin: 6px 0; font-size: 1.15em; font-weight: 650; }
 .card p { margin: 0 0 14px; }
 .set { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
@@ -65,3 +64,35 @@ button.trigger.trigger[data-membership][aria-haspopup] {
 .card .close { position: absolute; right: 4px; top: 4px; font-size: calc(24px * var(--chat-text-scale, 1)); }
 .card [aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
 .card button:focus-visible, .trigger:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: -2px; }
+
+.pin {
+  position: relative;
+  width: min(160px, 100%);
+  aspect-ratio: 1;
+  margin: auto;
+}
+.pin svg, .pin canvas { display: block; width: 100%; height: 100%; }
+.pin canvas {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+  filter: drop-shadow(0 5px 4px #35190030);
+}
+.pin canvas:active { cursor: grabbing; }
+.pin:has(canvas) svg { visibility: hidden; }
+.pin i {
+  position: absolute;
+  z-index: 1;
+  inset: 50% auto auto 50%;
+  margin: -6px -2px;
+  width: 4px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffca36;
+  box-shadow: 0 0 5px #e99608;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin i { display: none; }
+}

@@ -1,9 +1,9 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { memberBadges, type MemberBadge } from "@/lib/chatMemberships";
 import styles from "./MembershipBadges.module.css";
 
-const drawings = {
+export const drawings = {
   club: {
     name: "Booker Stock Club",
     meaning: "A member of the Booker Stock Club.",
@@ -154,6 +154,73 @@ function Pin({ badge, size }: { badge: MemberBadge; size: number }) {
   );
 }
 
+function celebrate(host: HTMLElement, owner: string, badge: MemberBadge, reduced: boolean) {
+  try {
+    const key = "chat.seenBadges";
+    const id = owner + "/" + badge;
+    const seen = JSON.parse(localStorage.getItem(key) || "[]");
+    if (!Array.isArray(seen) || seen.includes(id)) return;
+    localStorage.setItem(key, JSON.stringify([...seen, id]));
+  } catch {
+    return;
+  }
+  if (reduced) return;
+  for (let i = 0; i < 18; i++) {
+    const spark = document.createElement("i");
+    host.append(spark);
+    const angle = i * 20;
+    const animation = spark.animate([
+      { transform: `rotate(${angle}deg) translateY(45px)`, opacity: 1 },
+      { transform: `rotate(${angle}deg) translateY(${88 + i % 3 * 12}px) scale(.2)`, opacity: 0 },
+    ], { duration: 650, easing: "ease-out" });
+    animation.onfinish = () => spark.remove();
+  }
+}
+
+export function SpinningPin({ badge, ownerId }: { badge: MemberBadge; ownerId?: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<ReturnType<typeof import("./badgeScene").createBadgeScene> | null>(null);
+  useEffect(() => {
+    function dispose() {
+      scene.current?.dispose();
+      scene.current = null;
+    }
+    const el = host.current!;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let active = true;
+    async function update() {
+      if (motion.matches) {
+        dispose();
+        return;
+      }
+      try {
+        const { createBadgeScene } = await import("./badgeScene");
+        if (!active || motion.matches) return;
+        scene.current ??= createBadgeScene(el);
+        scene.current.show(el.querySelector("svg")!, drawings[badge].name);
+      } catch {
+        dispose();
+      }
+    }
+    void update();
+    motion.addEventListener("change", update);
+    const frame = requestAnimationFrame(() => {
+      if (ownerId) celebrate(el, ownerId, badge, motion.matches);
+    });
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+      motion.removeEventListener("change", update);
+      el.querySelectorAll("i").forEach(spark => spark.remove());
+    };
+  }, [badge, ownerId]);
+  useEffect(() => () => {
+    scene.current?.dispose();
+    scene.current = null;
+  }, []);
+  return <div className={styles.pin} ref={host}><Pin badge={badge} size={160} /></div>;
+}
+
 export function BotBadge({ memberships }: { memberships?: unknown }) {
   return Array.isArray(memberships) && memberships.includes("bot") ? (
     <span className={styles.badges}>
@@ -164,7 +231,7 @@ export function BotBadge({ memberships }: { memberships?: unknown }) {
   ) : null;
 }
 
-export default function MembershipBadges({ name, memberships }: { name: string; memberships?: unknown }) {
+export default function MembershipBadges({ name, memberships, ownerId }: { name: string; memberships?: unknown; ownerId?: string }) {
   const [selected, setSelected] = useState<MemberBadge | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -235,7 +302,7 @@ export default function MembershipBadges({ name, memberships }: { name: string; 
             >
               ×
             </button>
-            <Pin badge={active} size={72} />
+            <SpinningPin badge={active} ownerId={ownerId} />
             <div aria-live="polite">
               <h3>{drawings[active].name}</h3>
               <p>{drawings[active].meaning}</p>
