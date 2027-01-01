@@ -11,12 +11,12 @@
 /* Keep the tap area out of the line-height calculation. Stronger than the room info sheet's own buttons,
    which hold the Member List. */
 button.trigger.trigger[data-membership][aria-haspopup] {
-  --pin-size: calc(19px * var(--chat-text-scale, 1));
+  font-size: calc(19px * var(--chat-text-scale, 1));
   display: inline-grid;
   place-items: center;
   align-self: center;
   flex: none;
-  width: max(40px, var(--pin-size));
+  width: max(40px, 1em);
   min-width: 0;
   height: 40px;
   min-height: 0;
@@ -28,7 +28,7 @@ button.trigger.trigger[data-membership][aria-haspopup] {
   touch-action: manipulation;
   cursor: pointer;
 }
-.trigger svg { width:var(--pin-size); height:var(--pin-size); }
+.trigger svg { width:1em; height:1em; }
 .card {
   box-sizing: border-box;
   width: min(320px, calc(100vw - 24px));
