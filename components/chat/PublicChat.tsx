@@ -1574,7 +1574,11 @@ function PublicChatContent({
     firstSpot.current = undefined;
     const node = messagesRef.current;
     const scrolled = painted && tookEarlyScroll(node);
-    if (!painted) setUnreadStart(null);
+    if (!painted) {
+      setUnreadStart(null);
+      // A later opening hides the rows until it is placed, as ever.
+      if (node) delete node.dataset.placed;
+    }
     setUnreadThread(null);
     historyWindow.current = null;
     scrollIntent.current = null;
@@ -1642,8 +1646,17 @@ function PublicChatContent({
     if (scrolled && node) {
       openingMoved.current = true;
       cancelOpening();
+      if (chatPaneAtBottom(node)) scrollOwner.dispatch({ type: "follow" });
       scrollOwner.remember(node);
+      if (preset?.parentId && preset.unreadMessageId)
+        setUnreadThread({
+          parentId: preset.parentId,
+          messageId: preset.unreadMessageId,
+          readThrough: preset.readThrough || 0,
+        });
       openingPending.current = false;
+      // Their place stands: closing a DM over this room must not open it again.
+      openingSettled.current = scope;
       setOpeningReady(true);
       return cleanup;
     }

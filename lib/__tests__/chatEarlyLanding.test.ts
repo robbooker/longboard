@@ -8,7 +8,10 @@ function place(id: string, hash = "", present = true) {
     observe() {}
     disconnect() { resize = () => {}; }
   }
+  const heard: Record<string, () => void> = {};
   const node = {
+    addEventListener: (kind: string, run: () => void) => { heard[kind] = run; },
+    removeEventListener: (kind: string) => { delete heard[kind]; },
     dataset: { landing: id }, clientHeight: 400, scrollHeight: 1200, scrollTop: 0,
     contains: () => present,
     getBoundingClientRect: () => ({ top: 60 }),
@@ -19,7 +22,7 @@ function place(id: string, hash = "", present = true) {
       { getBoundingClientRect: () => ({ top: 510 - node.scrollTop }) } : null,
   };
   new Function("document", "location", "ResizeObserver", CHAT_EARLY_LANDING_SCRIPT)(doc, { hash }, Observer);
-  return { node, resize: () => resize(), take: () => tookEarlyScroll(node as unknown as HTMLElement) };
+  return { node, heard, resize: () => resize(), take: () => tookEarlyScroll(node as unknown as HTMLElement) };
 }
 
 it("follows the bottom while the composer parses and releases it once", () => {
@@ -37,14 +40,19 @@ it("follows the bottom while the composer parses and releases it once", () => {
 });
 
 it("aligns relative to the log, then respects a reader's scroll", () => {
-  const { node, resize, take } = place("m");
+  const { node, heard, resize, take } = place("m");
   expect(node.scrollTop).toBe(450);
   resize();
   expect(node.scrollTop).toBe(450);
+  node.scrollTop = 430; // the browser's own adjustment, no touch
+  resize();
+  expect(node.scrollTop).toBe(450);
+  heard.touchmove();
   node.scrollTop = 180;
   resize();
   expect(node.scrollTop).toBe(180);
   expect(take()).toBe(true);
+  expect(heard).toEqual({});
 });
 
 it("leaves missing rows, foreign rows and message links alone", () => {

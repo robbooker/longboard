@@ -148,5 +148,17 @@ try{
   assert.ok(await rowInView(id));
   await page.goto('about:blank');
  }
+ // A reader who scrolls before the app loads keeps their place.
+ held=[];
+ const going=page.goto(`${app}/chat?room=social`,{waitUntil:'load'});
+ await page.waitForSelector(`${list}[data-positioning][data-placed] #chat-message-${firstUnread}`,{visible:true});
+ await pause(250);
+ const chosen=await page.$eval(list,log=>{log.dispatchEvent(new WheelEvent('wheel',{bubbles:true}));log.scrollTop-=300;return log.scrollTop;});
+ const waiting=held;held=null;
+ await Promise.all([going,...waiting.map(request=>request.continue())]);
+ await page.waitForSelector(`${list}:not([data-positioning])`);
+ await pause(1500);
+ const kept=await page.$eval(list,log=>log.scrollTop);
+ assert.ok(Math.abs(kept-chosen)<=40,`an early scroll keeps its place: ${chosen} then ${kept}`);
  assert.deepEqual(errors,[]);
 }finally{await browser.close();}

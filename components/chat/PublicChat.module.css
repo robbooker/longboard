@@ -1076,7 +1076,7 @@
     padding-block: max(6px, env(safe-area-inset-top)) 6px;
   }
 }
-.messages[data-landing][data-positioning] .messageIdentity .time { display: none; }
+.messages[data-landing][data-positioning] :is(.messageIdentity, .alertStamp) .time { display: none; }
 .messages[data-positioning]:not([data-placed]) > :not(.loading) { visibility: hidden; }
 
 /* Floating return-to-latest control, docked just above the composer. */
