@@ -20,14 +20,16 @@ try {
   const bg=own=>new Set(rows.filter(r=>r.own===own).map(r=>r.bg));assert.deepEqual([...bg('false')],['rgb(255, 255, 255)']);assert.equal(bg('true').size,1);assert(!bg('true').has('rgb(255, 255, 255)'));
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await p.screenshot({path:`/tmp/badge-alignment-${theme}-${width}.png`});await p.$eval('[data-message-id][data-own="false"]',e=>e.scrollIntoView({block:'center'}));await p.screenshot({path:`/tmp/badge-alignment-dual-${theme}-${width}.png`});
  }
- // D-218: the Member List shows each member's LB/SS badges right after the name; Social messages show none.
+ // The list and Social room show the same top badge.
  await p.setViewport({width:1440,height:1000});await p.goto(base+'/chat?room=social',{waitUntil:'domcontentloaded'});await p.waitForSelector('textarea[aria-label^="Message "]');
  const memberListButton=()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Member List'&&b.getClientRects().length&&Object.keys(b).some(k=>k.startsWith('__reactProps')));
  /* SIDEBAR-REST: the Member List is in the room info sheet. */const info=()=>[...document.querySelectorAll('header button[aria-label="Room info"]')].find(b=>b.getClientRects().length&&Object.keys(b).some(k=>k.startsWith('__reactProps')));await p.waitForFunction(`(${info})()`);await p.evaluate(`(${info})().click()`);await p.waitForFunction(`(${memberListButton})()`);await p.evaluate(`(${memberListButton})().click()`);
  await p.waitForFunction(()=>[...document.querySelectorAll('dialog[open] ul[aria-label="Room members"] li')].some(li=>li.querySelector('[data-membership]')),{timeout:20000});
- const listed=await p.$$eval('dialog[open] ul[aria-label="Room members"] li strong',els=>els.map(e=>{const text=document.createRange();text.selectNodeContents(e.firstChild);const badge=e.querySelector('[data-membership]');return {name:e.firstChild.textContent,labels:[...e.querySelectorAll('[data-membership]')].map(b=>b.textContent),gap:badge?badge.getBoundingClientRect().left-text.getBoundingClientRect().right:null};}));
- assert.deepEqual(listed.find(m=>m.name==='Bob')?.labels,['LB','SS'],JSON.stringify(listed));assert.deepEqual(listed.find(m=>m.name==='Alice')?.labels,['LB'],JSON.stringify(listed));
+ const listed=await p.$$eval('dialog[open] ul[aria-label="Room members"] li strong',els=>els.map(e=>{const text=document.createRange();text.selectNodeContents(e.firstChild);const badge=e.closest('li').querySelector('[data-membership]');return {name:e.firstChild.textContent,labels:[...e.closest('li').querySelectorAll('[data-membership]')].map(b=>b.dataset.membership),gap:badge?(badge.querySelector('svg')||badge).getBoundingClientRect().left-text.getBoundingClientRect().right:null};}));
+ assert.deepEqual(listed.find(m=>m.name==='Bob')?.labels,['mastermind'],JSON.stringify(listed));assert.deepEqual(listed.find(m=>m.name==='Alice')?.labels,['boardroom'],JSON.stringify(listed));
  for(const m of listed)if(m.gap!==null)assert.ok(m.gap>=0&&m.gap<=60,JSON.stringify(m));
- assert.equal(await p.evaluate(()=>document.querySelectorAll('article [data-membership]').length),0);
+ // The badge keeps its own small size in the info sheet, and the name stays on one line.
+ const sizes=await p.$$eval('dialog[open] ul[aria-label="Room members"] li',els=>els.map(e=>[e.getBoundingClientRect().height,e.querySelector('[data-membership]')?.getBoundingClientRect().width??0]));for(const [h,w] of sizes)assert.ok(h<=60&&w<=44,JSON.stringify(sizes));
+ assert.equal(await p.evaluate(()=>document.querySelectorAll('article [data-membership=mastermind]').length),1);
  assert.deepEqual(errors,[]);console.log('PASS actual DirectInbox UI: no LB/SS badges on messages (D-218), badges in the Member List, left alignment independent of message width, actions remain separate, white received and blue-tinted sent cards and uppercase senders preserved, no overflow at320/390/768/1440 in dark/light.');
 }finally{await browser.close();}

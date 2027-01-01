@@ -3,7 +3,7 @@ import { tidyTextStyles } from "@/lib/chatTextStyleEdit";
 import { textStyleExtra } from "./TextStyleTools";
 import UnreadStart from "./UnreadStart";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
-import { BotBadge } from "./MembershipBadges";
+import MembershipBadges from "./MembershipBadges";
 import { AgentByline, PersonalAiMuteMenuItem, agentPerson, setAgentMuted, useMutedAgents } from "./AgentByline";
 import { mutedPersonalAisInReplies } from "@/lib/bringAi/yourAiState";
 import { flashChatMessage } from "@/lib/chatJumpHighlight";
@@ -1164,9 +1164,9 @@ export default function ChatReplyPanel({
             aria-label="Original comment"
           >
             {avatar(parent, authorName(parent))}
-            <div className={styles.messageIdentity}>
+            <div className={styles.messageIdentity} data-member-byline={(!parent.agent && !parent.bot_slug) || undefined}>
               <strong>{nameButton(parent, authorName(parent))}</strong>
-              <BotBadge memberships={parent.memberships} />
+              {!parent.agent && !parent.bot_slug && <MembershipBadges name={authorName(parent)} memberships={parent.memberships} />}
               <AgentByline agent={parent.bot_slug ? undefined : parent.agent} />
               <time dateTime={parent.created_at} title={chatTimestampTitle(parent.created_at, timeZone)}>
                 {chatTimestamp(parent.created_at, undefined, timeZone ? { timeZone } : undefined)}
@@ -1257,9 +1257,9 @@ export default function ChatReplyPanel({
                     >
                       {unreadStart === reply.id && <UnreadStart />}
                       {avatar(reply, authorName(reply))}
-                      <div className={styles.messageIdentity}>
+                      <div className={styles.messageIdentity} data-member-byline={(!continued[index] && !reply.agent && !reply.bot_slug) || undefined}>
                         <strong>{nameButton(reply, authorName(reply), continued[index])}</strong>
-                        <BotBadge memberships={reply.memberships} />
+                        {!continued[index] && !reply.agent && !reply.bot_slug && <MembershipBadges name={authorName(reply)} memberships={reply.memberships} />}
                         <AgentByline agent={reply.bot_slug ? undefined : reply.agent} />
                         <time dateTime={reply.created_at} title={chatTimestampTitle(reply.created_at, timeZone)}>
                           {chatTimestamp(reply.created_at, undefined, timeZone ? { timeZone } : undefined)}

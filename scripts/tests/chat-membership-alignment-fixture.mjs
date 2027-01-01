@@ -11,13 +11,17 @@ source=source.replace("function user(p)","for(const file of ['20260918115352_cha
 source=source.replace("['chat_thread_counts','search_longboard_chat'","['chat_member_membership_sources','chat_member_memberships','longboard_chat_dm_directory','chat_thread_counts','search_longboard_chat'");
 source=source.replace('createServer((req,res)=>','const server=createServer((req,res)=>');
 source=source.replace(" const chunks=[];",` if(url.pathname==='/test/disconnect'){for(const socket of peers.keys())socket.close();return send({ok:true});}
+ if(url.pathname==='/test/room-ready'){
+  return send({ready:[...peers.values()].some(channels=>[...channels.values()].some(bindings=>bindings.some(b=>b.table==='longboard_chat_messages')))});
+ }
  if(url.pathname==='/test/message'){
   await db.exec('reset role');
   const row=(await db.query("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug) values($1,$1,'Bob',$2,'social') returning *",[people[1].member.id,url.searchParams.get('body')||'Synthetic realtime message'])).rows[0];
   broadcast('longboard_chat_messages',row);return send({id:row.id});
  }
  const chunks=[];`);
-source=source.replace("function user(p)","await db.query(\"insert into chat_provider_identities(provider,subject,account_id,membership_level,verified_at) values('shortscout',$1,$1,'mastermind',now()-interval '30 days')\",[people[1].id]);\nfunction user(p)");
+// Load the synthetic Boardroom tags before connecting the live ShortScout identity.
+source=source.replace("function user(p)","await db.query('select member_load_master_list(false)');\nawait db.query(\"update longboard_chat_messages set created_at=now()-interval '10 minutes' where room_slug='social'\");\nawait db.query(\"insert into chat_provider_identities(provider,subject,account_id,membership_level,verified_at) values('shortscout',$1,$1,'mastermind',now()-interval '30 days')\",[people[1].id]);\nfunction user(p)");
 source=source.replace("function user(p)", "let exportState='update';const {createHmac}=await import('node:crypto');\nfunction user(p)");
 source=source.replace(" if(url.pathname.startsWith('/auth/v1/'))", `
  if(url.pathname==='/test/membership-state'){exportState=payload.state;return send({ok:true});}

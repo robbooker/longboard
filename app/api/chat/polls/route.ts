@@ -1,3 +1,4 @@
+import { sentRoomMessage } from "@/lib/chatMembershipProjection";
 import { NextRequest, NextResponse, after } from "next/server";
 import { randomUUID } from "node:crypto";
 import { requireChatUser } from "@/lib/chatAuth";
@@ -146,7 +147,7 @@ export async function POST(req: NextRequest) {
       });
     }
     const polls = await readPolls(db, user, room, [message.id]);
-    return json({ message, poll: polls?.[0] ?? null });
+    return json({ message: await sentRoomMessage(db, message, auth), poll: polls?.[0] ?? null });
   }
 
   if (typeof p.messageId !== "string" || !CHAT_UUID.test(p.messageId))

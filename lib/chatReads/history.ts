@@ -61,7 +61,7 @@ export async function readHistory(req: NextRequest, auth: ChatAuthResult) {
       // MEDIA-SIZE: image sizes ride along so attachment boxes are reserved on first paint.
       const [reactions, messages, media] = await Promise.all([
         roomReactions(admin, canonical),
-        withMessageMemberships(admin, canonical),
+        withMessageMemberships(admin, canonical, auth),
         messageAttachmentMedia(admin, { room }, canonical),
       ]);
       if (reactions.error) return json({ error: "unavailable" }, 503);
@@ -129,7 +129,7 @@ export async function readHistory(req: NextRequest, auth: ChatAuthResult) {
   const canonical = mergeConfirmedMessages([], messages.data ?? []).reverse();
   const [reactions, withMemberships, media] = await Promise.all([
     roomReactions(admin, canonical),
-    withMessageMemberships(admin, canonical),
+    withMessageMemberships(admin, canonical, auth),
     messageAttachmentMedia(admin, { room }, canonical),
   ]);
   if (reactions.error) return json({ error: "unavailable" }, 503);

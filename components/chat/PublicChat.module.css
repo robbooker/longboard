@@ -608,6 +608,16 @@
   min-width: 0;
 }
 
+/* Reserve the same gap before the time while a live author's badges load. */
+.messageIdentity[data-member-byline] { flex-wrap: nowrap; }
+.messageIdentity[data-member-byline] > :first-child {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.messageIdentity[data-member-byline]:not(:has(> [data-membership])) > :first-child { margin-right: 30px; }
+.messageIdentity[data-member-byline] > strong > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .messageIdentity > strong { min-width: 0; overflow-wrap: anywhere; }
 
 .messageMeta {
