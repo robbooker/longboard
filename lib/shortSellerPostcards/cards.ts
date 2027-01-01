@@ -59,6 +59,11 @@ const percent = (n: number) => {
 const decimal = (n: number) =>
   n < 0.05 ? "under 0.1" : n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 const dollars = (price: number) => priceLabel({ price, changePct: null, volume: null });
+// Trades can include part of a share.
+const whole = (n: number) => Math.round(n).toLocaleString("en-US");
+// A long list keeps its first five rows and says how many more there are.
+const five = (rows: Row[]) =>
+  [rows.slice(0, 5), rows.length > 5 ? "And " + (rows.length - 5) + " more." : undefined] as const;
 const row = (label: string, value: string | number): Row => ({ label, value: String(value) });
 
 export function buildCard(kind: Kind, stocks: Stock[], closeAt: number): Postcard<Kind> | null {
@@ -86,20 +91,13 @@ export function buildCard(kind: Kind, stocks: Stock[], closeAt: number): Postcar
       [
         row("Price now", dollars(s.now)),
         row("Move", percent((100 * (s.now - s.price)) / s.price)),
-        row("Shares traded today", s.volume.toLocaleString("en-US")),
+        row("Shares traded", whole(s.volume)),
       ],
-      f ? decimal(s.volume / f) + " times the shares free to trade." : undefined,
+      f && s.volume / f >= 0.1 ? decimal(s.volume / f) + " times the shares free to trade." : undefined,
     );
   }
   if (kind === "stock-company" || kind === "stock-splits" || kind === "stock-high") {
     const fact = kind === "stock-company" ? "company" : kind === "stock-splits" ? "splits" : "high";
-    if (
-      fact === "company" &&
-      (!s.company?.address?.city ||
-        !positive(s.company.total_employees) ||
-        !/^\d{4}-/.test(s.company.list_date ?? ""))
-    )
-      return null;
     return stockFacts(fact, [s], new Date(closeAt).toISOString().slice(0, 10), single, dollars, true);
   }
   if (kind === "newest") {
@@ -132,14 +130,14 @@ export function buildCard(kind: Kind, stocks: Stock[], closeAt: number): Postcar
         values
           .reverse()
           .slice(0, 3)
-          .map((x) => row(x.ticker, x.n.toLocaleString("en-US"))),
+          .map((x) => row(x.ticker, whole(x.n))),
       );
     if (kind === "under-dollar")
       return card(
         n,
         "Under $1",
         "Price now",
-        values.filter((x) => x.n < 1).map((x) => row(x.ticker, dollars(x.n))),
+        ...five(values.filter((x) => x.n < 1).map((x) => row(x.ticker, dollars(x.n)))),
       );
     const share = (v: number) => (v === 0 ? "0" : decimal(v)) + "%";
     return card(n, "How much do big funds own?", "Average and three lowest shares", [
@@ -313,7 +311,7 @@ export function buildCard(kind: Kind, stocks: Stock[], closeAt: number): Postcar
       n,
       "Above the first alert, then below",
       "First alert price to now",
-      lines(lower.filter((x) => x.wasUp)),
+      ...five(lines(lower.filter((x) => x.wasUp))),
     );
   const rising = kind === "top";
   const ranked = rising ? higher.reverse() : lower;

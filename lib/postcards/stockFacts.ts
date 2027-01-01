@@ -79,7 +79,9 @@ export function stockFacts<K extends string>(
       const description = firstSentence(c?.description ?? "");
       if (!description || !c?.name) return null;
       // Many foreign companies have no address or head count on file: the card leaves those out.
-      const place = [titleCase(c.address?.city), c.address?.state].filter(Boolean).join(", ");
+      // Filings give places abroad a code such as "L3" where a state would be: those are left out too.
+      const state = c.address?.state?.match(/^[A-Z]{2}$/)?.[0];
+      const place = [titleCase(c.address?.city?.replace(/[\s,]+$/, "")), state].filter(Boolean).join(", ");
       return {
         ...card("Meet " + companyName(c.name), [s.ticker, place].filter(Boolean).join(" · "), [
           ...(positive(c.total_employees)

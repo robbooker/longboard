@@ -494,6 +494,25 @@ it("bounds minute fallback calls on a large list and retries a missing close", a
   );
 });
 
+it("reads well with the figures the market really sends", () => {
+  const company = {
+    name: "Example Ltd Ordinary Shares",
+    description: "Example makes small parts.",
+    total_employees: 12,
+    list_date: "2024-01-02",
+  };
+  const meet = (address: object) =>
+    buildCard("stock-company", [{ ...stocks[0], company: { ...company, address } }], close)?.sub;
+  expect(meet({ city: "RAMAT GAN", state: "L3" })).toBe("QZZQ · Ramat Gan");
+  expect(meet({ city: "RENO,", state: "NV" })).toBe("QZZQ · Reno, NV");
+  expect(buildCard("stock-company", [{ ...stocks[0], company }], close)?.sub).toBe("QZZQ");
+  const move = buildCard("stock-move", [{ ...stocks[0], volume: 451631.445, float: 9e9 }], close)!;
+  expect(move.rows.at(-1)).toEqual({ label: "Shares traded", value: "451,631" });
+  expect(move.note).toBeUndefined();
+  const cheap = buildCard("under-dollar", stocks.map((s) => ({ ...s, now: 0.5 })), close)!;
+  expect([cheap.rows.length, cheap.note]).toEqual([5, "And 2 more."]);
+});
+
 it("remembers incomplete company records, so they never use up every run", async () => {
   const symbols = Array.from({ length: 25 }, (_, i) => "ZQ" + String.fromCharCode(65 + i));
   const posted: { p_kind: string; p_ticker: string }[] = [];
