@@ -1076,6 +1076,8 @@
     padding-block: max(6px, env(safe-area-inset-top)) 6px;
   }
 }
+/* While a menu is open the scroll owner holds the list; the browser's own adjustment would move it. */
+.messages[data-landing]:has(details[open]) { overflow-anchor: none; }
 .messages[data-landing][data-positioning] :is(.messageIdentity, .alertStamp) .time { display: none; }
 .messages[data-positioning]:not([data-placed]) > :not(.loading) { visibility: hidden; }
 
