@@ -153,15 +153,16 @@
 }
 .fresh {
   position: relative;
-  border-color: transparent;
+  border-color: #f4a62a;
   box-shadow: 0 0 0 3px rgba(244, 166, 42, 0.3), 0 0 22px rgba(244, 166, 42, 0.55);
 }
 .fresh::before {
   content: "";
   position: absolute;
-  inset: -3px;
+  /* Inside the card's edge, so it never widens a phone. */
+  inset: 0;
   padding: 3px;
-  border-radius: 17px;
+  border-radius: 13px;
   background: conic-gradient(from var(--club-turn), #f4a62a, #d8432f, #ffdd8a, #d8432f, #f4a62a);
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   pointer-events: none;
