@@ -246,6 +246,7 @@ export const TESTS = [
   // #386: Booker Stock Club; chat-stock-club-preload.mjs answers Polygon (synthetic).
   { name: 'chat-stock-club', area: 'club', env: ['cron', 'gainersLookup', 'polygon', 'stockClub'], timeout: 360, clock: '09:00' },
   { name: 'chat-club-postcards', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs', preload: 'chat-stock-club-preload.mjs', timeout: 300, clock: '09:00' },
+  { name: 'chat-short-seller-postcards', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300, clock: '10:15' },
   // #378: the Terminal theme on a room, the Gainers Table and the FAQ; reuses the Gainers Table's fake Polygon.
   { name: 'chat-terminal-theme', preload: 'chat-gainers-table-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #501: stage mode (admin-only preview); its stock panel reads the Gainers Table through the same fake Polygon.

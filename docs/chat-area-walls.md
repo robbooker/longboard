@@ -142,8 +142,10 @@ Lives in: `lib/stockClub*`, `lib/club/`, `lib/chatClub*`, `lib/clubApps*`, `lib/
 `app/admin/club-monday-reminders/`, `app/admin/stock-club-alerts/`, `app/chat/superstar/`,
 `app/chat/club-journal/`, `app/chat/club-reports/`, `scripts/club/`.
 
-The shared scheduler in `lib/postcards/schedule.ts` takes a calendar and an ordered list of cards.
-The menu, facts, saved postcards and cron stay inside the club. Only picks enter the alerts feed.
+The club and Short Sellers room share scheduling, card shapes and loaders in `lib/postcards/` and
+the layout in `components/chat/RoomPostcard.tsx`. The club keeps its stamp colours, menu, facts,
+saved postcards and cron. Only picks enter the alerts feed. Short Sellers uses its own room gate,
+cache, menu and saved rows. Its rotation starts at 9:45 New York time.
 
 Not in it: joining, paying and member records (`lib/members/`, `components/members/`,
 `app/join/`, `app/api/members/`). That is Membership and Billing, below.

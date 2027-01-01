@@ -26,6 +26,7 @@ const file=async path=>readFile(`${root}/supabase/${path}`,'utf8');
 const migration={up:await file('migrations/20261126120000_chat_stage_broadcasts.sql'),down:await file('rollbacks/20261126120000_chat_stage_broadcasts.down.sql')};
 // The Mgmt chat room (20270124120000) redefines the room functions and room-slug checks later; it comes off first.
 // Restore the personal AI room reader before checking the earlier room migrations.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270304120000_chat_short_seller_postcards.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270303120000_chat_club_postcards.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270226120000_chat_inner_circle_room.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20270218120000_chat_sol_alerts.down.sql`, 'utf8'));
