@@ -133,12 +133,12 @@ export type JoinStatus =
   | { status: "pending" }
   | { status: "inactive" }
   | { status: "longboard_account" }
-  | { status: "account"; id: string; email: string };
+  | { status: "account"; account?: string; id: string; email: string };
 
 /** Internal only. Repeat after proof of email in case access changed since the send. */
-export async function profileStatus(db: SupabaseClient, email: string): Promise<JoinStatus> {
+export async function profileStatus(db: SupabaseClient, email: string, unified = false): Promise<JoinStatus> {
   const refused = { status: "longboard_account" } as const;
-  if (!accountCodeSignInEnabled()) return await isLongboardEmail(db, email) ? refused : { status: "ready" };
+  if (!unified && !accountCodeSignInEnabled()) return await isLongboardEmail(db, email) ? refused : { status: "ready" };
 
   const profile = await db.from("profiles").select("id,email,role")
     .ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`)).maybeSingle();
@@ -155,13 +155,13 @@ export async function profileStatus(db: SupabaseClient, email: string): Promise<
   ]);
   if (manager.error || account.error || person.error || auth.error) throw new Error("status_unavailable");
   const user = auth.data.user;
-  if (manager.data || user?.id !== id || user.email?.toLowerCase() !== email ||
+  if ((unified && (!person.data || user?.deleted_at)) || manager.data || user?.id !== id || user.email?.toLowerCase() !== email ||
       (user.banned_until != null && !(Date.parse(user.banned_until) <= Date.now()))) return refused;
   // Check both the profile id and any linked chat identities, as in member management.
   const ids = [id, account.data?.id, person.data?.chat_account_id].filter(Boolean);
   const bots = await db.from("chat_bot_accounts").select("account_id").in("account_id", ids);
   if (bots.error || !Array.isArray(bots.data)) throw new Error("status_unavailable");
-  return bots.data.length ? refused : { status: "account", id, email };
+  return bots.data.length ? refused : { status: "account", id, email, ...(unified && {account: account.data?.id ?? id}) };
 }
 
 /** Whether this email (or checkout session) has access for this door yet. */
@@ -227,7 +227,7 @@ export async function forgetUnsentJoinCode(db: SupabaseClient, id: string): Prom
 }
 
 /** Check a code against the newest live one for this email. Each try counts; a match is used up. */
-export async function redeemJoinCode(db: SupabaseClient, email: string, code: unknown, now = new Date()): Promise<"ok" | "wrong_code" | "code_length" | "code_expired" | "too_many_attempts" | "unavailable"> {
+export async function redeemJoinCode(db: SupabaseClient, email: string, code: unknown, now = new Date(), onUsed?: (id: string) => void): Promise<"ok" | "wrong_code" | "code_length" | "code_expired" | "too_many_attempts" | "unavailable"> {
   // Not eight digits (a code cut short, or a six-digit one from before codes grew): it can never
   // match, so say what a code looks like and leave the member's five tries alone.
   if (typeof code !== "string" || !CODE_RE.test(code.trim())) return "code_length";
@@ -260,7 +260,9 @@ export async function redeemJoinCode(db: SupabaseClient, email: string, code: un
     .is("consumed_at", null)
     .select("id");
   if (used.error) return "unavailable";
-  return (used.data ?? []).length ? "ok" : "code_expired";
+  if (!used.data?.length) return "code_expired";
+  onUsed?.(row.id);
+  return "ok";
 }
 
 const escapeHtml = (value: string) =>

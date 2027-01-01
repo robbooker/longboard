@@ -78,6 +78,7 @@ export const PRESETS = {
   // #302: the What's New poster's shared secret (synthetic).
   whatsNew: { WHATS_NEW_TOKEN: 'synthetic-whats-new-token-never-a-production-secret' },
   // #384: Stripe's webhook secret and a test key; chat-members-join-preload.mjs answers Stripe and Resend (synthetic).
+  oneSignIn: { CHAT_ONE_SIGNIN: "on" },
   members: {
     STRIPE_WEBHOOK_SECRET: 'whsec_synthetic_members_test_secret_never_real', STRIPE_SECRET_KEY: 'sk_test_synthetic_never_a_real_key',
     RESEND_API_KEY: 're_synthetic_never_a_real_key', MEMBERS_FROM_EMAIL: 'Booker Stock Club <club@example.test>',
@@ -209,6 +210,7 @@ export const TESTS = [
   // #436: the latest press release under a stock's first alert, posted through the lookup route.
   // #499: at 9:00 AM New York on a weekday, so its alerts always fall in today's Eastern day.
   { name: 'chat-gainers-alert-news', area: 'gainers', env: ['gainersLookup'], clock: '09:00' },
+  { name: 'chat-one-signin', area: 'billing', fixture: 'chat-search-jump-fixture.mjs', env: ['members', 'oneSignIn'], sharedEnv: { CHAT_FIXTURE_ONE_SIGNIN: 'on' }, timeout: 360 },
   { name: 'chat-members-join', area: 'billing', env: ['members'], timeout: 360 },
   // #545: Rockwell Team email-code door; reuses the members preload (fake Resend, no email sent).
   { name: 'chat-rockwell-door', area: 'billing', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },

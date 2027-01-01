@@ -9,13 +9,22 @@ import { POST as send } from "@/app/api/members/join/code/route";
 import { POST as verify } from "@/app/api/members/join/verify/route";
 import LoginForm, { loginDestination } from "@/components/login/LoginForm";
 
+const deferred: (() => Promise<unknown>)[] = [];
+const work: string[] = [];
+let unified = false;
+let directory = true;
+let hasAccount = true;
+let provider = "";
+let entitlement = "";
+const proof = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/chatShortScoutAuthorization", () => ({ verifyCurrentShortScoutAuthorization: proof }));
 const later: Promise<unknown>[] = [];
 let browser: { name: string; value: string }[] = [];
 vi.mock("next/headers", () => ({ cookies: async () => ({ getAll: () => browser }) }));
-vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (work: () => Promise<unknown>) => { later.push(work()); } }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (work: () => Promise<unknown>) => { if(unified) deferred.push(work); else later.push(work()); } }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: async () => ({ ok: false }) }));
 vi.mock("@/lib/chatAdmin", () => ({ requestOriginAllowed: () => true, createChatAdminClient: () => db }));
-vi.mock("@/lib/chatSessionCache", () => ({ forgetChatSession: vi.fn() }));
+vi.mock("@/lib/chatSessionCache", () => ({ forgetChatSession: vi.fn(),forgetChatUser:vi.fn() }));
 import { forgetChatSession } from "@/lib/chatSessionCache";
 
 const email = "member@example.test";
@@ -29,20 +38,60 @@ let mode = "";
 let verifiedId = "";
 let linkId = "";
 let supabaseStatus = 200;
-type Row = { id: string; code_hash: string; attempts: number; expires_at: string; consumed_at?: string };
+type Row = {
+  id: string;
+  code_hash: string;
+  attempts: number;
+  expires_at: string;
+  consumed_at?: string;
+  choice_hash?: string | null;
+  choice_offers?: unknown;
+};
 const rows: Row[] = [];
 
 const db = {
-  auth: { admin: {
-    generateLink,
-    getUserById: async () => ({ data: { user: { ...user, banned_until: mode === "suspended" ? "2100-01-01" : null } } }),
-  } },
-  rpc: vi.fn(async (name: string) => {
+  auth: {
+    admin: {
+      generateLink,
+      getUserById: async () => ({
+        data: {
+          user: {
+            ...user,
+            deleted_at: mode === "deleted" ? "2020-01-01" : null,
+            banned_until: mode === "suspended" ? "2100-01-01" : null,
+          },
+        },
+      }),
+    },
+  },
+  rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+    if (unified) {
+      work.push(String(args.p_door ?? name));
+      if (name === "member_closed_session")
+        return {
+          data: args.p_session_hash
+            ? { status: "ok", member: false }
+            : entitlement
+              ? { person: "person", account: null, entitlement }
+              : { status: "no_access" },
+        };
+      if (name === "member_open_provider_session")
+        return {
+          data: args.p_session_hash
+            ? { status: "ok", member: true }
+            : provider
+              ? { account: provider, source: "source", subject: "subject" }
+              : { status: "no_access" },
+        };
+      if (name === "begin_chat_shortscout_sync") return { data: { mode: "refresh", generation: 1 } };
+      if (name === "finish_chat_shortscout_sync") return { data: mode !== "superseded" };
+    }
     if (name === "member_email_entitlements") return { data: ["club-room"] };
     if (name === "claim_open_door_code_slot") return { data: mode === "limiter" ? null : "ok" };
     throw new Error("Unexpected session RPC");
   }),
   from(table: string) {
+    if (unified) work.push(table);
     let matches = rows.slice();
     let patch: Partial<Row> | undefined;
     const query = {
@@ -53,8 +102,18 @@ const db = {
         const botId = mode === "linked bot" ? "linked" : mode === "bot" ? user.id : "";
         return { data: ids.includes(botId) ? [{ account_id: botId }] : [], error: mode === "failed" };
       },
-      maybeSingle() {
-        if (table === "profiles") return { data: mode === "unknown" ? null : { ...user, role: mode === "admin" ? "admin" : "user" } };
+      single() {
+        return query.maybeSingle();
+      },
+      maybeSingle(): { data: unknown } {
+        if (table === "member_login_codes") {
+          if (patch) for (const row of matches) Object.assign(row, patch);
+          return { data: matches[0] ?? null };
+        }
+        if (unified && table === "member_people") return { data: directory ? { id: "person" } : null };
+        if (unified && table === "profiles" && !hasAccount) return { data: null };
+        if (table === "profiles")
+          return { data: mode === "unknown" ? null : { ...user, role: mode === "admin" ? "admin" : "user" } };
         if (table === "chat_member_managers") return { data: mode === "manager" ? {} : null };
         if (table === "chat_accounts") return { data: { id: "linked" } };
         if (table === "member_people") return { data: null };
@@ -62,17 +121,30 @@ const db = {
       },
       eq(field: string, value: string) {
         if (table === "chat_sessions") revoke(field, value, patch);
-        if (field === "id") matches = matches.filter(row => row.id === value);
+        if (field === "choice_hash") matches = matches.filter((row) => row.choice_hash === value);
+        if (field === "id") matches = matches.filter((row) => row.id === value);
         return query;
       },
       gt(field: string, value: string) {
-        if (field === "expires_at") matches = matches.filter(row => row.expires_at > value);
+        if (field === "expires_at") matches = matches.filter((row) => row.expires_at > value);
         return query;
       },
-      is() { matches = matches.filter(row => !row.consumed_at); return query; },
-      order() { matches.reverse(); return query; },
-      limit() { matches = matches.slice(0, 1); return query; },
-      update(values: Partial<Row>) { patch = values; return query; },
+      is() {
+        matches = matches.filter((row) => !row.consumed_at);
+        return query;
+      },
+      order() {
+        matches.reverse();
+        return query;
+      },
+      limit() {
+        matches = matches.slice(0, 1);
+        return query;
+      },
+      update(values: Partial<Row>) {
+        patch = values;
+        return query;
+      },
       insert(row: Row) {
         if (table !== "member_login_codes") throw new Error(table);
         rows.push({ ...row, attempts: 0 });
@@ -83,7 +155,7 @@ const db = {
         if (table === "chat_sessions") return resolve({ error: mode === "revoke" });
         if (table !== "member_login_codes") throw new Error(table);
         if (patch) for (const row of matches) Object.assign(row, patch);
-        resolve({ data: matches.map(row => ({ ...row })) });
+        resolve({ data: matches.map((row) => ({ ...row })) });
       },
     };
     return query;
@@ -92,6 +164,12 @@ const db = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  unified = false;
+  directory = true;
+  hasAccount = true;
+  entitlement = provider = "";
+  work.length = deferred.length = 0;
+  proof.mockResolvedValue({ state: "allow", level: "monthly" });
   mode = "";
   verifiedId = linkId = user.id;
   supabaseStatus = 200;
@@ -282,4 +360,180 @@ it("the status lookup answers alike for a member's and an admin's email", async 
     mode = "admin";
     expect(await ask(door)).toEqual(member);
   }
+});
+
+function one(action: typeof send, extra: Record<string, unknown> = {}) {
+  unified = true;
+  vi.stubEnv("CHAT_ONE_SIGNIN", "on");
+  vi.stubEnv("CHAT_CODE_SIGNIN_ACCOUNTS", "off");
+  return action(
+    new NextRequest("https://example.test/", {
+      method: "POST",
+      headers: { cookie: "sb-fixture-auth-token.0=old" },
+      body: JSON.stringify({ email, oneSignIn: true, ...extra }),
+    }),
+  );
+}
+async function ask() {
+  const response = await one(send);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ accepted: true });
+  expect(deferred).toHaveLength(1);
+  expect(work).toEqual(["join-code"]);
+  expect(messages).toHaveLength(0);
+  await deferred.shift()!();
+  return messages[0];
+}
+
+it.each(["known", "unknown", "suspended", "deleted", "admin", "bot", "manager", "linked bot"])(
+  "defers all email work and rechecks %s after proof",
+  async (kind) => {
+    mode = kind;
+    directory = kind !== "unknown";
+    const code = await ask();
+    expect(Boolean(code)).toBe(directory);
+    const wrong = code === "00000000" ? "11111111" : "00000000";
+    expect(await (await one(verify, { code: wrong })).json()).toEqual({ error: "code_refused" });
+    expect(work).toContain("join-verify");
+    expect(work).not.toContain("profiles");
+    if (!directory) return;
+    const response = await one(verify, { code });
+    if (kind === "known") {
+      expect(response.cookies.get("sb-fixture-auth-token")?.value).toBeTruthy();
+      expect(generateLink).toHaveBeenCalledTimes(1);
+    } else {
+      expect(await response.json()).toEqual({ error: "password_required" });
+      expect(generateLink).not.toHaveBeenCalled();
+    }
+  },
+);
+
+it.each(["club-room", "reader", "gainers", "ic", "rockwell", "public-webinar", ""])(
+  "uses only closed grants %s",
+  async (key) => {
+    hasAccount = false;
+    entitlement = key;
+    const response = await one(verify, { code: await ask() });
+    if (!key || key === "public-webinar") {
+      expect(response.status).toBe(403);
+      expect(response.cookies.getAll()).toEqual([]);
+    } else {
+      expect(response.cookies.get(CHAT_SESSION_COOKIE)?.value).toBeTruthy();
+      expect(response.cookies.get("sb-fixture-auth-token.0")?.maxAge).toBe(0);
+      expect(await response.json()).toMatchObject({
+        ok: true,
+        needsName: true,
+        next:
+          key === "ic"
+            ? "/chat?room=ic-chat"
+            : key === "rockwell"
+              ? "/chat?room=rockwell"
+              : "/chat?room=club",
+      });
+    }
+  },
+);
+
+it.each(["allow", "deny", "unavailable", "superseded", "absent"])(
+  "requires a current ShortScout allow: %s",
+  async (state) => {
+    hasAccount = false;
+    provider = state === "absent" ? "" : "scout";
+    mode = state;
+    if (state === "deny" || state === "unavailable") proof.mockResolvedValue({ state, level: null });
+    const response = await one(verify, { code: await ask() });
+    expect(response.status).toBe(state === "allow" ? 200 : 403);
+    expect(proof).toHaveBeenCalledTimes(state === "absent" ? 0 : 1);
+    expect(Boolean(response.cookies.get(CHAT_SESSION_COOKIE))).toBe(state === "allow");
+  },
+);
+
+it("rechecks removal after sending", async () => {
+  const code = await ask();
+  directory = false;
+  expect((await one(verify, { code })).status).toBe(403);
+  expect(generateLink).not.toHaveBeenCalled();
+});
+
+it("keeps the full session when both routes resolve to one profile", async () => {
+  provider = "linked";
+  const response = await one(verify, { code: await ask() });
+  expect(response.cookies.get("sb-fixture-auth-token")?.value).toBeTruthy();
+  expect(proof).not.toHaveBeenCalled();
+});
+
+it.each(["longboard", "shortscout", "member", "changed", "removed", "expired", "suspended"])(
+  "binds a single profile choice: %s",
+  async (choice) => {
+    provider = "scout";
+    const code = await ask();
+    const offer = await one(verify, { code });
+    expect(offer.cookies.getAll()).toEqual([]);
+    const { token, choices } = await offer.json();
+    expect(choices).toEqual(["longboard", "shortscout"]);
+    expect((await one(verify, { code })).status).toBe(400);
+    expect(generateLink).not.toHaveBeenCalled();
+    expect((await one(verify, { token: newChatLoginSecret(), choice: "longboard" })).status).toBe(400);
+    if (choice === "changed") provider = "replacement";
+    if (choice === "removed") directory = false;
+    if (choice === "expired") rows[0].expires_at = new Date(0).toISOString();
+    if (choice === "suspended") mode = choice;
+    const selection = {
+      token,
+      choice: ["changed", "removed", "expired", "suspended"].includes(choice) ? "shortscout" : choice,
+    };
+    const response = await one(verify, selection);
+    expect(response.ok).toBe(choices.includes(choice));
+    expect((await one(verify, { token, choice: "longboard" })).ok).toBe(false);
+    expect(generateLink).toHaveBeenCalledTimes(choice === "longboard" ? 1 : 0);
+  },
+);
+
+it("offers member and ShortScout separately", async () => {
+  provider = "scout";
+  hasAccount = false;
+  entitlement = "ic";
+  const { choices, token } = await (await one(verify, { code: await ask() })).json();
+  expect(choices).toEqual(["member", "shortscout"]);
+  entitlement = "";
+  expect((await one(verify, { token, choice: "member" })).status).toBe(403);
+});
+
+it("requires an explicit enabled mode and shared limits", async () => {
+  for (const action of [send, verify]) {
+    const request = () =>
+      action(
+        new NextRequest("https://example.test/", {
+          method: "POST",
+          body: JSON.stringify({ oneSignIn: true, email }),
+        }),
+      );
+    vi.stubEnv("CHAT_ONE_SIGNIN", "off");
+    expect((await request()).status).toBe(400);
+    expect((await one(action, { door: "public" })).status).toBe(400);
+    expect((await one(action, { accountOnly: true })).status).toBe(400);
+    mode = "limiter";
+    expect((await one(action)).status).toBe(503);
+  }
+  expect(work).toEqual(["join-code", "join-verify"]);
+});
+
+it("rechecks live access when the ShortScout profile is selected", async () => {
+  provider = "scout";
+  const { token } = await (await one(verify, { code: await ask() })).json();
+  proof.mockResolvedValue({ state: "deny", level: null });
+  const response = await one(verify, { token, choice: "shortscout" });
+  expect(response.status).toBe(403);
+  expect(response.cookies.getAll()).toEqual([]);
+  expect(proof).toHaveBeenCalledTimes(2);
+});
+
+it("refuses a second selection even if two arrive together", async () => {
+  provider = "scout";
+  const { token } = await (await one(verify, { code: await ask() })).json();
+  const results = await Promise.all([
+    one(verify, { token, choice: "longboard" }),
+    one(verify, { token, choice: "shortscout" }),
+  ]);
+  expect(results.filter((r) => r.ok)).toHaveLength(1);
 });

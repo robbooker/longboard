@@ -1,5 +1,6 @@
+import { verifyOneSignIn } from "@/lib/members/oneSignIn";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { accountCodeSignInEnabled } from "@/lib/accountCodeSignIn";
+import { accountCodeSignInEnabled, oneSignInEnabled } from "@/lib/accountCodeSignIn";
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { CHAT_SESSION_COOKIE, CHAT_SESSION_MAX_AGE, chatCookieOptions } from "@/lib/chatLoginConfig";
@@ -24,6 +25,8 @@ export async function POST(request: NextRequest) {
   const payload = await request.json().catch(() => null);
   const doorKey = parseJoinDoor(payload?.door);
   const accountOnly = payload?.accountOnly === true;
+  const unified = payload?.oneSignIn === true;
+  if (unified && (!oneSignInEnabled() || accountOnly || payload.door !== undefined)) return json({ error: "invalid_door" }, 400);
   if (accountOnly && (!accountCodeSignInEnabled() || payload.door !== undefined)) return json({ error: "invalid_door" }, 400);
   if (!doorKey) return json({ error: "invalid_door" }, 400);
   const door = JOIN_DOORS[doorKey];
@@ -41,9 +44,28 @@ export async function POST(request: NextRequest) {
   const slot = await claimJoinIpSlot(db, "verify", doorKey, request.headers);
   if (slot === "ip_rate_limited") return json({ error: "too_many_tries" }, 429);
   if (slot !== "ok") return json({ error: "unavailable" }, 503);
+  if (unified) {
+    try {
+      const result = await verifyOneSignIn(db, email, payload);
+      if ("error" in result) return json({ error: result.error }, result.status);
+      if ("choices" in result) return json(result);
+      if (result.kind === "longboard") return await signInAccount(db, request, email, result.id, "/chat");
+      const response = json({ ok: true, needsName: result.needsName, next: result.next });
+      for (const { name } of request.cookies.getAll()) {
+        if (/^sb-.+-auth-token(\.\d+)?$/.test(name)) response.cookies.set(name, "", { path: "/", maxAge: 0 });
+      }
+      response.cookies.set(CHAT_SESSION_COOKIE, result.session, {
+        ...chatCookieOptions,
+        maxAge: CHAT_SESSION_MAX_AGE,
+      });
+      return response;
+    } catch {
+      return json({ error: "unavailable" }, 503);
+    }
+  }
   const checked = await redeemJoinCode(db, email, payload?.code);
   // One answer at every door: "wrong" and "none sent" would say which emails can get a code.
-  if (accountCodeSignInEnabled() && checked !== "ok" && checked !== "unavailable" && checked !== "code_length") return json({ error: "code_refused" }, 400);
+  if ((accountCodeSignInEnabled() || oneSignInEnabled()) && checked !== "ok" && checked !== "unavailable" && checked !== "code_length") return json({ error: "code_refused" }, 400);
   if (checked !== "ok") return json({ error: checked }, checked === "unavailable" ? 503 : 400);
   if (!door.open) {
     try {
