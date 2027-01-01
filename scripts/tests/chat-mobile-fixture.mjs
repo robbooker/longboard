@@ -94,6 +94,7 @@ if(productionOnly.includes('20270217120000_chat_two_bots.sql'))productionOnly.pu
 if(productionOnly.includes('20270218120000_chat_sol_alerts.sql'))productionOnly.push('20270226120000_chat_inner_circle_room.sql');
 if(productionOnly.includes('20270218120000_chat_sol_alerts.sql'))productionOnly.push('20270303120000_chat_club_postcards.sql');
 if(productionOnly.includes('20270216120000_chat_big_news.sql'))productionOnly.push('20270301120000_chat_chart_drawings_alerts.sql');
+if(productionOnly.some(f=>['20261111170000_chat_merge_linked_profiles.sql','20261209120000_chat_member_managers.sql','20261109100000_members_stripe.sql','20270224120000_member_product_lists.sql'].includes(f)))productionOnly.push('20270305120000_member_master_list.sql');
 for(const file of (await readdir(`${root}/supabase/migrations`)).filter(f=>f>'20260917202524_'&&!productionOnly.includes(f)).sort()){
  const sql=await readFile(`${root}/supabase/migrations/${file}`,'utf8');
  if(!ran.has(sql))try{await db.exec(sql);}catch(e){throw Error(`${file}: ${e.message}`);}

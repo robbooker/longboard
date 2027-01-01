@@ -1,5 +1,6 @@
 /** #384: rows of the members tables (supabase/migrations/20261109100000_members_stripe.sql). */
 export type MemberPerson = {
+  directory_created?: boolean;
   id: string;
   email: string;
   name: string | null;

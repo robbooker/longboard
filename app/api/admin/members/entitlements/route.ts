@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
   const email = normalizeEmail(payload?.email);
   const key = payload?.key;
   if (!email) return json({ error: "email_required" }, 400);
-  if (!isEntitlementKey(key)) return json({ error: "invalid_key" }, 400);
+  if (!isEntitlementKey(key) || key === "longboard-boardroom") return json({ error: "invalid_key" }, 400);
   const rawEndsAt = typeof payload?.ends_at === "string" ? payload.ends_at.trim() : payload?.ends_at;
   let endsAt: string | null = null;
   if (rawEndsAt) {

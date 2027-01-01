@@ -274,3 +274,9 @@ describe("rooms list for each kind of account (shared buildChatEntitlements + al
     expect(groupSlugs({ longboard: false, boardroom: false, shortscoutLevel: null, member: [] })).toEqual([]);
   });
 });
+
+it("distinguishes product labels from room access", () => {
+  expect(productLabel("longboard-boardroom")).toBe("Longboard Boardroom");
+  expect(productLabel("ss-mastermind")).toBe("SS Mastermind");
+  expect(accessLabel("ss-mastermind")).toBe("SS Mastermind rooms");
+});

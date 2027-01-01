@@ -6,6 +6,7 @@ import type {
   MemberDetail,
   MemberSummary,
 } from "@/lib/members/admin";
+import { PRODUCT_LABELS, TAG_PRODUCTS } from "@/lib/members/products";
 import MemberLinks from "./MemberLinks";
 import styles from "./MembersAdmin.module.css";
 
@@ -131,6 +132,9 @@ function welcomeSummary(welcome: NonNullable<MemberDetail["welcome"]>): {
 /** #574: Member Management dashboard for Rob Booker Chat. */
 export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
   const [theme, setTheme] = useState<"auto" | "light" | "dark">("auto");
+  const [product, setProduct] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<MemberSummary[]>([]);
@@ -246,7 +250,7 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
   // Debounced search (300 ms). Under two letters clears results and does not query the server.
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
+    if (!product && trimmed.length < 2) {
       searchSeq.current += 1;
       setSearching(false);
       setHasSearched(false);
@@ -264,7 +268,7 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
         method: "POST",
         headers: { "content-type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ query: trimmed }),
+        body: JSON.stringify({ query: trimmed, product, offset }),
       }).catch(() => null);
       if (seq !== searchSeq.current) return;
       const body = await response?.json().catch(() => null);
@@ -283,7 +287,7 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, product, offset, refresh]);
 
   const loadMemberDetail = useCallback(async (memberKey: string, opts?: { silent?: boolean }) => {
     setSelectedKey(memberKey);
@@ -303,6 +307,7 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
     }
     const detail = body.member as MemberDetail;
     setMember(detail);
+    if (opts?.silent) setRefresh(n => n + 1);
     if (Array.isArray(body.accessOptions)) {
       setAccessOptions(body.accessOptions);
       if (body.accessOptions.length) {
@@ -407,6 +412,29 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
         if (openKey) {
           await loadMemberDetail(openKey, { silent: true });
         }
+      },
+    });
+  };
+
+  const askProduct = (email: string, key: string, remove: boolean) => {
+    const action = remove ? "Remove" : "Add";
+    setConfirmReq({
+      title: action + " product tag",
+      message: `${action} the ${PRODUCT_LABELS[key]} tag ${remove ? "from" : "for"} ${email}? This does not change room access.`,
+      confirmLabel: action + " product tag",
+      run: async () => {
+        const response = await fetch("/api/admin/members/products", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email, product: key, action: remove ? "remove" : "add" }),
+        }).catch(() => null);
+        const body = await response?.json().catch(() => null);
+        if (!response?.ok || !body?.personId) {
+          setError("Could not change the product tag. Check the address and try again.");
+          return;
+        }
+        setNotice((remove ? "Removed " : "Added ") + PRODUCT_LABELS[key] + " tag.");
+        setOffset(0);
+        await loadMemberDetail(`mp:${body.personId}`, { silent: true });
       },
     });
   };
@@ -700,6 +728,12 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
         )}
 
         <section className={styles.searchPanel} aria-label="Search members">
+          <label className={styles.searchLabel} htmlFor="member-product">Filter by product</label>
+          <select id="member-product" className={styles.field} value={product}
+            onChange={e => { setProduct(e.target.value); setOffset(0); }}>
+            <option value="">All products</option>
+            {Object.entries(PRODUCT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
           <label className={styles.searchLabel} htmlFor="member-search-input">
             Find a member
           </label>
@@ -712,7 +746,7 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
               aria-label="Search by name or email"
               autoComplete="off"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); setOffset(0); }}
             />
             {query && (
               <button
@@ -720,6 +754,7 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
                 className={styles.secondaryBtn}
                 onClick={() => {
                   setQuery("");
+                  setOffset(0);
                   setNotice(null);
                   setError(null);
                 }}
@@ -728,7 +763,7 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
               </button>
             )}
           </div>
-          {query.trim().length < 2 && (
+          {!product && query.trim().length < 2 && (
             <p className={styles.searchHint}>
               {query.trim()
                 ? "Keep typing: at least two letters."
@@ -847,6 +882,22 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
           </p>
         )}
 
+        <details className={styles.section}>
+          <summary>Add a product tag by email</summary>
+          <p className={styles.mutedText}>Product tags do not open rooms or send email.</p>
+          <form className={styles.inlineForm} onSubmit={event => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            askProduct(String(fields.get("email")).trim(), String(fields.get("product")), false);
+          }}>
+            <input required type="email" className={styles.field} name="email" aria-label="Product tag email" placeholder="Email address" />
+            <select name="product" aria-label="Product tag to add" className={styles.field}>
+              {TAG_PRODUCTS.map(key => <option key={key} value={key}>{PRODUCT_LABELS[key]}</option>)}
+            </select>
+            <button type="submit" disabled={busy} className={styles.secondaryBtn}>Add product tag</button>
+          </form>
+        </details>
+
         {searching && <p className={styles.mutedText}>Searching…</p>}
 
         {!searching && hasSearched && results.length === 0 && (
@@ -900,7 +951,9 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
                 );
               })}
             </ul>
-            {moreCount > 0 && (
+            {product && offset > 0 && <button className={styles.secondaryBtn} onClick={() => setOffset(offset - 25)}>Previous page</button>}
+            {product && moreCount > 0 && <button className={styles.secondaryBtn} onClick={() => setOffset(offset + 25)}>Next page</button>}
+            {!product && moreCount > 0 && (
               <p className={styles.moreNotice} data-more-count={moreCount}>
                 {moreCount}
                 {moreIsFloor ? "+" : ""} more, keep typing
@@ -1083,9 +1136,29 @@ export default function MembersAdmin({ initialKey }: { initialKey?: string }) {
               </>
             ) : (
               <>
+                <section className={styles.section} aria-label="Products">
+                  <h3 className={styles.sectionTitle}>Products</h3>
+                  <div className={styles.tagList}>
+                    {member.products.map(item => <span key={item.key} className={styles.tagChip}>{item.label}</span>)}
+                    {!member.products.length && <span>No products on file.</span>}
+                  </div>
+                  {member.productEmail && !member.isBot && <>
+                    <p className={styles.mutedText}>Product tags do not open rooms or send email. Active access can also show a product here.</p>
+                    <div className={styles.inlineForm}>
+                      {TAG_PRODUCTS.map(key => {
+                        const remove = member.products.some(item => item.key === key && item.tagged);
+                        return <button type="button" key={key} className={styles.secondaryBtn} disabled={busy}
+                          onClick={() => askProduct(member.productEmail!, key, remove)}>
+                          {remove ? "Remove" : "Add"} {PRODUCT_LABELS[key]} tag
+                        </button>;
+                      })}
+                    </div>
+                  </>}
+                </section>
                 {/* 1. Tags */}
                 <section className={styles.section} aria-label="Tags">
                   <h3 className={styles.sectionTitle}>Tags</h3>
+                  {member.canEditTags && <p className={styles.mutedText}>Boardroom cohort tags here control room access.</p>}
                   {member.tags.length === 0 ? (
                     <p className={styles.mutedText}>No tags yet.</p>
                   ) : (

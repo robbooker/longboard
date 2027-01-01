@@ -1,3 +1,4 @@
+import { PRODUCT_LABELS } from "./products";
 import { allowedChatRooms, type ChatEntitlements } from "@/lib/chatAccess";
 import { SIDEBAR_TOP_ROOM, sidebarGroupsFor } from "@/lib/chatSidebarGroups";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
@@ -36,13 +37,6 @@ const ACCESS_LABELS: Record<string, string> = {
   "mgmt-team": "Mgmt chat room",
 };
 
-const PRODUCT_LABELS: Record<string, string> = {
-  "booker-stock-club": "Booker Stock Club",
-  rockwell: "Rockwell Team",
-  ic: "IC Short Sellers",
-  "public-webinar": "Public Webinar",
-  "bsc-inner-circle": "BSC Inner Circle",
-};
 
 const ROOM_FULL_LABELS = new Map<ChatRoom, string>(CHAT_ROOMS.map((r) => [r.slug, r.label]));
 
