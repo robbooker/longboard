@@ -10,7 +10,7 @@ import { canBringAi } from "@/lib/bringAi/access";
 import { authorize, manage } from "@/lib/bringAi/browser";
 import { displayRooms } from "@/lib/bringAi/yourAiState";
 import { registration, exchange, documentAllowed, resourceInfo, serverInfo } from "@/lib/bringAi/oauth";
-import { issuer, resource } from "@/lib/bringAi/server";
+import { issuer, resource, sameOrigin } from "@/lib/bringAi/server";
 import { mcp, tools } from "@/lib/bringAi/mcp";
 import { chatSecretHash, chatLoginChallenge, newChatLoginSecret } from "@/lib/chatLoginProof";
 import { shortscoutChatEntitlements } from "@/lib/shortscoutPolicy";
@@ -1318,6 +1318,16 @@ scenario("signed-out approval preserves the request during the trial", async () 
   expect(html).not.toContain("Your Bot");
 });
 
+it("takes browser calls from the app's own two addresses only", () => {
+  const from = (origin: string, host: string) => sameOrigin(new Request(host + "/api/ai/settings", { headers: { origin } }));
+  const app = "https://app.robbooker.com";
+  expect(from(issuer, issuer)).toBe(true);
+  expect(from(app, app)).toBe(true);
+  expect(from(app, issuer)).toBe(false);
+  for (const origin of ["https://tv.robbooker.com", "https://app.robbooker.com.evil.test", "http://app.robbooker.com", "null"])
+    for (const host of [issuer, app]) expect(from(origin, host)).toBe(false);
+});
+
 // Private chat. All browser calls use the same fresh session adapter as settings.
 const chat = (body: object, origin = issuer) => {
   const path = "/api/ai/chat";
@@ -2190,7 +2200,8 @@ scenario("C positions start off, ask first, thread root and plain links", async 
   const posts = await read(t, "owner_posts", { limit: 20 });
   expect(posts.posts).toContainEqual(expect.objectContaining({ id: root, remaining: 3 }));
   const internal = issuer + "/chat?room=social#chat-message-" + root;
-  const r = await propose(t, other, "<b>no</b> https://bad.example/test www.bad.com x.org " + internal);
+  const internalAtApp = internal.replace("//chat.", "//app.");
+  const r = await propose(t, other, "<b>no</b> https://bad.example/test https://tv.robbooker.com/chat?room=social www.bad.com x.org " + internal + " " + internalAtApp);
   expect(r.state).toBe("posted");
   const row = await query("select * from longboard_chat_messages where id=$1", r.message);
   expect(row.reply_to_id).toBe(root);
@@ -2199,7 +2210,7 @@ scenario("C positions start off, ask first, thread root and plain links", async 
     tokenizeChatMessage(row.body as string)
       .filter((x) => x.kind === "link")
       .map((x) => x.value),
-  ).toEqual([internal]);
+  ).toEqual([internal, internalAtApp]);
   expect(
     (await (await call(t, "reply_under_owner_post", { message: root, text: "x".repeat(1501) })).json()).error
       .code,

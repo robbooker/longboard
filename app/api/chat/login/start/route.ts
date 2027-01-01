@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { newChatLoginSecret, chatSecretHash, chatLoginChallenge } from "@/lib/chatLoginProof";
 import { CHAT_LOGIN_COOKIE, CHAT_LOGIN_PAGE_COOKIE, CHAT_LOGIN_STAGE_COOKIE, chatCookieOptions, SHORTSCOUT_SITE } from "@/lib/chatLoginConfig";
+import { appOrigin } from "@/lib/chatOrigins";
 import { chatLoginStageFlag } from "@/lib/chatLoginStage";
 import { chatLoginPageParam } from "@/lib/chatLoginPage";
 import { parseChatRoom } from "@/lib/publicChat";
@@ -27,11 +28,10 @@ export async function GET(req: NextRequest) {
   if (error) return NextResponse.json({ error: "login_unavailable" }, { status: 503 });
   const target = new URL("/chat-connect", SHORTSCOUT_SITE);
   target.searchParams.set("state", state);
-  // Only this explicit second entrance opts into the new callback origin.
+  // Only the app's own two addresses opt into returning to themselves.
   // Existing hosts keep the legacy handoff unchanged. Never trust a query origin.
-  if (req.nextUrl.origin === "https://chat.robbooker.com") {
-    target.searchParams.set("chat_origin", "https://chat.robbooker.com");
-  }
+  const chatOrigin = appOrigin(req.nextUrl.origin);
+  if (chatOrigin) target.searchParams.set("chat_origin", chatOrigin);
   const response = NextResponse.redirect(target);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");

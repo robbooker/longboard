@@ -1,6 +1,7 @@
 import { isChatAdmin } from "@/lib/chatRole";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { APP_ORIGIN } from "@/lib/chatOrigins";
 import { canBringAi } from "./access";
 
 // PostgreSQL jsonb rejects NUL and unpaired UTF-16 surrogates.
@@ -55,6 +56,8 @@ export function sameOrigin(req: Request) {
   const origin = req.headers.get("origin");
   return (
     origin === issuer ||
+    // The app's other address, only for requests made to that address.
+    (origin === APP_ORIGIN && new URL(req.url).origin === APP_ORIGIN) ||
     (process.env.NODE_ENV !== "production" &&
       origin === new URL(req.url).origin &&
       ["localhost", "127.0.0.1"].includes(new URL(req.url).hostname))
