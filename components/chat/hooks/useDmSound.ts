@@ -1,4 +1,5 @@
 "use client";
+import { playChatSound } from "@/lib/chatSounds";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   defaultDmSounds,
@@ -34,23 +35,7 @@ export function useDmSound(memberId: string, enabled = true) {
       return;
     }
     try {
-      const oscillator = context.createOscillator(),
-        gain = context.createGain(),
-        now = context.currentTime;
-      oscillator.type = "sine";
-      oscillator.frequency.setValueAtTime(tone === "chime" ? 660 : 440, now);
-      oscillator.frequency.setValueAtTime(tone === "chime" ? 880 : 440, now + 0.12);
-      gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(0.08, now + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.onended = () => {
-        oscillator.disconnect();
-        gain.disconnect();
-      };
-      oscillator.start();
-      oscillator.stop(now + 0.37);
+      playChatSound(context, tone);
       setMessage("");
     } catch {
       setMessage("Sound could not play. Unread badges still work.");

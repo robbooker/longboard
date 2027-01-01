@@ -201,8 +201,10 @@ it("a locked window leaves the sound for a window that can play it", async () =>
   expect(items.size).toBe(0);
   unlocked.update([id]);
   events.dispatchEvent(new Event("pointerdown"));
-  expect(start).toHaveBeenCalledOnce();
-  expect(frequency.setValueAtTime.mock.calls.map(([hz]) => hz)).toEqual([659, 988, 659, 988, 659, 988]);
+  // One six-note alert, with three partials per note.
+  expect(start).toHaveBeenCalledTimes(18);
+  expect(frequency.setValueAtTime.mock.calls.filter((_, i) => i % 3 === 0).map(([hz]) => hz))
+    .toEqual([659, 831, 988, 659, 831, 988]);
   locked.stop();
   unlocked.stop();
 });

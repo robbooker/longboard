@@ -1,5 +1,6 @@
 "use client";
 
+import { playChatSound } from "@/lib/chatSounds";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NotificationSoundTracker } from "@/lib/notificationSound";
 import type { FeatureNotification } from "@/lib/chatFeatureNotifications";
@@ -27,7 +28,7 @@ export function useNotificationSound() {
     }
   }, []);
 
-  const play = useCallback(() => {
+  const play = useCallback((category: FeatureNotification["category"]) => {
     const audio = context.current;
     if (!enabledRef.current) return;
     if (!audio || audio.state !== "running") {
@@ -35,22 +36,7 @@ export function useNotificationSound() {
       return;
     }
     try {
-      const tone = audio.createOscillator();
-      const volume = audio.createGain();
-      tone.type = "sine";
-      tone.frequency.setValueAtTime(660, audio.currentTime);
-      tone.frequency.setValueAtTime(880, audio.currentTime + 0.12);
-      volume.gain.setValueAtTime(0, audio.currentTime);
-      volume.gain.linearRampToValueAtTime(0.08, audio.currentTime + 0.015);
-      volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.4);
-      tone.connect(volume);
-      volume.connect(audio.destination);
-      tone.onended = () => {
-        tone.disconnect();
-        volume.disconnect();
-      };
-      tone.start();
-      tone.stop(audio.currentTime + 0.42);
+      playChatSound(audio, category);
       setMessage("");
     } catch {
       setMessage("Sound could not play. Visual notifications still work.");
@@ -114,13 +100,14 @@ export function useNotificationSound() {
   const observe = useCallback(
     (items: FeatureNotification[]) => {
       // Always advance the baseline, even while muted, so enabling never replays old alerts.
-      if (tracker.current.observe(items) && enabledRef.current) play();
+      const fresh = tracker.current.observeFresh(items);
+      if (fresh && enabledRef.current) play(fresh.category);
     },
     [play],
   );
   const test = useCallback(async () => {
     await unlock();
-    play();
+    play("requests");
   }, [unlock, play]);
   return { enabled, message, toggle, test, observe };
 }

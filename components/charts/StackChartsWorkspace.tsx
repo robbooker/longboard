@@ -1,5 +1,6 @@
 "use client";
 
+import { playChatSound } from "@/lib/chatSounds";
 import { ChangeEvent, DragEvent, FormEvent, ReactNode, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -1000,25 +1001,26 @@ function rvolAlertKey(hit: RvolScannerHit): string {
   return `${hit.ticker}:${hit.resolution}:${hit.signalUnixSeconds}`;
 }
 
-function playRvolAlertSound() {
+function playChartSound(kind: "scanner" | "price") {
   const AudioContextCtor = window.AudioContext ?? (window as typeof window & {
     webkitAudioContext?: typeof AudioContext;
   }).webkitAudioContext;
   if (!AudioContextCtor) return;
   const context = new AudioContextCtor();
-  const oscillator = context.createOscillator();
-  const gain = context.createGain();
-  oscillator.type = "sine";
-  oscillator.frequency.setValueAtTime(880, context.currentTime);
-  oscillator.frequency.exponentialRampToValueAtTime(1175, context.currentTime + 0.08);
-  gain.gain.setValueAtTime(0.0001, context.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.18, context.currentTime + 0.02);
-  gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.22);
-  oscillator.connect(gain);
-  gain.connect(context.destination);
-  oscillator.start();
-  oscillator.stop(context.currentTime + 0.24);
-  window.setTimeout(() => void context.close(), 320);
+  // Some browsers finish starting a new context after the click handler returns.
+  const play = () => {
+    if (context.state !== "running") return;
+    context.onstatechange = null;
+    window.clearTimeout(timeout);
+    try {
+      playChatSound(context, kind);
+    } finally {
+      window.setTimeout(() => void context.close(), kind === "price" ? 1600 : 700);
+    }
+  };
+  const timeout = window.setTimeout(() => void context.close(), 320);
+  context.onstatechange = play;
+  play();
 }
 
 function signalHitKey(symbol: string, resolution: StackResolution): string {
@@ -2862,7 +2864,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
 
     if (rvolSoundEnabled && hasNewAlert) {
       try {
-        playRvolAlertSound();
+        playChartSound("scanner");
       } catch {
         // Browsers may reject audio until a direct user gesture enables it.
       }
@@ -2910,7 +2912,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
 
     if (hasNewTrigger) {
       try {
-        playRvolAlertSound();
+        playChartSound("price");
       } catch {
         // Browsers may reject audio until the user has interacted with the page.
       }
@@ -2992,7 +2994,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
       const next = !current;
       if (next) {
         try {
-          playRvolAlertSound();
+          playChartSound("scanner");
         } catch {
           // The toggle state is still useful if the browser suppresses the preview tone.
         }

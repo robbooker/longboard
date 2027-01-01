@@ -169,6 +169,7 @@ export const TESTS = [
   { name: 'chat-dm-previews', area: 'dms' },
   { name: 'chat-dm-send-focus', area: 'dms' },
   { name: 'chat-dm-sidebar', area: 'dms' },
+  { name: 'chat-alert-sounds', area: 'bell', fixture: 'none' },
   { name: 'chat-dm-sound', area: 'dms' },
   { name: 'chat-dm-spacing', area: 'dms' },
   { name: 'chat-early-typing' },
