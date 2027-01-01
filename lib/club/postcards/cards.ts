@@ -1,3 +1,5 @@
+import { usableFloat, type Postcard as SavedCard, type Row } from "@/lib/postcards/card";
+export { postcardBody, usableFloat } from "@/lib/postcards/card";
 import { levelPrice } from "@/lib/stockClub";
 import type { Candidate } from "@/lib/postcards/schedule";
 
@@ -17,16 +19,7 @@ export const menu = [
   { kind: "week", afterClose: true },
 ] as const satisfies readonly Candidate<string>[];
 export type Kind = (typeof menu)[number]["kind"];
-type Row = { label: string; value: string; detail?: string; bar?: number };
-export type Postcard = {
-  kind: Kind;
-  stamp: string;
-  title: string;
-  sub: string;
-  rows: Row[];
-  note?: string;
-  description?: string;
-};
+export type Postcard = SavedCard<Kind>;
 export type Split = { execution_date: string; split_from: number; split_to: number };
 export type Company = {
   name?: string;
@@ -53,17 +46,6 @@ export type Stock = {
   close?: number;
 };
 
-export function postcardBody(c: Postcard) {
-  return [
-    c.title,
-    c.sub,
-    c.description,
-    ...c.rows.map((r) => [r.label, r.detail, r.value].filter(Boolean).join(" · ")),
-    c.note,
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
 const positive = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 const short = (n: number) => n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const decimal = (n: number) => (n > 0 && n < 0.05 ? "under 0.1" : String(Number(n.toFixed(1))));
@@ -87,17 +69,6 @@ export const companyName = (name: string) =>
   name.replace(/[,\s]+(Class [A-Z]\b.*|Common (Stock|Shares?)\b.*|Ordinary Shares?\b.*|American Depositary\b.*)$/i, "").trim() || name;
 const titleCase = (city?: string) =>
   city && city === city.toUpperCase() ? city.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (x) => x.toUpperCase()) : city;
-export function usableFloat(s: Stock) {
-  if (
-    !positive(s.float) ||
-    !s.checked ||
-    !s.splits ||
-    // The day of a split counts too: the count may have been read before it changed.
-    s.splits.some((x) => !x.execution_date || x.execution_date >= s.checked!)
-  )
-    return null;
-  return s.float;
-}
 export function firstSentence(description: string) {
   // The splitter also stops after "Inc." or "U.S.", so pieces are joined until a real sentence ends.
   let joined = "";

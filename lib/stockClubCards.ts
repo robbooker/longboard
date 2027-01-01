@@ -1,3 +1,5 @@
+import { sharedReads, postcardReader } from "@/lib/postcards/read";
+export { sharedReads } from "@/lib/postcards/read";
 import type { Postcard } from "@/lib/club/postcards/cards";
 // The Booker Stock Club card's reads (GET /api/chat/club/pick), shared between members on one
 // server instance. Nothing here is about a member: a saved pick, a stock's country and inst own,
@@ -21,61 +23,7 @@ export const CARD_PICK_KEEP_MS = 10 * 60_000;
  * a new post at once) is one read, and nobody sees a value older than this.
  */
 export const CARD_FRESH_SHARE_MS = 5_000;
-const KEEP_MAX = 500;
-
-/**
- * Reads by key, shared: a value read in the last `keepMs` is reused, keys being read right now are
- * waited for instead of read again, and the rest go to `load` in one call. `load` answers with the
- * keys it found; a key it didn't find is not kept (it is read again next time). When `load` fails
- * the read fails for everyone waiting on it, and nothing is kept.
- */
-export function sharedReads<V>(keepMs: number, max = KEEP_MAX) {
-  const kept = new Map<string, { at: number; value: V }>();
-  const flying = new Map<string, Promise<V | undefined>>();
-  return {
-    forget() {
-      kept.clear();
-      flying.clear();
-    },
-    async read(keys: string[], load: (missing: string[]) => Promise<Map<string, V>>, now = Date.now()): Promise<Map<string, V>> {
-      const out = new Map<string, V>();
-      const waits: Promise<void>[] = [];
-      const missing: string[] = [];
-      for (const key of new Set(keys)) {
-        const hit = kept.get(key);
-        if (hit && now - hit.at < keepMs) out.set(key, hit.value);
-        else if (flying.has(key)) waits.push(flying.get(key)!.then((value) => void (value !== undefined && out.set(key, value))));
-        else missing.push(key);
-      }
-      if (missing.length) {
-        const batch = Promise.resolve()
-          .then(() => load(missing))
-          .then((found) => {
-            for (const [key, value] of found) {
-              kept.delete(key);
-              kept.set(key, { at: now, value });
-            }
-            for (const key of kept.keys()) {
-              if (kept.size <= max) break;
-              kept.delete(key);
-            }
-            return found;
-          });
-        for (const key of missing) {
-          const one = batch.then((found) => found.get(key)).finally(() => flying.get(key) === one && flying.delete(key));
-          // The batch's failure is reported through `waits` below; this copy must not go unhandled.
-          one.catch(() => undefined);
-          flying.set(key, one);
-          waits.push(one.then((value) => void (value !== undefined && out.set(key, value))));
-        }
-      }
-      await Promise.all(waits);
-      return out;
-    },
-  };
-}
-
-const postcards = sharedReads<Postcard>(CARD_PICK_KEEP_MS);
+const postcards = postcardReader<Postcard>("chat_club_postcards", CARD_PICK_KEEP_MS);
 const picks = sharedReads<ClubPick>(CARD_PICK_KEEP_MS);
 const facts = sharedReads<ClubFactsRow>(CARD_FRESH_SHARE_MS);
 const borrows = sharedReads<Map<string, GainersBorrow>>(CARD_FRESH_SHARE_MS);
@@ -138,10 +86,4 @@ export async function readClubCards(db: SupabaseClient, messageIds: string[], st
 }
 
 // Only IDs with no pick can be postcards. Saved values never receive live quote or fact overrides.
-export function readPostcards(db: SupabaseClient, ids: string[]) {
-  return postcards.read(ids, async (missing) => {
-    const { data, error } = await db.from("chat_club_postcards").select("message_id, data").in("message_id", missing);
-    if (error) throw new Error("club_unavailable");
-    return new Map((data ?? []).map(row => [row.message_id, row.data as Postcard]));
-  });
-}
+export const readPostcards = postcards.read;

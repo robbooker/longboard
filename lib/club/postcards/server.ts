@@ -1,8 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { easternDay } from "@/lib/chatGainersFacts";
-import { isUsMarketEarlyClose } from "@/lib/marketCalendar";
+import { closingTime } from "@/lib/postcards/calendar";
+export { closingTime } from "@/lib/postcards/calendar";
 import { gainersQuotes } from "@/lib/marketQuotes";
-import { nyClockToUtcMs, polygonAggsAll, polygonGet } from "@/lib/polygon/client";
+import { polygonAggsAll, polygonGet } from "@/lib/polygon/client";
 import { nextPostcard, type Sent } from "@/lib/postcards/schedule";
 import { isClubDay, readFacts } from "@/lib/stockClubServer";
 import { buildCard, menu, postcardBody, type Company, type Kind, type Split, type Stock } from "./cards";
@@ -15,11 +16,6 @@ const stock = (r: PickRow): Stock => ({
   price: typeof r.price === "number" ? r.price : null,
 });
 const numberOrNull = (v: unknown) => (v == null || String(v).trim() === "" ? null : Number(v));
-export function closingTime(day: string) {
-  const [y, m, d] = day.split("-").map(Number);
-  return nyClockToUtcMs(y, m, d, isUsMarketEarlyClose(day) ? 13 : 16, 0);
-}
-
 // Official, unadjusted regular close, including when a split occurred later in the week.
 async function closingPrice(ticker: string, day: string) {
   const result = await polygonGet<{ close?: number; from?: string }>(

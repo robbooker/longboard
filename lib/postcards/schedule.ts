@@ -11,7 +11,9 @@ export type Schedule<K extends string> = {
   now: number;
   marketDay: boolean;
   close: number;
-  alerts: Alert[];
+  alerts?: Alert[];
+  // A room on a fixed rotation, independent of individual alerts.
+  firstAt?: number;
   sent: Sent[];
   kinds: readonly Candidate<K>[];
   skipped?: Pick<Sent, "kind" | "ticker">[];
@@ -21,19 +23,26 @@ export function nextPostcard<K extends string>({
   now,
   marketDay,
   close,
-  alerts,
+  alerts = [],
+  firstAt,
   sent,
   kinds,
   skipped = [],
 }: Schedule<K>) {
   const newest = [...alerts].sort((a, b) => b.at - a.at);
-  if (!marketDay || !newest.length) return null;
-  const last = newest[0].at;
+  const rotating = firstAt !== undefined;
+  if (!marketDay || (rotating ? now < firstAt : !newest.length)) return null;
+  const last = rotating ? -Infinity : newest[0].at;
   const after = now >= close;
-  const gapSeconds = after || now - last < 30 * 60000 ? 300 : 1800;
+  const gapSeconds = !rotating && (after || now - last < 30 * 60000) ? 300 : 1800;
+  // Leave a full gap before the closing card, even on a shortened day.
+  if (rotating && !after && close + 300000 - now < gapSeconds * 1000) return null;
   if (after && now < close + 300000) return null;
   if (now - Math.max(last, ...sent.map((c) => c.at)) < gapSeconds * 1000) return null;
-  for (const { kind, perStock, repeat, afterClose } of kinds) {
+  const previous = rotating ? [...sent].sort((a, b) => b.at - a.at)[0] : undefined;
+  const start = previous ? kinds.findIndex((k) => k.kind === previous.kind) + 1 : 0;
+  const ordered = start ? [...kinds.slice(start), ...kinds.slice(0, start)] : kinds;
+  for (const { kind, perStock, repeat, afterClose } of ordered) {
     if (Boolean(afterClose) !== after) continue;
     for (const ticker of perStock ? new Set(newest.map((a) => a.ticker)) : [null]) {
       if (skipped.some((c) => c.kind === kind && c.ticker === ticker)) continue;
@@ -41,9 +50,8 @@ export function nextPostcard<K extends string>({
       const done = (c: Sent) =>
         c.kind === kind &&
         c.ticker === ticker &&
-        (perStock || afterClose || (c.at > last && (!repeat || now - c.at < 7200000)));
-      if (!sent.some(done))
-        return { kind, ticker, gapSeconds };
+        (perStock || afterClose || (c.at > last && ((!rotating && !repeat) || now - c.at < 7200000)));
+      if (!sent.some(done)) return { kind, ticker, gapSeconds };
     }
   }
   return null;

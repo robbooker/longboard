@@ -28,6 +28,7 @@ import MessageReactions, { openRowReactionPicker } from "./MessageReactions";
 import { ChatPollCard } from "./ChatPoll";
 import { solCardData } from "@/lib/chatSolCard";
 import SolAlertCard from "./cards/SolAlertCard";
+import { ShortSellerPostcard } from "./ShortSellerPostcard";
 import { StockClubCard } from "./StockClubCard";
 import GainersAlertNews from "./GainersAlertNews";
 import { CLUB_BOT } from "@/lib/stockClub";
@@ -276,6 +277,7 @@ function RoomMessageRowContent({
   // name used to open a private message; their view offers that as a button. #330: nobody can
   // message a bot privately, so a bot's view (like your own and a guest's) has no such button.
   const solAlert = solCardData(room, message.bot_slug, message.body);
+  const postcard = room === "shortscout" && message.bot_slug === "ss-postcard";
   const buddy = message.bot_slug === "buddy";
   const authorId = message.member_id;
   const otherMember = !!authorId && authorId !== memberId && !message.memberships?.includes("bot") && !agent;
@@ -438,7 +440,7 @@ function RoomMessageRowContent({
           own={own || ownPersonalAi}
           // #457: in Booker Stock Club a stock-pick card (any bot post) never changes. #562: members
           // chat there during a webinar, so an admin can remove a person's post, as in any room.
-          admin={isAdmin && room !== "gainers" && (room !== "club" || !message.bot_slug)}
+          admin={isAdmin && !postcard && room !== "gainers" && (room !== "club" || !message.bot_slug)}
           paused={roomPaused}
           onEdited={onEdited}
           onDeleted={onDeleted}
@@ -506,6 +508,12 @@ function RoomMessageRowContent({
         <p className={styles.deletedMessage}>Message deleted</p>
       ) : solAlert ? (
         <SolAlertCard alert={solAlert} body={message.body} />
+      ) : postcard ? (
+        <PanelErrorBoundary name="Short seller postcard" detail={message.id} variant="inline" label="This card"
+          fallbackContent={<MessageBody body={message.body} names={mentionNames} plain />}>
+          <ShortSellerPostcard key={message.id} messageId={message.id} createdAt={message.created_at}
+            fallback={<MessageBody body={message.body} names={mentionNames} plain />} />
+        </PanelErrorBoundary>
       ) : room === "club" && message.bot_slug === CLUB_BOT ? (
         <PanelErrorBoundary
           name="Stock Club card"

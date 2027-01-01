@@ -93,6 +93,7 @@ if(productionOnly.includes('20270214120000_chat_ai_replies.sql'))productionOnly.
 if(productionOnly.includes('20270217120000_chat_two_bots.sql'))productionOnly.push('20270218120000_chat_sol_alerts.sql');
 if(productionOnly.includes('20270218120000_chat_sol_alerts.sql'))productionOnly.push('20270226120000_chat_inner_circle_room.sql');
 if(productionOnly.includes('20270218120000_chat_sol_alerts.sql'))productionOnly.push('20270303120000_chat_club_postcards.sql');
+if(productionOnly.includes('20270303120000_chat_club_postcards.sql'))productionOnly.push('20270304120000_chat_short_seller_postcards.sql');
 if(productionOnly.includes('20270216120000_chat_big_news.sql'))productionOnly.push('20270301120000_chat_chart_drawings_alerts.sql');
 for(const file of (await readdir(`${root}/supabase/migrations`)).filter(f=>f>'20260917202524_'&&!productionOnly.includes(f)).sort()){
  const sql=await readFile(`${root}/supabase/migrations/${file}`,'utf8');
