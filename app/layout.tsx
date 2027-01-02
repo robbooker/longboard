@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ibmPlexMono } from "@/lib/fonts/siteFont";
-import { GoogleAnalytics } from "@next/third-parties/google";
+import GoogleTag from "@/components/GoogleTag";
 import OneSignalProvider from "@/components/OneSignalProvider";
 import PedroChatLoader from "@/components/pedro/PedroChatLoader";
 import "./globals.css";
@@ -59,7 +59,7 @@ export default function RootLayout({
         {children}
         <PedroChatLoader />
         {process.env.NODE_ENV === "production" && (
-          <GoogleAnalytics gaId="G-3013VH6PVF" />
+          <GoogleTag gaId="G-3013VH6PVF" />
         )}
       </body>
     </html>
