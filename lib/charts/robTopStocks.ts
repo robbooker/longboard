@@ -1,5 +1,4 @@
 export const ROB_TOP_STOCKS_LIST_ID = "rob-top-stocks";
-export const ROB_TOP_STOCKS_EDITOR_EMAIL = "madspreadsheets@gmail.com";
 
 export const DEFAULT_ROB_TOP_STOCKS = [
   "NVDA",

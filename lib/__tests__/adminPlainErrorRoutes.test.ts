@@ -82,7 +82,7 @@ describe("admin routes answer a database failure in plain words", () => {
   it("a bulk invite reset reports each failed email without the database's words", async () => {
     const res = await BULK_RESET(req("/api/admin/invites/bulk-reset", "POST", { emails: ["new@example.test"] }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ results: [{ email: "new@example.test", ok: false, error: PLAIN_ERROR_MESSAGE }] });
+    expect(await res.json()).toEqual({ skipped: 0, results: [{ email: "new@example.test", ok: false, error: PLAIN_ERROR_MESSAGE }] });
     expect(logged()).toContain(RAW);
   });
 });
