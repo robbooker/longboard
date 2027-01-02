@@ -4,9 +4,14 @@ import { SHARES_MISSING_TTL_MS, SHARES_TTL_MS, SHARES_WAIT_MS, gainersShares, re
 // #442: shares outstanding for the Gainers Table's Market Cap, from Polygon's ticker details (faked here).
 const details = (results: Record<string, unknown> | undefined) => new Response(JSON.stringify({ status: "OK", results }), { status: 200 });
 const fetchMock = vi.fn();
+const eq = vi.fn();
+const update = vi.fn(() => ({ eq }));
+const from = vi.fn(() => ({ update }));
+vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => ({ from }) }));
 const asked = () => fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname);
 
 beforeEach(() => {
+  vi.clearAllMocks();
   resetGainersShares();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
@@ -42,6 +47,19 @@ describe("gainersShares (#442)", () => {
     }
     await gainersShares(["AAA", "BBB"]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("updates existing facts only once per positive cache fill without waiting for storage", async () => {
+    vi.useFakeTimers();
+    eq.mockReturnValueOnce(new Promise(() => {})).mockRejectedValueOnce(new Error("offline"));
+    fetchMock.mockImplementation(async (url: string) => details(url.endsWith("/AAA") ? { weighted_shares_outstanding: 1e6 } : {}));
+    await Promise.all([gainersShares(["AAA", "BBB"]), gainersShares(["AAA"])]);
+    await gainersShares(["AAA"]);
+    expect(from).toHaveBeenCalledExactlyOnceWith("chat_gainers_facts");
+    expect(update).toHaveBeenCalledExactlyOnceWith({ shares_outstanding: 1e6, shares_checked_at: new Date().toISOString() });
+    expect(eq).toHaveBeenCalledExactlyOnceWith("ticker", "AAA");
+    vi.setSystemTime(Date.now() + SHARES_TTL_MS);
+    expect((await gainersShares(["AAA"])).get("AAA")).toBe(1e6);
+    expect(update).toHaveBeenCalledTimes(2);
   });
   it("asks again after a day, and a missing count after an hour", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-11-11T14:00:00Z") });

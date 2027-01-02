@@ -1,3 +1,4 @@
+import { createChatAdminClient } from "@/lib/chatAdmin";
 import { polygonFetch } from "@/lib/polygon-api";
 
 // #442 Gainers Table: shares outstanding for each ticker, from Polygon's ticker details
@@ -43,6 +44,13 @@ let running = 0;
 const fresh = (entry: Entry | undefined, now: number) =>
   !!entry && now - entry.at < (entry.shares === null ? SHARES_MISSING_TTL_MS : SHARES_TTL_MS);
 
+async function saveShares(ticker: string, shares: number, at: number) {
+  // An update cannot create a facts row for a ticker from another feed.
+  await createChatAdminClient()?.from("chat_gainers_facts")
+    .update({ shares_outstanding: shares, shares_checked_at: new Date(at).toISOString() })
+    .eq("ticker", ticker);
+}
+
 async function readOne(ticker: string) {
   let shares: number | null = null;
   try {
@@ -53,7 +61,10 @@ async function readOne(ticker: string) {
   } catch {
     // No key, Polygon down or no such ticker: "—" until it is asked again.
   }
-  cache.set(ticker, { at: Date.now(), shares });
+  const at = Date.now();
+  cache.set(ticker, { at, shares });
+  // In-flight deduplication and the positive cache TTL limit writes to one per 24 hours.
+  if (shares !== null) void saveShares(ticker, shares, at).catch(() => {});
 }
 
 const waiters = new Map<string, () => void>();
@@ -104,7 +115,7 @@ export function resetGainersShares() {
   running = 0;
 }
 
-/** Chart reads must never enqueue a ticker details request. */
+/** Check memory without starting a ticker details request. */
 export function cachedGainersShares(ticker: string) {
   const entry = cache.get(ticker);
   return fresh(entry, Date.now()) ? entry?.shares ?? null : null;

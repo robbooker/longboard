@@ -4,13 +4,13 @@ import { chartFacts, type StoredFacts } from "@/lib/chatGainersFacts";
 import { GET } from "@/app/api/chat/gainers/facts/one/route";
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), room: vi.fn(), db: vi.fn(), today: vi.fn(), shares: vi.fn(), snapshot: vi.fn(),
+  auth: vi.fn(), room: vi.fn(), db: vi.fn(), today: vi.fn(), shares: vi.fn(), refresh: vi.fn(), snapshot: vi.fn(),
 }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mocks.auth }));
 vi.mock("@/lib/chatAccess", () => ({ canAccessChatRoom: mocks.room }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: mocks.db }));
 vi.mock("@/lib/chatGainersTableShared", () => ({ savedGainersRow: mocks.today }));
-vi.mock("@/lib/marketShares", () => ({ cachedGainersShares: mocks.shares }));
+vi.mock("@/lib/marketShares", () => ({ cachedGainersShares: mocks.shares, gainersShares: mocks.refresh }));
 vi.mock("@/lib/marketQuotes", () => ({ cachedGainersSnapshot: mocks.snapshot }));
 
 const empty: StoredFacts = {
@@ -36,7 +36,7 @@ describe("chart facts display", () => {
   });
 });
 
-const read = (symbol: string) => GET(new NextRequest(`http://localhost/api/chat/gainers/facts/one?symbol=${encodeURIComponent(symbol)}&price=3`));
+const read = (symbol: string, price = "3") => GET(new NextRequest(`http://localhost/api/chat/gainers/facts/one?symbol=${encodeURIComponent(symbol)}&price=${encodeURIComponent(price)}`));
 const maybeSingle = vi.fn();
 const eq = vi.fn(() => ({ maybeSingle }));
 const from = vi.fn(() => ({ select: () => ({ eq }) }));
@@ -48,6 +48,7 @@ describe("single chart facts route", () => {
     mocks.db.mockReturnValue({ from });
     mocks.today.mockResolvedValue(undefined);
     mocks.shares.mockReturnValue(5000000);
+    mocks.refresh.mockResolvedValue(new Map([["TEST", 6000000]]));
     maybeSingle.mockResolvedValue({ data: null, error: null });
   });
   it("checks sign-in and room access before reading", async () => {
@@ -64,11 +65,11 @@ describe("single chart facts route", () => {
     expect((await read(symbol)).status).toBe(400);
     expect(mocks.db).not.toHaveBeenCalled();
   });
-  it("uses only the table price for today's row", async () => {
+  it("prefers the table price, else the chart price, for today's row", async () => {
     mocks.today.mockResolvedValue(saved);
     mocks.snapshot.mockReturnValueOnce({ quote: { price: 2 } });
     expect(await (await read("TEST")).json()).toEqual({ ...display, marketCap: "$10M" });
-    expect(await (await read("TEST")).json()).toEqual({ ...display, marketCap: null });
+    expect(await (await read("TEST")).json()).toEqual({ ...display, marketCap: "$15M" });
     expect(from).not.toHaveBeenCalled();
   });
   it("uses chart price for stored facts and returns only display fields", async () => {
@@ -81,6 +82,42 @@ describe("single chart facts route", () => {
   });
   it("returns nothing without stored facts even with cached shares", async () => {
     expect(await (await read("TEST")).json()).toBeNull();
-    expect(mocks.shares).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+  it.each([true, false])("uses fresh stored shares on a cold server (on table: %s)", async (onTable) => {
+    mocks.shares.mockReturnValue(null);
+    if (onTable) {
+      mocks.today.mockResolvedValue(saved);
+      mocks.snapshot.mockReturnValueOnce({ quote: { price: 2 } });
+    }
+    const data = { ...saved, shares_outstanding: "4000000", shares_checked_at: new Date().toISOString() };
+    maybeSingle.mockResolvedValue({ data, error: null });
+    expect(await (await read("TEST")).json()).toEqual({ ...display, marketCap: onTable ? "$8M" : "$12M" });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+  it.each([null, 4000000])("refreshes missing or week-old shares (%s) once", async (count) => {
+    mocks.shares.mockReturnValue(null);
+    const data = { ...saved, shares_outstanding: count, shares_checked_at: new Date(Date.now() - 8 * 86400000).toISOString() };
+    maybeSingle.mockResolvedValue({ data, error: null });
+    expect(await (await read("TEST")).json()).toEqual({ ...display, marketCap: "$18M" });
+    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith(["TEST"]);
+  });
+  it("keeps the last count when a refresh times out", async () => {
+    mocks.shares.mockReturnValue(null);
+    mocks.refresh.mockResolvedValue(new Map([["TEST", null]]));
+    maybeSingle.mockResolvedValue({ data: { ...saved, shares_outstanding: 4000000, shares_checked_at: null }, error: null });
+    expect(await (await read("TEST")).json()).toEqual({ ...display, marketCap: "$12M" });
+  });
+  it("never refreshes an unknown ticker, even with an alert today", async () => {
+    mocks.shares.mockReturnValue(null);
+    expect(await (await read("TEST")).json()).toBeNull();
+    mocks.today.mockResolvedValue(saved);
+    mocks.snapshot.mockReturnValueOnce({ quote: { price: 2 } });
+    expect(await (await read("TEST")).json()).toEqual({ ...display, marketCap: null });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+  it.each(["", "0", "-1", "NaN", "Infinity", "1000000", "1e9"])("ignores bad price %s", async (price) => {
+    maybeSingle.mockResolvedValue({ data: saved, error: null });
+    expect(await (await read("TEST", price)).json()).toEqual({ ...display, marketCap: null });
   });
 });
