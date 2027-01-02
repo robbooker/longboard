@@ -2786,7 +2786,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="linden"] :is(.composer, .nameInput) { border-radius: 6px; }
 :is(.page, .themeScope)[data-theme="linden"] :is(.composer, .nameInput):focus-visible { outline: 0; border-color: var(--chat-palm-fill); box-shadow: 0 0 0 4px rgba(75, 95, 230, 0.22); }
 
-.page[data-theme="linden"] .lindenDesktop { display: flex; padding: 0 2px; }
+.page[data-theme="linden"] .lindenDesktop { display: flex; padding: 0 2px 10px; }
 @media (max-width: 40rem) and (pointer: coarse) {
   .page[data-theme="linden"] .shell[data-phone-start="list"] .lindenDesktop { display: none; }
 }
