@@ -22,7 +22,7 @@ type Invite = {
   created_at: string;
   accepted_at: string | null;
   revoked_at: string | null;
-  status: "pending" | "accepted" | "revoked";
+  status: "pending" | "accepted" | "revoked" | "expired";
 };
 
 type InviteLinkNotice = {
@@ -193,6 +193,7 @@ export default function AdminClient({
         return;
       }
       setBulkInviteResults(data.results ?? []);
+      if (data.skipped) setInviteError(`Skipped ${data.skipped} privileged account(s).`);
       await fetchAll();
     } catch (err) {
       setInviteError(err instanceof Error ? err.message : "Bulk reset failed");
@@ -744,7 +745,7 @@ function SignupStatusPill({ status }: { status: "pending" | "invited" | "rejecte
   );
 }
 
-function StatusPill({ status }: { status: "pending" | "accepted" | "revoked" }) {
+function StatusPill({ status }: { status: Invite["status"] }) {
   const color =
     status === "accepted" ? "var(--accent)" :
     status === "revoked" ? "var(--danger)" :

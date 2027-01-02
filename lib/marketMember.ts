@@ -18,11 +18,11 @@ import { ENTITLEMENTS } from "@/lib/memberAccess";
 /** Entitlements that are handed out freely and so do not make someone a member here. */
 const OPEN_DOOR_KEYS: readonly string[] = [ENTITLEMENTS.publicWebinar];
 
-export type MarketMemberResult = { ok: true; id: string; via: "longboard" | "chat" } | { ok: false; status: 401 | 403 | 503; error: string };
+export type MarketMemberResult = { ok: true; id: string; via: "longboard"; role: "user" | "admin" } | { ok: true; id: string; via: "chat" } | { ok: false; status: 401 | 403 | 503; error: string };
 
 export async function requireMarketMember(req?: NextRequest): Promise<MarketMemberResult> {
   const longboard = await getCurrentUser(req);
-  if (longboard.ok) return { ok: true, id: longboard.user.id, via: "longboard" };
+  if (longboard.ok) return { ok: true, id: longboard.user.id, via: "longboard", role: longboard.user.role };
 
   const chat = await requireChatUser(req);
   if (!chat.ok) {

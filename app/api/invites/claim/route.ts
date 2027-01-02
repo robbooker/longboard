@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { hashInviteToken } from "@/lib/invites";
+import { hashInviteToken, inviteCutoff, inviteRecipient } from "@/lib/invites";
 import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
@@ -60,64 +60,80 @@ export async function POST(req: NextRequest) {
   const admin = adminClient();
   const tokenHash = hashInviteToken(token);
 
+  // Read the link first and check its age here, then take it in one conditional write. The write
+  // names the same link (its hash changes on every reset), so two requests cannot both take it.
+  const { data: found, error: findErr } = await admin
+    .from("invites")
+    .select("id, invite_token_created_at, created_at")
+    .eq("invite_token_hash", tokenHash)
+    .is("accepted_at", null)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (findErr) {
+    return NextResponse.json(plainErrorBody("invites/claim", "invite_lookup_failed", findErr), { status: 500 });
+  }
+  const issued = found ? Date.parse(String(found.invite_token_created_at ?? found.created_at)) : NaN;
+  const current = found?.invite_token_created_at == null ? issued >= inviteCutoff() : issued > inviteCutoff();
+  if (!found || !current) {
+    return NextResponse.json({ error: "invite_not_available" }, { status: 404 });
+  }
+  const acceptedAt = new Date().toISOString();
   const { data: invite, error: inviteErr } = await admin
     .from("invites")
-    .select("id, email, accepted_at, revoked_at, status")
+    .update({ accepted_at: acceptedAt, invite_token_hash: null })
+    .eq("id", found.id)
     .eq("invite_token_hash", tokenHash)
+    .is("accepted_at", null)
+    .is("revoked_at", null)
+    .select("id, email")
     .maybeSingle();
 
   if (inviteErr) {
     return NextResponse.json(plainErrorBody("invites/claim", "invite_lookup_failed", inviteErr), { status: 500 });
   }
-  if (!invite || invite.revoked_at || invite.accepted_at) {
+  if (!invite) {
     return NextResponse.json({ error: "invite_not_available" }, { status: 404 });
   }
 
   const email = String(invite.email).trim().toLowerCase();
-  const { data: profileRows, error: profileErr } = await admin
-    .from("profiles")
-    .select("id")
-    .eq("email", email)
-    .order("created_at", { ascending: false })
-    .limit(1);
-
-  if (profileErr) {
-    return NextResponse.json(plainErrorBody("invites/claim", "profile_lookup_failed", profileErr), { status: 500 });
-  }
-
-  const existingUserId = profileRows?.[0]?.id as string | undefined;
-  let userId = existingUserId;
-
-  if (userId) {
-    const { error: updateUserErr } = await admin.auth.admin.updateUserById(userId, {
-      password,
-      email_confirm: true,
-    });
-    if (updateUserErr) {
-      return NextResponse.json(accountErrorBody("user_update_failed", updateUserErr), { status: 500 });
+  let completed = false;
+  let failure = "profile_lookup_failed";
+  try {
+    const recipient = await inviteRecipient(admin, email);
+    if (recipient.error) {
+      return NextResponse.json(plainErrorBody("invites/claim", failure, recipient.error), { status: 500 });
     }
-  } else {
-    const { data: created, error: createUserErr } = await admin.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-    });
-    if (createUserErr || !created.user?.id) {
-      return NextResponse.json(accountErrorBody("user_create_failed", createUserErr ?? "No user returned"), { status: 500 });
+    if (recipient.privileged) {
+      return NextResponse.json({ error: "invite_not_available" }, { status: 404 });
     }
-    userId = created.user.id;
+
+    let userId = recipient.userId;
+    failure = userId ? "user_update_failed" : "user_create_failed";
+    const attributes = { password, email_confirm: true };
+    if (userId) {
+      const { error } = await admin.auth.admin.updateUserById(userId, attributes);
+      if (error) return NextResponse.json(accountErrorBody(failure, error), { status: 500 });
+    } else {
+      const { data, error } = await admin.auth.admin.createUser({ email, ...attributes });
+      if (error || !data?.user?.id) {
+        return NextResponse.json(accountErrorBody(failure, error ?? "No user returned"), { status: 500 });
+      }
+      userId = data.user.id;
+    }
+    completed = true;
+    return NextResponse.json({ email, userId });
+  } catch (error) {
+    return NextResponse.json(accountErrorBody(failure, error), { status: 500 });
+  } finally {
+    if (!completed) {
+      const { error } = await admin
+        .from("invites")
+        .update({ accepted_at: null, invite_token_hash: tokenHash })
+        .eq("id", invite.id)
+        .eq("accepted_at", acceptedAt)
+        .is("invite_token_hash", null)
+        .is("revoked_at", null);
+      if (error) plainErrorBody("invites/claim", "invite_restore_failed", error);
+    }
   }
-
-  const { error: acceptErr } = await admin
-    .from("invites")
-    .update({ accepted_at: new Date().toISOString(), invite_token_hash: null })
-    .eq("id", invite.id)
-    .is("accepted_at", null)
-    .is("revoked_at", null);
-
-  if (acceptErr) {
-    return NextResponse.json(plainErrorBody("invites/claim", "invite_accept_failed", acceptErr), { status: 500 });
-  }
-
-  return NextResponse.json({ email, userId });
 }

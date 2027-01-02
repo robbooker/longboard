@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
-import { createInviteLink } from "@/lib/invites";
+import { createInviteLink, inviteRecipient } from "@/lib/invites";
 import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
@@ -60,8 +60,18 @@ export async function POST(req: NextRequest) {
 
   const admin = adminClient();
   const results = [];
+  let skipped = 0;
 
   for (const email of emails) {
+    const recipient = await inviteRecipient(admin, email);
+    if (recipient.error) {
+      results.push({ email, ok: false, ...plainErrorOnly("admin/invites/bulk-reset", "profile_lookup_failed", recipient.error) });
+      continue;
+    }
+    if (recipient.privileged) {
+      skipped++;
+      continue;
+    }
     const inviteLink = createInviteLink();
     const tokenPatch = {
       accepted_at: null,
@@ -118,5 +128,5 @@ export async function POST(req: NextRequest) {
       : { email, ok: true, invite: invite as InviteRow, invite_link: inviteLink.url, reset: false });
   }
 
-  return NextResponse.json({ results });
+  return NextResponse.json({ results, skipped });
 }
