@@ -13,7 +13,7 @@ it("keeps the nearest four within the price pane, including its edges", () => {
 });
 
 it("uses short labels and leaves out missing amounts", () => {
-  expect(flagLabels.atm).toBe("Can sell shares any day");
+  expect(flagLabels.atm).toBe("Share issuance program filed");
   expect(warrantLabel(warrant)).toBe("Warrants 2.10 · 4.2M");
   expect(warrantLabel({ ...warrant, shares: null })).toBe("Warrants 2.10");
   expect(dealLabel(deal)).toBe("Offering · Dec 3 · $1.50");

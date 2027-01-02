@@ -51,6 +51,23 @@ describe("single chart facts route", () => {
     mocks.refresh.mockResolvedValue(new Map([["TEST", 6000000]]));
     maybeSingle.mockResolvedValue({ data: null, error: null });
   });
+  it.each([["admins", false, false], ["admins", true, true], ["all", false, true]] as const)("dilution audience %s, admin %s", async (audience, admin, allowed) => {
+    vi.stubEnv("GAINERS_DILUTION", "1");
+    vi.stubEnv("SEC_USER_AGENT", "Test reader");
+    vi.stubEnv("GAINERS_DILUTION_AUDIENCE", audience);
+    try {
+      mocks.auth.mockResolvedValue({ ok: true, access: { admin } });
+      mocks.today.mockResolvedValue(saved);
+      const view = { asOf: "2026-12-30", flags: [], deals: [], warrants: [] };
+      maybeSingle.mockResolvedValue({ data: { status: "ok", view }, error: null });
+      const answer = await (await read("TEST")).json();
+      if (allowed) expect(answer.dilution).toEqual(view);
+      else expect(answer).not.toHaveProperty("dilution");
+      expect(from).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("checks sign-in and room access before reading", async () => {
     mocks.auth.mockResolvedValueOnce({ ok: false, status: 401, error: "signed_out" });
     expect((await read("TEST")).status).toBe(401);

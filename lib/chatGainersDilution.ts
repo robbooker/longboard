@@ -1,18 +1,18 @@
 export const flagLabels = {
-  atm: "Can sell shares any day",
-  shelf: "Cleared to sell more shares",
-  equityLine: "Can sell shares to an investor",
-  resale: "Holders cleared to sell",
+  atm: "Share issuance program filed",
+  shelf: "More shares registered",
+  equityLine: "Investor funding agreement filed",
+  resale: "Existing shares registered",
   floatingConvert: "Notes convert at a discount",
-  goingConcern: "Says it may run out of money",
+  goingConcern: "Reported cash concerns",
   listingNotice: "Listing may be at risk",
-  shareIncreaseVote: "Vote to allow more shares",
+  shareIncreaseVote: "Share increase or split vote",
   newOffering: "New offering filed",
 } as const;
 
 type Filing = { filed: string; url: string };
-type Warrant = Filing & { strike: number; shares: number | null; expires: string | null; prefunded?: boolean };
-type Deal = { date: string; kind: string; price: number | null; shares: number | null; url: string };
+type Warrant = Filing & { unadjusted?: boolean; strike: number; shares: number | null; expires: string | null; prefunded?: boolean };
+type Deal = { unadjusted?: boolean; date: string; kind: string; price: number | null; shares: number | null; url: string };
 
 export type DilutionView = {
   asOf: string;
@@ -36,6 +36,7 @@ export function dealLabel(deal: Deal) {
 // Use the chart's price transform so these never widen the scale.
 export function visibleStrikes(warrants: Warrant[], current: number, toY: (price: number) => number | null, top: number, bottom: number) {
   return warrants.flatMap((warrant) => {
+    if (warrant.unadjusted) return [];
     const y = toY(warrant.strike);
     return y !== null && y >= top && y <= bottom ? [{ warrant, y }] : [];
   }).sort((a, b) => Math.abs(a.warrant.strike - current) - Math.abs(b.warrant.strike - current)).slice(0, 4);
@@ -44,4 +45,9 @@ export function visibleStrikes(warrants: Warrant[], current: number, toY: (price
 // Keys use the same day number as easternDay. A gap between sessions has no marker.
 export function dealPositions(deals: Deal[], visibleDays: Map<number, number>) {
   return deals.map(({ date }) => visibleDays.get(Date.parse(date) / 86400000));
+}
+
+export function secUrl(url: unknown): url is string {
+  if (typeof url !== "string" || !url.startsWith("https://www.sec.gov/") || /[\s\\]/.test(url)) return false;
+  try { return new URL(url).origin === "https://www.sec.gov"; } catch { return false; }
 }

@@ -4,7 +4,6 @@ import { useChatIdentity } from "../ChatUpdates";
 import { account, needsRead, readAlerts } from "./alertStore";
 import { CardPlace } from "../cards/cardPlace";
 import { Divider, keptShare } from "./Divider";
-import type { CompanyData } from "./CompanyFacts";
 import Pane, { chosenSymbols, type Asked } from "./Pane";
 import { keptWatch } from "@/lib/liveChart/watchlist";
 import { Watchlist } from "./Watchlist";
@@ -24,7 +23,7 @@ function splitPlaces(): Record<string, boolean> {
 }
 
 /** The live chart: one stock, or two side by side, with a watchlist at the lower left that opens its stocks in the chart used last. */
-export default function LiveChart({ visible = true, companies }: { visible?: boolean; companies?: Record<string, CompanyData> }) {
+export default function LiveChart({ visible = true }: { visible?: boolean }) {
   const place = useContext(CardPlace), second = `${place}:2`;
   const room = useRef<HTMLDivElement>(null);
   const me = useChatIdentity()?.accountId;
@@ -108,7 +107,6 @@ export default function LiveChart({ visible = true, companies }: { visible?: boo
         {i === 1 && <Divider charts={room} place={place} share={share} change={setShare} />}
         <div className={s.pane} data-active={(two && at === i) || undefined} onPointerDownCapture={() => setActive(i as 0 | 1)} onFocusCapture={() => setActive(i as 0 | 1)}>
           <Pane
-            companies={companies}
             visible={visible} place={one} asked={asked?.place === one ? asked : null}
             // The second chart opens on a stock from the watchlist that is not on show already.
             first={i ? () => chosenSymbols()[second] ?? keptWatch().symbols.find((symbol) => symbol !== symbols[place]) : undefined}

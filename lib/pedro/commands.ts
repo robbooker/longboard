@@ -996,12 +996,13 @@ function compactJson(value: unknown, maxLength = 16000): string {
   return text.length <= maxLength ? text : `${text.slice(0, maxLength)}\n...truncated...`;
 }
 
-async function askOpenAI(input: string, instructions = SYSTEM_PROMPT): Promise<string | null> {
+async function askOpenAI(input: string, instructions = SYSTEM_PROMPT, signal?: AbortSignal): Promise<string | null> {
   const key = process.env.OPENAI_API_KEY;
   if (!key) return null;
 
   const response = await fetch(OPENAI_CHAT_URL, {
     method: "POST",
+    signal,
     cache: "no-store",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -1025,12 +1026,13 @@ async function askOpenAI(input: string, instructions = SYSTEM_PROMPT): Promise<s
   return data.choices?.[0]?.message?.content?.trim() || null;
 }
 
-async function askAnthropic(input: string, instructions = SYSTEM_PROMPT): Promise<string | null> {
+async function askAnthropic(input: string, instructions = SYSTEM_PROMPT, signal?: AbortSignal): Promise<string | null> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return null;
 
   const response = await fetch(ANTHROPIC_MESSAGES_URL, {
     method: "POST",
+    signal,
     cache: "no-store",
     headers: {
       "x-api-key": key,
@@ -1058,7 +1060,7 @@ function hasPedroAiProvider(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
 }
 
-async function askPedroAi(input: string, instructions = SYSTEM_PROMPT): Promise<string | null> {
+export async function askPedroAi(input: string, instructions = SYSTEM_PROMPT, signal?: AbortSignal): Promise<string | null> {
   const providers = [
     { name: "Anthropic", configured: Boolean(process.env.ANTHROPIC_API_KEY), ask: askAnthropic },
     { name: "OpenAI", configured: Boolean(process.env.OPENAI_API_KEY), ask: askOpenAI },
@@ -1068,13 +1070,13 @@ async function askPedroAi(input: string, instructions = SYSTEM_PROMPT): Promise<
   for (const provider of providers) {
     if (!provider.configured) continue;
     try {
-      const text = await provider.ask(input, instructions);
+      const text = await provider.ask(input, instructions, signal);
       if (text) return text;
       failures.push(`${provider.name}: empty response`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       failures.push(`${provider.name}: ${message}`);
-      console.warn(`[pedro] ${provider.name} provider failed; trying fallback`, message);
+      if (!signal) console.warn(`[pedro] ${provider.name} provider failed; trying fallback`, message);
     }
   }
 

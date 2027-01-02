@@ -257,7 +257,8 @@ try {
     const url = new URL(request.url());
     if (url.pathname !== '/api/chat/gainers/facts/one') return request.continue();
     const facts = url.searchParams.get('symbol') === 'ABCD'
-      ? { country: 'Canada', cash: '$8M · 7 mo', marketCap: '$120M', instOwn: '4%', float: '8M', asOf: null }
+      ? { country: 'Canada', cash: '$8M · 7 mo', marketCap: '$120M', instOwn: '4%', float: '8M', asOf: null,
+          dilution: { asOf: '2026-12-01', flags: [{ key: 'shelf', label: 'More shares registered', filed: '2026-12-01', url: 'https://www.sec.gov/Archives/example.htm' }], warrants: [], deals: [] } }
       : null;
     return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(facts) });
   };
@@ -272,6 +273,9 @@ try {
   await shown(page, '312.50').finally(() => clearInterval(both));
   await page.waitForSelector(`${FACTS} dl`);
   assert.match(await page.$eval(FACTS, (e) => e.textContent), /Canada/);
+  const chip = `${CHART} [data-study="dilution"]`;
+  assert.match(await page.$eval(FACTS, e => e.textContent), /Dilution/);
+  await page.waitForSelector(chip);
   await page.click(`${FACTS} [aria-label="Hide facts"]`);
   await page.waitForSelector(`${FACTS} [aria-expanded="false"]`);
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -285,6 +289,7 @@ try {
   await title('DFLI');
   await page.waitForSelector(FACTS, { hidden: true });
   assert.equal(await page.$(FACTS), null, 'no card or chip without stored facts');
+  assert.equal(await page.$(chip), null, 'no dilution chip without a view');
   page.off('request', chartFacts);
   await page.setRequestInterception(false);
   await page.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { CFP, CFP_WORDS, type ChartFacts } from "@/lib/chatGainersFacts";
-import { flagLabels, type DilutionView } from "@/lib/chatGainersDilution";
+import { secUrl, dealLabel, warrantLabel, flagLabels, type DilutionView } from "@/lib/chatGainersDilution";
 import s from "./LiveChart.module.css";
 
 const preference = "liveChart.factsCollapsed";
@@ -14,9 +14,9 @@ function initiallyCollapsed() {
   return window.matchMedia("(max-width: 640px)").matches;
 }
 
-export type CompanyData = { facts?: ChartFacts; dilution?: DilutionView };
+type Answer = ChartFacts & { dilution?: DilutionView | null };
 
-function Flags({ flags }: Pick<DilutionView, "flags">) {
+function Flags({ flags, warrants, deals, asOf }: DilutionView) {
   const [expanded, expand] = useState(false);
   return (
     <div className={s.flags}>
@@ -25,24 +25,28 @@ function Flags({ flags }: Pick<DilutionView, "flags">) {
         <details key={key + url}>
           <summary>{label || flagLabels[key]}</summary>
           {detail && <div>{detail}</div>}
-          <a href={url} target="_blank" rel="noopener noreferrer">Filed {filed} ↗</a>
+          <a href={secUrl(url) ? url : undefined} target="_blank" rel="noopener noreferrer">Filed {filed} ↗</a>
         </details>
       ))}
       {flags.length > 4 && <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
         {expanded ? "Show less" : `+${flags.length - 4} more`}
       </button>}
+      <small>From SEC filings through {asOf}. Filings can lag what has happened since.</small>
+      {warrants.map((w, i) => <a key={"w"+i} href={secUrl(w.url) ? w.url : undefined} target="_blank" rel="noopener noreferrer">
+        {warrantLabel(w)}{w.unadjusted && " before a later split"} ↗
+      </a>)}
+      {deals.map((d, i) => <a key={"d"+i} href={secUrl(d.url) ? d.url : undefined} target="_blank" rel="noopener noreferrer">
+        {dealLabel(d)}{d.unadjusted && " before a later split"} ↗
+      </a>)}
     </div>
   );
 }
 
-type Props = CompanyData & { symbol: string; price: number | null; visible: boolean; empty: boolean };
-
-export default function CompanyFacts({ symbol, price, visible, empty, facts: supplied, dilution }: Props) {
-  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
-  const [answer, setAnswer] = useState<{ symbol: string; facts: ChartFacts } | null>(null);
+export function useCompanyFacts(symbol: string, price: number | null, visible: boolean, empty: boolean) {
+  const [answer, setAnswer] = useState<{ symbol: string; facts: Answer } | null>(null);
   const latest = useRef(price);
   useEffect(() => { latest.current = price; }, [price]);
-  const ready = !supplied && visible && (price !== null || empty);
+  const ready = visible && (price !== null || empty);
   // Asks again the moment a first price arrives, so market cap doesn't wait for the next round.
   const priced = price !== null;
   useEffect(() => {
@@ -57,7 +61,7 @@ export default function CompanyFacts({ symbol, price, visible, empty, facts: sup
         const response = await fetch(`/api/chat/gainers/facts/one?${query}`, { signal, cache: "no-store" });
         // A passing server error keeps the card it has and asks again; only a refusal or "no facts" removes it.
         const failed = !response.ok && response.status >= 500;
-        const facts: ChartFacts | null = response.ok ? await response.json() : null;
+        const facts: Answer | null = response.ok ? await response.json() : null;
         if (signal.aborted) return;
         if (!failed) setAnswer(facts ? { symbol, facts } : null);
         // Sample the latest candle at the table's cadence, never once per tick.
@@ -71,7 +75,12 @@ export default function CompanyFacts({ symbol, price, visible, empty, facts: sup
   }, [symbol, ready, priced]);
 
   // Never another stock's facts over this chart.
-  const facts = supplied ?? (answer?.symbol === symbol ? answer.facts : null);
+  return answer?.symbol === symbol ? answer.facts : null;
+}
+
+export default function CompanyFacts({ symbol, facts }: { symbol: string; facts: Answer | null }) {
+  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
+  const dilution = facts?.dilution;
   if (!facts) return null;
   function toggle() {
     setCollapsed(!collapsed);
@@ -98,7 +107,7 @@ export default function CompanyFacts({ symbol, price, visible, empty, facts: sup
             ))}
           </dl>
           {facts.asOf && <small>as of {facts.asOf}</small>}
-          {!!dilution?.flags.length && <Flags key={symbol} flags={dilution.flags} />}
+          {dilution && <Flags key={symbol} {...dilution} />}
         </div>
       )}
     </div>

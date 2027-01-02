@@ -100,6 +100,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/gainers-dilution",
+      "schedule": "*/5 0,8-23 * * 1-6"
+    },
+    {
       "path": "/api/cron/gainers-lookup",
       "schedule": "* 0,8-23 * * 1-6"
     },

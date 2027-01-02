@@ -49,6 +49,7 @@ export type Scene = {
   edge: () => 0 | 1 | 2;
   /** The newest value of each line, tagged beside the price numbers, and the heights that other tags cover there. */
   tags: () => { values: { y: number; value: number; color: Rgb; plain?: boolean }[]; price: number | null; taken: [number, number][] };
+  strikeLabels?: (labels: Map<number, { top: number; height: number; width: number }>) => void;
   placed: (at: Placed) => void;
 };
 type Data = PaneRendererCustomData<Time, Item>;
@@ -199,7 +200,7 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       pivot: scene.pivot === null ? null : toY(scene.pivot),
       space: barSpacing, width: W / rx, height: H / ry,
     });
-    if (!visibleRange || visibleRange.to <= visibleRange.from) return;
+    if (!visibleRange || visibleRange.to <= visibleRange.from) { scene.strikeLabels?.(new Map()); return; }
     const { from, to } = visibleRange;
     const { on } = scene;
     const { up, down, text, back, muted, sma, daily, vwap, ema, breach, deep, day } = scene.colors;
@@ -502,6 +503,7 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
       ctx.strokeStyle = rgba(breach, 0.85);
       ctx.setLineDash([5 * rx, 4 * rx]);
       const right = W - 7 * rx, gap = (scene.fontSize + 5) * ry;
+      const links = new Map<number, { top: number; height: number; width: number }>();
       const labels: number[] = [];
       for (const { warrant, y } of strikes) {
         const line = y * ry;
@@ -516,12 +518,14 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
           const offset = Math.ceil(step / 2) * gap * (step % 2 ? 1 : -1);
           center = Math.max(ceiling + gap / 2, Math.min(ground - gap / 2, line - gap / 2 + offset));
         }
+        links.set(dilution.warrants.indexOf(warrant), { top: (center - gap / 2) / ry, height: gap / ry, width: width / rx });
         labels.push(center);
         ctx.fillStyle = rgba(back, 0.94);
         ctx.fillRect(right - width, center - gap / 2, width + 3 * rx, gap);
         ctx.fillStyle = rgba(breach);
         ctx.fillText(text, right, center);
       }
+      scene.strikeLabels?.(links);
       ctx.restore();
     }
 

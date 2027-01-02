@@ -66,6 +66,8 @@
         "app/api/chat/gainers/**",
         "app/api/chat/balloons/**",
         "app/api/cron/gainers-lookup/**",
+        "app/api/cron/gainers-dilution/**",
+        "lib/gainersDilution/**",
         "scripts/gainers/**",
         "scripts/gainers-daily/**",
         "scripts/gainers-lookup/**"
