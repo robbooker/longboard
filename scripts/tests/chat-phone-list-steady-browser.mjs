@@ -197,6 +197,11 @@ try {
     const onPhone = await measure(phoneView, { slow: 1 }), onComputer = await measure(wide, { slow: 1 });
     for (const [where, run] of [['phone', onPhone], ['computer', onComputer]]) {
       assert.equal(await run.page.$eval(NAV, (nav) => nav.closest('[data-theme]').dataset.theme), theme, `${where}: the ${theme} theme is on`);
+      if (theme === 'linden') {
+        const logo = where === 'phone' ? 'h1 a[href="/chat"]' : 'a[href="/chat"]';
+        assert.equal(await run.page.$eval(`${NAV} ${logo}`, a => a.textContent.trim()), 'Booker App');
+        if (where === 'phone') assert.equal(run.seen.first.title, 'Booker App');
+      }
       assert.equal(run.seen.first.scripted, false, `${theme}, ${where}: the first drawing measured is the server's`);
       assert.deepEqual(run.seen.first.look, run.seen.settled, `${theme}, ${where}: the first drawing has the look the page settles on`);
       assert.deepEqual(moved(run.seen), [], `${theme}, ${where}: no row moves`);

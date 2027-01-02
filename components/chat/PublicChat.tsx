@@ -3386,6 +3386,7 @@ function PublicChatContent({
             overlayOpen={mobileReplies && mobileNavOpen && !phone}
           >
           <RoomNav
+            linden={theme === "linden"}
             juniper={juniper}
             layout={juniper ? chatLayoutOf(theme) : null}
             onlineRows={onlineRows}
