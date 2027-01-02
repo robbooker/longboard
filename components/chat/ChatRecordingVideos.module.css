@@ -20,16 +20,19 @@
 
 /* Keep the caption beside the play mark even in narrow reply threads. */
 .card[data-compact] { width: min(360px, 100%); background: var(--chat-panel); }
+/* Before play the preview is a short strip; it grows to the 16:9 player on play. */
+.card[data-compact]:not([data-playing]) { aspect-ratio: auto; height: calc(72px * var(--chat-text-scale, 1)); }
 .card[data-compact] .still {
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 5%;
-  padding: 0 6%;
+  gap: 12px;
+  padding: 0 14px;
   background: var(--chat-panel-raised);
   color: var(--chat-text);
 }
-.card[data-compact] .play { width: 44px; height: 44px; background: var(--chat-palm-soft); box-shadow: inset 0 0 0 2px currentColor; }
+.card[data-compact] .play { width: 40px; height: 40px; background: var(--chat-palm-soft); box-shadow: inset 0 0 0 2px currentColor; }
 .card[data-compact] .play::before { margin-left: 4px; border-width: 8px 0 8px 14px; border-left-color: currentColor; }
 .card[data-compact] .still:hover .play { background: var(--chat-text); color: var(--chat-panel); }
 .card[data-compact] .caption { position: static; width: 100%; padding: 0; background: none; }
 .card[data-compact] .label { text-transform: none; }
+.card[data-compact] .title { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
 @media (max-width: 640px) { .card[data-compact] { width: 100%; } }

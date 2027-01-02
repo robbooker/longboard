@@ -117,7 +117,7 @@ try{
  const preview=other.cards[0];
  assert.equal(preview.button,`Play YouTube video: Watch this one ${stamp}`);
  assert.equal(preview.text,`YouTubeWatch this one ${stamp}`);
- assert.ok(preview.width>0 && preview.width<=360 && Math.abs(preview.height-preview.width*9/16)<2);
+ assert.ok(preview.width>0 && preview.width<=360 && Math.abs(preview.height-72)<2,'a short strip before play');
  assert.deepEqual(other.thirdParty,[]);
  assert.deepEqual(other.links,[ytLink,loomLink]);
  const syPlain=await state(member,await row(member,syPlainBody));assert.deepEqual(syPlain.cards,[],'no StreamYard card outside the recordings rooms');assert.deepEqual(syPlain.links,[syLink,'https://streamyard.com/pricing']);
