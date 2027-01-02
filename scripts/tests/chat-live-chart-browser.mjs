@@ -252,6 +252,17 @@ try {
   await change('zzzz');
   await page.waitForFunction((s) => /No prices for ZZZZ/.test(document.querySelector(s).textContent), {}, CHART);
   assert.equal(await page.$eval(`${CHART} [data-part="price"]`, (e) => e.checkVisibility()), false, 'no price mark left from the stock before');
+  await page.setRequestInterception(true);
+  const chartFacts = (request) => {
+    const url = new URL(request.url());
+    if (url.pathname !== '/api/chat/gainers/facts/one') return request.continue();
+    const facts = url.searchParams.get('symbol') === 'ABCD'
+      ? { country: 'Canada', cash: '$8M · 7 mo', marketCap: '$120M', instOwn: '4%', float: '8M', asOf: null }
+      : null;
+    return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(facts) });
+  };
+  page.on('request', chartFacts);
+  const FACTS = `${CHART} [data-chart-facts]`;
   await change('abcd');
   await title('ABCD');
   await page.waitForFunction((s) => Number(document.querySelector(`${s} [data-live-price]`)?.textContent) > 200, {}, CHART);
@@ -259,9 +270,23 @@ try {
   let on = MINUTE;
   const both = setInterval(() => { price(5, Date.now() + (on += 200)); price(312.5, Date.now() + on, 'ABCD'); }, 200);
   await shown(page, '312.50').finally(() => clearInterval(both));
+  await page.waitForSelector(`${FACTS} dl`);
+  assert.match(await page.$eval(FACTS, (e) => e.textContent), /Canada/);
+  await page.click(`${FACTS} [aria-label="Hide facts"]`);
+  await page.waitForSelector(`${FACTS} [aria-expanded="false"]`);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-live-price]`);
   await title('ABCD');
+  await page.waitForSelector(`${FACTS} [aria-expanded="false"]`);
+  assert.equal(await page.$(`${FACTS} dl`), null, 'facts stay collapsed after reload');
+  await page.click(`${FACTS} button`);
+  await page.waitForSelector(`${FACTS} dl`);
+  await change('dfli');
+  await title('DFLI');
+  await page.waitForSelector(FACTS, { hidden: true });
+  assert.equal(await page.$(FACTS), null, 'no card or chip without stored facts');
+  page.off('request', chartFacts);
+  await page.setRequestInterception(false);
   await page.goto(`${base}/chat?page=live-chart`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${CHART} [data-live-price]`);
   await title('DFLI');

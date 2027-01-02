@@ -103,3 +103,9 @@ export function resetGainersShares() {
   queue.length = 0;
   running = 0;
 }
+
+/** Chart reads must never enqueue a ticker details request. */
+export function cachedGainersShares(ticker: string) {
+  const entry = cache.get(ticker);
+  return fresh(entry, Date.now()) ? entry?.shares ?? null : null;
+}

@@ -114,3 +114,9 @@ export function resetGainersTableShare() {
   tableShare.clear();
   rowsShare.clear();
 }
+
+/** Read the database rows alone. Building the full table can start external lookups. */
+export async function savedGainersRow(db: RpcClient, day: string, ticker: string) {
+  const rows = rowsShare.peek(day)?.value ?? await readRows(db, day);
+  return (rows as GainersTableDbRow[] | null)?.find((row) => row.ticker === ticker);
+}

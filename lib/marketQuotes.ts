@@ -132,3 +132,9 @@ export function resetGainersQuotes() {
   cache.clear();
   pending.clear();
 }
+
+/** Read only the table's existing snapshot, without fetching a quote. */
+export function cachedGainersSnapshot(ticker: string): GainersSnapshot | null {
+  const entry = cache.get(ticker);
+  return entry && Date.now() - entry.at < QUOTE_TTL_MS ? entry : null;
+}

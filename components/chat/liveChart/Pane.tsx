@@ -9,13 +9,14 @@ import { attachCardSwipe } from "../cards/cardStackExtras";
 import { handDrawings, type Drawn } from "./draw";
 import { AlertMenu, Bell, type Menu } from "./AlertMenu";
 import type { AlertHooks, Level } from "./alertLines";
+import CompanyFacts from "./CompanyFacts";
 import Notes, { type Pen } from "./Notes";
 import { pictureOf, pngOf, type Named } from "./picture";
 import { hours, long, MARKS, plushEdge, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
 import s from "./LiveChart.module.css";
 
 /** `counted` is the newest candle with volume: the candle still being made has none until its first minute is finished. */
-type Now = { price: number; sma: number | null; daily: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; before: number | null; rvol: number | null; counted: number; at: number; willy: number | null; dayWilly: number | null };
+type Now = { symbol: string; price: number; sma: number | null; daily: number | null; vwap: number | null; ema: number | null; pivot: number | null; day: number; volume: number; before: number | null; rvol: number | null; counted: number; at: number; willy: number | null; dayWilly: number | null };
 type Shown = Record<Study, boolean>;
 /** The candle being read: under the pointer, or held by a tap or the buttons. */
 type Reading = { candle: Candle; /** The volume of the candle before it. */ before: number | null; held: boolean };
@@ -894,7 +895,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
           if (!kept) keepSymbol(place, symbol);
           kept = true;
           const counted = chart.counted() ?? last;
-          const next: Now = { price: last.c, sma: last.sma, daily: last.daily, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, before: chart.before(counted), rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
+          const next: Now = { symbol, price: last.c, sma: last.sma, daily: last.daily, vwap: last.vwap, ema: last.ema, pivot: data.history.pivot, day: easternDay(last.t), volume: counted.v, before: chart.before(counted), rvol: counted.rvol, counted: counted.t, at: last.t, willy: last.willy, dayWilly: last.dayWilly };
           setNow((before) => (before && (Object.keys(next) as (keyof Now)[]).every((key) => before[key] === next[key]) ? before : next));
         },
         status: (next) => setStatus((before) => (before.state === next.state && before.at === next.at ? before : next)),
@@ -1030,6 +1031,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
           </ul>
         )}
       </div>
+      <CompanyFacts symbol={symbol} price={now?.symbol === symbol ? now.price : null} visible={visible} empty={!!trouble} />
       {read && (
         <div className={s.card} data-read={read.c >= read.o ? "up" : "down"}>
           <p role="status">

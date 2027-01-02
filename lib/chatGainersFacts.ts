@@ -102,6 +102,15 @@ export function tableRow(row: GainersTableDbRow): GainersTableRow {
     sym: row.ticker,
     lastAlertAt: new Date(row.last_alert_at).toISOString(),
     alerts: row.alerts,
+    lastAfterHours: !!row.last_after_hours,
+    ...storedFacts(row),
+  };
+}
+
+export type StoredFacts = Omit<GainersTableDbRow, "last_alert_at" | "alerts">;
+
+export function storedFacts(row: StoredFacts) {
+  return {
     country: row.country,
     countryChecked: !!row.country_checked_at,
     cashUsd: num(row.cash_usd),
@@ -112,7 +121,6 @@ export function tableRow(row: GainersTableDbRow): GainersTableRow {
     instOwnChecked: !!row.inst_own_checked_at,
     notFound: !!row.not_found,
     factsCheckedAt: row.checked_at ? new Date(row.checked_at).toISOString() : null,
-    lastAfterHours: !!row.last_after_hours,
     floatShares: num(row.float_shares),
   };
 }
@@ -255,7 +263,7 @@ export const CFP_WORDS = "Cash Flow Positive";
 
 /** "$31.5M · 304 mo" (whole months, rounded down, as Rob wrote it), "CFP" or "$850K · CFP" (#394),
  * "—", or "looking up…" until the lookup has been. */
-export function cashLabel(row: GainersTableRow) {
+export function cashLabel(row: Pick<GainersTableRow, "cashFlowPositive" | "cashUsd" | "cashMonthsLeft" | "cashChecked" | "notFound">) {
   if (row.cashFlowPositive) return row.cashUsd !== null ? `${cashAmount(row.cashUsd)} · ${CFP}` : CFP;
   if (row.cashUsd !== null) {
     const months = row.cashMonthsLeft === null ? null : Math.floor(row.cashMonthsLeft);
@@ -457,7 +465,7 @@ export function countryBlock(row: Pick<GainersTableRow, "country" | "countryChec
   return { kind: "country", code, name, red: RED_CODES.has(code) };
 }
 
-export function instOwnLabel(row: GainersTableRow) {
+export function instOwnLabel(row: Pick<GainersTableRow, "instOwnPct" | "instOwnChecked" | "notFound">) {
   if (row.instOwnPct !== null) return `${Number(row.instOwnPct.toFixed(1))}%`;
   return row.instOwnChecked || row.notFound ? NONE : LOOKING_UP;
 }
@@ -769,4 +777,31 @@ export function sortRows(rows: readonly GainersTableRow[], sort: GainersSort): G
             : 1;
     return order * sign || byNewestAlert(a, b);
   });
+}
+
+export type ChartFacts = {
+  country: string | null;
+  cash: string | null;
+  marketCap: string | null;
+  instOwn: string | null;
+  float: string | null;
+  asOf: string | null;
+};
+
+/** Keep table placeholders out of the chart, including rows with only a failed check. */
+export function chartFacts(source: StoredFacts, price: number | null, sharesOutstanding: number | null, today: string): ChartFacts | null {
+  const row = storedFacts(source);
+  const country = countryBlock(row);
+  const present = (label: string) => label === NONE || isLookingUp(label) ? null : label;
+  const values = {
+    country: country?.kind === "country" ? country.name : null,
+    cash: present(cashLabel(row)),
+    marketCap: present(marketCapLabel({ quote: { price, changePct: null, volume: null }, sharesOutstanding })),
+    instOwn: present(instOwnLabel(row)),
+    float: present(floatLabel(row)),
+  };
+  if (!Object.values(values).some(Boolean)) return null;
+  const checked = row.factsCheckedAt ?? source.float_checked_at;
+  const day = checked && easternDay(Date.parse(checked));
+  return { ...values, asOf: day && day < today ? day : null };
 }
