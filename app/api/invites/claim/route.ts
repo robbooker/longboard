@@ -60,15 +60,31 @@ export async function POST(req: NextRequest) {
   const admin = adminClient();
   const tokenHash = hashInviteToken(token);
 
-  const cutoff = new Date(inviteCutoff()).toISOString();
+  // Read the link first and check its age here, then take it in one conditional write. The write
+  // names the same link (its hash changes on every reset), so two requests cannot both take it.
+  const { data: found, error: findErr } = await admin
+    .from("invites")
+    .select("id, invite_token_created_at, created_at")
+    .eq("invite_token_hash", tokenHash)
+    .is("accepted_at", null)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (findErr) {
+    return NextResponse.json(plainErrorBody("invites/claim", "invite_lookup_failed", findErr), { status: 500 });
+  }
+  const issued = found ? Date.parse(String(found.invite_token_created_at ?? found.created_at)) : NaN;
+  const current = found?.invite_token_created_at == null ? issued >= inviteCutoff() : issued > inviteCutoff();
+  if (!found || !current) {
+    return NextResponse.json({ error: "invite_not_available" }, { status: 404 });
+  }
   const acceptedAt = new Date().toISOString();
   const { data: invite, error: inviteErr } = await admin
     .from("invites")
     .update({ accepted_at: acceptedAt, invite_token_hash: null })
+    .eq("id", found.id)
     .eq("invite_token_hash", tokenHash)
     .is("accepted_at", null)
     .is("revoked_at", null)
-    .or(`invite_token_created_at.gt.${cutoff},and(invite_token_created_at.is.null,created_at.gte.${cutoff})`)
     .select("id, email")
     .maybeSingle();
 
