@@ -83,6 +83,9 @@ export function RecordingVideoCard({
         >
           {children ?? (
             <>
+              {/* The compact preview (ordinary rooms) shows YouTube's own still picture. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {compact && video.kind === "youtube" ? <img className={styles.thumb} src={`https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/hqdefault.jpg`} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : null}
               <span className={styles.play} aria-hidden="true" />
               <span className={styles.caption}>
                 <span className={styles.label}>{compact ? "YouTube" : video.label}</span>

@@ -117,11 +117,12 @@ try{
  const preview=other.cards[0];
  assert.equal(preview.button,`Play YouTube video: Watch this one ${stamp}`);
  assert.equal(preview.text,`YouTubeWatch this one ${stamp}`);
- assert.ok(preview.width>0 && preview.width<=360 && Math.abs(preview.height-72)<2,'a short strip before play');
- assert.deepEqual(other.thirdParty,[]);
+ assert.ok(preview.width>0 && preview.width<=360 && Math.abs(preview.height-preview.width*9/16)<2,'a small 16:9 card');
+ // The compact preview shows YouTube's still picture: the one thing asked of YouTube before play.
+ const ytThumb=`https://i.ytimg.com/vi/${YT}/hqdefault.jpg`;assert.deepEqual(other.thirdParty,[ytThumb]);
  assert.deepEqual(other.links,[ytLink,loomLink]);
  const syPlain=await state(member,await row(member,syPlainBody));assert.deepEqual(syPlain.cards,[],'no StreamYard card outside the recordings rooms');assert.deepEqual(syPlain.links,[syLink,'https://streamyard.com/pricing']);
- assert.equal((await member.$$('[data-recording-video]')).length,1);assert.equal(await member.$('iframe'),null);assert.deepEqual(member.videoRequests,[]);
+ assert.equal((await member.$$('[data-recording-video]')).length,1);assert.equal(await member.$('iframe'),null);assert.deepEqual([...new Set(member.videoRequests)],[ytThumb],'only the still picture is requested before play');
  assert.deepEqual(errors,[]);
  console.log('PASS recordings rooms: YouTube, Loom and StreamYard still cards with no player and no video-host request on load, play swaps in the exact player address in the same box, one video at a time, link kept, 390-wide phone layout, one compact YouTube preview in LB.');
 }finally{await browser.close();}
