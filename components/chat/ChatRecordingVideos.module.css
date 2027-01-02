@@ -17,3 +17,19 @@
 .title { overflow: hidden; font-size: calc(14px * var(--chat-text-scale, 1)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 480px) { .play { width: 54px; height: 54px; } .play::before { border-width: 10px 0 10px 17px; margin-left: 5px; } }
 @media (prefers-reduced-motion: reduce) { .play { transition: none; } }
+
+/* Keep the caption beside the play mark even in narrow reply threads. */
+.card[data-compact] { width: min(360px, 100%); background: var(--chat-panel); }
+.card[data-compact] .still {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5%;
+  padding: 0 6%;
+  background: var(--chat-panel-raised);
+  color: var(--chat-text);
+}
+.card[data-compact] .play { width: 44px; height: 44px; background: var(--chat-palm-soft); box-shadow: inset 0 0 0 2px currentColor; }
+.card[data-compact] .play::before { margin-left: 4px; border-width: 8px 0 8px 14px; border-left-color: currentColor; }
+.card[data-compact] .still:hover .play { background: var(--chat-text); color: var(--chat-panel); }
+.card[data-compact] .caption { position: static; width: 100%; padding: 0; background: none; }
+.card[data-compact] .label { text-transform: none; }
+@media (max-width: 640px) { .card[data-compact] { width: 100%; } }

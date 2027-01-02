@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recordingVideoFromUrl, recordingVideosFromText } from "../chatRecordingVideos";
+import { recordingVideoFromUrl, recordingVideosFromText, youtubePreviewsFromText } from "../chatRecordingVideos";
 
 const YT = "5ndWE4BCt_Y";
 const LOOM = "510c0c2e6f3b4ea7b1eb2a81ad460866";
@@ -220,4 +220,37 @@ describe("recordings room videos (#513)", () => {
 
 it.each(["**Morning show https://youtu.be/dQw4w9WgXcQ**", "**Morning show** https://youtu.be/dQw4w9WgXcQ"])("uses styled recording titles and links in %s", body => {
   expect(recordingVideosFromText("lb-recordings", body)[0]).toMatchObject({ title: "Morning show", id: "dQw4w9WgXcQ" });
+});
+
+describe("compact YouTube previews", () => {
+  const youtube = `https://youtu.be/${YT}?t=90`;
+  const loom = `https://www.loom.com/share/${LOOM}`;
+  const streamyard = `https://streamyard.com/${SY}`;
+
+  it("uses only the current line for a title and keeps the start time", () => {
+    expect(youtubePreviewsFromText("main", `Earlier line\nMorning show: ${youtube}`)).toEqual([
+      { ...recordingVideoFromUrl(youtube), title: "Morning show", start: 90 },
+    ]);
+    expect(youtubePreviewsFromText("social", youtube)[0].title).toBe("");
+  });
+
+  it("ignores Loom and StreamYard and counts only distinct YouTube videos toward the limit", () => {
+    expect(youtubePreviewsFromText("main", `${loom} ${streamyard}`)).toEqual([]);
+    const body = [loom, youtube, streamyard, `https://youtube.com/watch?v=${YT}`, "https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb"].join("\n");
+    expect(youtubePreviewsFromText("social", body).map(video => video.id)).toEqual([YT, "aaaaaaaaaaa"]);
+  });
+
+  it("excludes alert rooms", () => {
+    for (const room of ["gainers", "short-selling-news", "options-alerts", "sol-alerts"] as const) {
+      expect(youtubePreviewsFromText(room, youtube), room).toEqual([]);
+    }
+  });
+
+  it("leaves all three full-size cards to the recordings rule", () => {
+    const body = [youtube, loom, streamyard, "https://youtu.be/aaaaaaaaaaa"].join("\n");
+    for (const room of ["lb-recordings", "ss-recordings", "club-recordings", "rockwell-announcements", "ic-announcements"] as const) {
+      expect(youtubePreviewsFromText(room, body), room).toEqual([]);
+      expect(recordingVideosFromText(room, body).map(video => video.kind), room).toEqual(["youtube", "loom", "streamyard"]);
+    }
+  });
 });

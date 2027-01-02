@@ -95,6 +95,19 @@ export const mayHoldRecordingLink = (body: string) => /youtu|loom|streamyard/i.t
  */
 export function recordingVideosFromText(room: ChatRoom, body: string): RecordingVideo[] {
   if (!roomPlaysRecordings(room) || !mayHoldRecordingLink(body)) return [];
+  return videosFromText(body, false);
+}
+
+const NO_PREVIEW_ROOMS = new Set<ChatRoom>(["gainers", "short-selling-news", "options-alerts", "sol-alerts"]);
+
+/** Ordinary messages and replies get only compact YouTube previews. */
+export function youtubePreviewsFromText(room: ChatRoom, body: string): RecordingVideo[] {
+  if (roomPlaysRecordings(room) || NO_PREVIEW_ROOMS.has(room) || !/youtu/i.test(body)) return [];
+  return videosFromText(body, true);
+}
+
+function videosFromText(body: string, youtubeOnly: boolean): RecordingVideo[] {
+  const limit = youtubeOnly ? 2 : RECORDING_VIDEO_LIMIT;
   const videos: RecordingVideo[] = [];
   let line = "";
   for (const part of tokenizeChatMessage(body)) {
@@ -104,10 +117,10 @@ export function recordingVideosFromText(room: ChatRoom, body: string): Recording
       continue;
     }
     const video = recordingVideoFromUrl(part.href);
-    if (video && !videos.some((other) => other.kind === video.kind && other.id === video.id)) {
+    if (video && (!youtubeOnly || video.kind === "youtube") && !videos.some((other) => other.kind === video.kind && other.id === video.id)) {
       const title = line.replace(/[\s:|–—-]+$/, "").trim().slice(0, 140);
       videos.push({ ...video, title });
-      if (videos.length === RECORDING_VIDEO_LIMIT) break;
+      if (videos.length === limit) break;
     }
     line = "";
   }
