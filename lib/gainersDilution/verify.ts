@@ -42,16 +42,20 @@ function supports(key: keyof typeof flagLabels, q: string) {
     case "floatingConvert":
       return /conversion price/i.test(q) && /lowest|VWAP|% of|percent of|discount|variable/i.test(q);
     case "goingConcern":
-      return /going concern|substantial doubt/i.test(q);
+      // "alleviated the substantial doubt" is the opposite of the flag.
+      return /going concern|substantial doubt/i.test(q) && !/alleviat|mitigat|no longer|does not exist|removed|resolved/i.test(q);
     case "listingNotice":
       return (
         /Nasdaq|\bNYSE\b/i.test(q) &&
-        /deficien|minimum bid|delist|non-compliance|noncompliance|not in compliance/i.test(q)
+        /deficien|minimum bid|delist|non-compliance|noncompliance|not in compliance/i.test(q) &&
+        // "regained compliance" is good news, not a notice.
+        !/regain|cured|remedied|no longer|has been resolved|matter is (now )?closed/i.test(q)
       );
     case "resale":
-      return /selling stockholder|selling shareholder|selling securityholder|resale/i.test(q);
+      return /selling (stock|share|security)holders?/i.test(q) || /(regist\w+|prospectus)[^.]{0,80}\bresale\b|\bresale\b[^.]{0,80}(regist\w+|prospectus)/i.test(q);
     case "shareIncreaseVote":
-      return /authorized|reverse stock split|reverse split/i.test(q);
+      // "authorized officer" is not a vote: the word has to be about shares.
+      return /reverse (stock )?split/i.test(q) || /authorized[^.]{0,40}\bshares\b|\bshares\b[^.]{0,40}authorized/i.test(q);
     default:
       return false;
   }

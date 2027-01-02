@@ -353,3 +353,18 @@ it("stops the cron batch at the first blocked ticker", async () => {
     vi.doUnmock("@/lib/chatAdmin");
   }
 });
+
+it.each([
+  ["listingNotice", "Example Corp has regained compliance with the Nasdaq minimum bid price requirement"],
+  ["goingConcern", "The financing alleviated the substantial doubt about the ability of Example Corp to continue"],
+  ["shareIncreaseVote", "The agreement was signed by an authorized officer of Example Corp on that date"],
+  ["resale", "Example Corp described the resale market for its used equipment in this section"],
+])("does not raise %s on wording that means the opposite or something else", (key, q) => {
+  expect(check(q, key).flags).toEqual([]);
+});
+it.each([
+  ["shareIncreaseVote", "Stockholders will vote to increase the authorized shares of common stock of Example Corp"],
+  ["resale", "This prospectus relates to the resale of shares by holders named in this registration statement"],
+])("still raises %s on the real thing", (key, q) => {
+  expect(check(q, key).flags).toHaveLength(1);
+});

@@ -59,7 +59,7 @@ describe("single chart facts route", () => {
       mocks.auth.mockResolvedValue({ ok: true, access: { admin } });
       mocks.today.mockResolvedValue(saved);
       const view = { asOf: "2026-12-30", flags: [], deals: [], warrants: [] };
-      maybeSingle.mockResolvedValueOnce({ data: saved, error: null }).mockResolvedValue({ data: { status: "ok", view }, error: null });
+      maybeSingle.mockResolvedValueOnce({ data: saved, error: null }).mockResolvedValue({ data: { status: "ok", view, checked_at: new Date().toISOString() }, error: null });
       const answer = await (await read("TEST")).json();
       if (allowed) expect(answer.dilution).toEqual(view);
       else expect(answer).not.toHaveProperty("dilution");

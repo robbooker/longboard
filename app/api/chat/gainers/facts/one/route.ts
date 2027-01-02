@@ -40,8 +40,10 @@ export async function GET(request: NextRequest) {
   async function answer(facts: ReturnType<typeof chartFacts>) {
     if (!enabled() || !audience || !db) return json(facts);
     try {
-      const { data, error } = await db.from("chat_gainers_dilution").select("status,view").eq("ticker", ticker).maybeSingle();
-      const dilution = !error && data?.status === "ok" ? data.view : null;
+      const { data, error } = await db.from("chat_gainers_dilution").select("status,view,checked_at").eq("ticker", ticker).maybeSingle();
+      // Only a view checked in the last 8 days is shown: after that nobody has looked for a new filing or a split.
+      const recent = !!data?.checked_at && Date.now() - Date.parse(data.checked_at) < 8 * 86_400_000;
+      const dilution = !error && data?.status === "ok" && recent ? data.view : null;
       return json(facts || dilution ? { ...facts, dilution } : null);
     } catch {
       return json(facts ? { ...facts, dilution: null } : null);

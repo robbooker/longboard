@@ -57,8 +57,10 @@ export async function readTicker(db: SupabaseClient, row: Candidate, today: stri
     const cached = row.splits_checked_at && Date.now() - Date.parse(row.splits_checked_at) < 86400000;
     const splits = cached ? (row.splits ?? null) : await io.splits(ticker).catch(() => null);
     const view = original ? structuredClone(original) : undefined;
-    if (view) adjust(view, splits, today);
-    return { splits, splits_checked_at: cached ? row.splits_checked_at : checked_at, ...(view && { view }) };
+    if (view) adjust(view, splits ?? row.splits ?? null, today);
+    // A failed read is not remembered: the next check asks again instead of hiding the lines for a day.
+    const stamp = cached ? row.splits_checked_at : splits ? checked_at : (row.splits_checked_at ?? null);
+    return { splits: splits ?? row.splits ?? null, splits_checked_at: stamp, ...(view && { view }) };
   }
   try {
     const list = await submissions(ticker, io.read);
