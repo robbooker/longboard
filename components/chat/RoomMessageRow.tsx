@@ -15,7 +15,7 @@ import { PictureName, type PicturePerson } from "./MemberPictureView";
 import BuddyStatus from "./BuddyStatus";
 import ChatMessageBody from "./ChatMessageBody";
 import ChatRecordingVideos from "./ChatRecordingVideos";
-import { recordingVideosFromText } from "@/lib/chatRecordingVideos";
+import { recordingVideosFromText, youtubePreviewsFromText } from "@/lib/chatRecordingVideos";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
 import { ChatAttachments } from "./ChatAttachments";
 import MessageActions from "./MessageActions";
@@ -169,15 +169,13 @@ function RoomMessageRowContent({
   // (inside the text, which wraps around it), and the hidden name line leaves the time out so a
   // screen reader says it once. Gainers is broadcast only: no sending, editing or deleting states.
   const alert = room === "gainers";
-  // #513: in the recordings rooms (only there) a YouTube, Loom or StreamYard link gets a player card.
-  // #524: and the ended live-video notice of a room, once it carries a recording (Longboard Bot's
-  // notice only; nothing else posted in an ordinary room gets a player).
-  // #541: the notice's own card comes first, so its copy in a room that plays recordings (Rockwell
-  // Announcements, Recordings > Booker Stock Club) is titled "Watch the recording" like the notice
-  // itself, not with the whole sentence.
-  const videos = useMemo(() => {
+  // Keep the notice's own title and full-size player, even in ordinary rooms.
+  const { videos, compact } = useMemo(() => {
     const noticed = stageRecordingVideos(original.bot_slug, original.body);
-    return noticed.length ? noticed : recordingVideosFromText(room, original.body);
+    if (noticed.length) return { videos: noticed, compact: false };
+    const recordings = recordingVideosFromText(room, original.body);
+    if (recordings.length) return { videos: recordings, compact: false };
+    return { videos: youtubePreviewsFromText(room, original.body), compact: true };
   }, [room, original.body, original.bot_slug]);
   // #537: only on the room's own notice. A Webinars notice's copy in another room names Webinars,
   // not this room: its recording is added in Webinars, and the copy follows.
@@ -562,7 +560,7 @@ function RoomMessageRowContent({
       )}
       {!message.deleted_at && (
         <>
-          {videos.length > 0 && <PanelErrorBoundary name="Recording videos" detail={message.id} variant="inline" label="This video"><ChatRecordingVideos videos={videos} /></PanelErrorBoundary>}
+          {videos.length > 0 && <PanelErrorBoundary name="Recording videos" detail={message.id} variant="inline" label="This video"><ChatRecordingVideos videos={videos} compact={compact} /></PanelErrorBoundary>}
           {endedNotice && <PanelErrorBoundary name="Stage recording control" detail={message.id} variant="inline" label="This card"><StageRecordingControl room={room} messageId={original.id} recordingUrl={endedNotice.recordingUrl} /></PanelErrorBoundary>}
           {endedNotice && <PanelErrorBoundary name="Stage who watched" detail={message.id} variant="inline" label="This card"><StageWhoWatchedNotice room={room} messageId={original.id} /></PanelErrorBoundary>}
           <PanelErrorBoundary name="Message attachments" detail={message.id} variant="inline" label="This attachment"><ChatAttachments ids={message.attachment_ids} room={room} media={message.attachment_media} /></PanelErrorBoundary>

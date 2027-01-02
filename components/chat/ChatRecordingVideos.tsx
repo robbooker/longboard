@@ -15,6 +15,7 @@ let stopPlaying: (() => void) | null = null;
  */
 export function RecordingVideoCard({
   video,
+  compact,
   fill,
   children,
   playRequest = 0,
@@ -22,6 +23,7 @@ export function RecordingVideoCard({
   onPlayingChange,
 }: {
   video: RecordingVideo;
+  compact?: boolean;
   fill?: boolean;
   children?: ReactNode;
   playRequest?: number;
@@ -57,6 +59,7 @@ export function RecordingVideoCard({
     <div
       className={styles.card}
       data-recording-video={video.kind}
+      data-compact={compact || undefined}
       data-playing={playing || undefined}
       data-fill={fill || undefined}
     >
@@ -80,9 +83,12 @@ export function RecordingVideoCard({
         >
           {children ?? (
             <>
+              {/* The compact preview (ordinary rooms) shows YouTube's own still picture. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {compact && video.kind === "youtube" ? <img className={styles.thumb} src={`https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/hqdefault.jpg`} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : null}
               <span className={styles.play} aria-hidden="true" />
               <span className={styles.caption}>
-                <span className={styles.label}>{video.label}</span>
+                <span className={styles.label}>{compact ? "YouTube" : video.label}</span>
                 {video.title ? <span className={styles.title}>{video.title}</span> : null}
               </span>
             </>
@@ -93,11 +99,11 @@ export function RecordingVideoCard({
   );
 }
 
-export default function ChatRecordingVideos({ videos }: { videos: RecordingVideo[] }) {
+export default function ChatRecordingVideos({ videos, compact }: { videos: RecordingVideo[]; compact?: boolean }) {
   return (
     <div className={styles.list}>
       {videos.map((video) => (
-        <RecordingVideoCard key={`${video.kind}-${video.id}`} video={video} />
+        <RecordingVideoCard key={`${video.kind}-${video.id}`} video={video} compact={compact} />
       ))}
     </div>
   );

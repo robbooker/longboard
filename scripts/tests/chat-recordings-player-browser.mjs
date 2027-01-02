@@ -34,7 +34,7 @@ const state=(p,id)=>p.evaluate(id=>{const a=document.getElementById(id);return {
 try{
  const admin=await login('alice'),member=await login('bob');
  await send(admin,'lb-recordings',ytBody);await send(admin,'lb-recordings',loomBody);
- // The same links in an ordinary room must stay plain links.
+ // Keep both links in an ordinary room. Only YouTube gets a preview.
  await send(admin,'main',plainBody);
  await send(admin,'lb-recordings',syBody);await send(admin,'lb-recordings',syPagesBody);await send(admin,'main',syPlainBody);
 
@@ -110,12 +110,19 @@ try{
  assert(syPhone.cards[0].frame.h>=200,`StreamYard phone player height ${syPhone.cards[0].frame.h}`);
  for(const width of [320,768,1440]){await member.setViewport({width,height:900});await sleep(150);assert.equal(await member.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`no overflow at ${width}`);}
 
- // Any other room: the same links are links and nothing more.
+ // LB: a single compact YouTube still, with both original links intact.
  member.videoRequests.length=0;await member.setViewport({width:1440,height:1000});await member.goto(`${base}/chat?room=main`);await settle(member);
  const plain=await row(member,plainBody);await sleep(1000);const other=await state(member,plain);
- assert.deepEqual(other.cards,[],'no card outside the recordings rooms');assert.deepEqual(other.links,[ytLink,loomLink]);
+ assert.deepEqual(other.cards.map(c=>c.kind),['youtube']);
+ const preview=other.cards[0];
+ assert.equal(preview.button,`Play YouTube video: Watch this one ${stamp}`);
+ assert.equal(preview.text,`YouTubeWatch this one ${stamp}`);
+ assert.ok(preview.width>0 && preview.width<=360 && Math.abs(preview.height-preview.width*9/16)<2,'a small 16:9 card');
+ // The compact preview shows YouTube's still picture: the one thing asked of YouTube before play.
+ const ytThumb=`https://i.ytimg.com/vi/${YT}/hqdefault.jpg`;assert.deepEqual(other.thirdParty,[ytThumb]);
+ assert.deepEqual(other.links,[ytLink,loomLink]);
  const syPlain=await state(member,await row(member,syPlainBody));assert.deepEqual(syPlain.cards,[],'no StreamYard card outside the recordings rooms');assert.deepEqual(syPlain.links,[syLink,'https://streamyard.com/pricing']);
- assert.equal(await member.$('[data-recording-video]'),null);assert.equal(await member.$('iframe'),null);assert.deepEqual(member.videoRequests,[]);
+ assert.equal((await member.$$('[data-recording-video]')).length,1);assert.equal(await member.$('iframe'),null);assert.deepEqual([...new Set(member.videoRequests)],[ytThumb],'only the still picture is requested before play');
  assert.deepEqual(errors,[]);
- console.log('PASS recordings rooms: YouTube, Loom and StreamYard still cards with no player and no video-host request on load, play swaps in the exact player address in the same box, one video at a time, link kept, 390-wide phone layout, no card in LB.');
+ console.log('PASS recordings rooms: YouTube, Loom and StreamYard still cards with no player and no video-host request on load, play swaps in the exact player address in the same box, one video at a time, link kept, 390-wide phone layout, one compact YouTube preview in LB.');
 }finally{await browser.close();}

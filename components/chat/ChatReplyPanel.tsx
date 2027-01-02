@@ -56,6 +56,8 @@ import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState, u
 import { AttachmentPicker, ChatAttachments } from "./ChatAttachments";
 import MentionTextarea from "./MentionTextarea";
 import { AiInsightsText, LinkedMessage, LinkedText } from "./ChatMessageBody";
+import ChatRecordingVideos from "./ChatRecordingVideos";
+import { youtubePreviewsFromText } from "@/lib/chatRecordingVideos";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { AI_INSIGHTS_BOT } from "@/lib/chatAiInsightsText";
 import { ChatPollCard, ChatPollComposer } from "./ChatPoll";
@@ -1245,6 +1247,7 @@ export default function ChatReplyPanel({
             return (
               <>
                 {shown.map((reply, index) => {
+                  const previews = reply.deleted_at ? [] : youtubePreviewsFromText(room, reply.body);
                   const replyLabel = replyingTo(reply),
                     answeredGone = replyLabel === "replying to a deleted message";
                   return (
@@ -1314,6 +1317,11 @@ export default function ChatReplyPanel({
                       </PanelErrorBoundary>
                       {!reply.deleted_at && (
                         <>
+                          {previews.length > 0 && (
+                            <PanelErrorBoundary name="Reply videos" detail={reply.id} variant="inline" label="This video">
+                              <ChatRecordingVideos videos={previews} compact />
+                            </PanelErrorBoundary>
+                          )}
                           <ChatAttachments
                             room={room}
                             ids={reply.attachment_ids}
