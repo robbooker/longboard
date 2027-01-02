@@ -555,6 +555,12 @@ describe("Juniper and Linden", () => {
     expect(rule(css.unreadDms, '[data-theme="linden"] .count').color).toBe(linden.tokens["--chat-error"]);
   });
 
+  it("uses Linden’s indigo fill and contrasting glyph for the sidebar and phone logo", () => {
+    const tile = rule(css.page, '.page[data-theme="linden"] .lindenLogo i');
+    expect(tile.background).toBe("var(--chat-palm-fill)");
+    expect(tile.color).toBe("var(--chat-on-fill)");
+  });
+
   it("change no other theme: every rule of theirs is scoped to Juniper or Linden", () => {
     const mine = /juniper|linden/;
     const scoped = /\[data-theme="(juniper|linden)"\]/;

@@ -18,6 +18,7 @@ import { foldedRoomTotals, isSidebarFoldGroup, type SidebarFoldGroup } from "@/l
 import { SIDEBAR_SECTIONS, SIDEBAR_ZONES, orderSidebarSections, sidebarZoneStarts, type SidebarSection } from "@/lib/chatSidebarOrder";
 import { SIDEBAR_TOP_ROOM, firstWebinarRow, sidebarGroupsFor, sidebarSectionsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
 import { useSharedChatActivity } from "../ChatActivityContext";
+import { chooseDualView } from "@/lib/chatDualView";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
 import StartDirectMessage from "../StartDirectMessage";
@@ -97,6 +98,7 @@ function NavRoomLabel({ slug, label, short }: { slug: string; label: string; sho
 type DmTarget = { id: string; name: string };
 
 export type RoomNavProps = FindActions & {
+  linden: boolean;
   juniper?: boolean;
   layout?: string | null;
   onlineRows?: { ids: Set<string>; messages: readonly PublicChatMessage[] };
@@ -196,10 +198,25 @@ function roomInitials(label: string) {
     .slice(0, 2).map((word) => word[0]).join("").toUpperCase();
 }
 
+function LindenBrand() {
+  return (
+    <a className={styles.lindenLogo} href="/chat" onClick={() => chooseDualView(false)}>
+      {/* Juniper's chat path, kept inline because its icon module is private to that layout. */}
+      <i>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 4h18v13H9l-5 4v-4H3Z" />
+        </svg>
+      </i>
+      Booker App
+    </a>
+  );
+}
+
 /** The room sidebar: pins, room groups, search, new DM and the DM list host. Members and
  * settings live in the info sheets (SIDEBAR-REST). */
 function RoomNav({
-  juniper, layout, onlineRows, liveHere, watchHost, phoneWatch,
+  linden, juniper, layout, onlineRows, liveHere, watchHost, phoneWatch,
   navRef,
   room,
   roomCaption,
@@ -1135,10 +1152,11 @@ function RoomNav({
       }}
     >
       {layout === "rowan" && <div className={styles.rowanBrand}><Brand theme={layout} /></div>}
+      {linden && !phone && <div className={styles.lindenDesktop}><LindenBrand /></div>}
       {(phone || phoneStart) && (
         <>
           <div className={styles.phoneListBar} data-tour="list-bar">
-            <h1>{juniper ? <Brand theme={layout ?? undefined} /> : "Chat"}</h1>
+            <h1>{linden ? <LindenBrand /> : juniper ? <Brand theme={layout ?? undefined} /> : "Chat"}</h1>
             {/* The bell and the ••• menu render here from the header (one instance each), once this is a phone. */}
             <div ref={phone ? setListBarHost : undefined} className={styles.phoneListActions} />
           </div>
