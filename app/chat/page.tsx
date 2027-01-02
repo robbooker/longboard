@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { canReadSecurityChecks } from "@/lib/securityChecks";
 import PublicChat from "@/components/chat/PublicChat";
 import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages, hasNonPublicMembership } from "@/lib/chatAccess";
@@ -196,6 +197,7 @@ export default async function ChatPage({
         canLinkShortScout={canLinkShortScout(auth)}
         hasShortScoutSignIn={hasShortScoutSignIn(auth)}
         isAdmin={admin}
+        securityChecksAllowed={canReadSecurityChecks(admin)}
         helperOn={helperAllowedFor(helperAudience(), {
           isAdmin: admin,
           canUseAi: canUseChatAi(auth.access),

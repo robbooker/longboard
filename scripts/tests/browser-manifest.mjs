@@ -578,6 +578,7 @@ export const TESTS = [
   // no page and no chart; a signed-out visitor is sent to sign in. Uses the Monday reminders fixture for its /test/sql.
   { name: 'chat-club-journal', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300 },
   { name: 'chat-club-reports', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs', timeout: 300 },
+  { name: 'chat-security-checks', area: 'security-checks', fixture: 'chat-security-checks-fixture.mjs', timeout: 300 },
   { name: 'chat-rockwell-journal', env: ['journal'], area: 'rockwell-journal', fixture: 'chat-rockwell-journal-fixture.mjs', timeout: 300 },
   // Rob Booker TV (/tv, tv.robbooker.com): rows, real view counts, details box without autoplay, Play, like/dislike,
   // series box, deep links, tv host routing, 1280 and 390 wide. Cloudflare Stream is stubbed inside the test.
