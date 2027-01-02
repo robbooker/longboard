@@ -113,10 +113,24 @@ export async function onSharedGainersTable(db: RpcClient, day: string, ticker: s
 export function resetGainersTableShare() {
   tableShare.clear();
   rowsShare.clear();
+  savedRead = null;
+}
+
+// The chart cards ask every 15 seconds, one per open chart: they share one read of the day's rows for that long,
+// and callers arriving while a read is under way wait for it instead of starting their own.
+const SAVED_ROWS_MS = 15_000;
+let savedRead: { day: string; at: number; rows: Promise<unknown> } | null = null;
+function savedRows(db: RpcClient, day: string): Promise<unknown> {
+  if (savedRead && savedRead.day === day && Date.now() - savedRead.at < SAVED_ROWS_MS) return savedRead.rows;
+  const mine = { day, at: Date.now(), rows: readRows(db, day) };
+  savedRead = mine;
+  // A failed read is not kept: the next caller tries again.
+  mine.rows.catch(() => { if (savedRead === mine) savedRead = null; });
+  return mine.rows;
 }
 
 /** Read the database rows alone. Building the full table can start external lookups. */
 export async function savedGainersRow(db: RpcClient, day: string, ticker: string) {
-  const rows = rowsShare.peek(day)?.value ?? await readRows(db, day);
+  const rows = rowsShare.peek(day)?.value ?? await savedRows(db, day);
   return (rows as GainersTableDbRow[] | null)?.find((row) => row.ticker === ticker);
 }

@@ -21,6 +21,8 @@ export default function CompanyFacts({ symbol, price, visible, empty }: Props) {
   const latest = useRef(price);
   useEffect(() => { latest.current = price; }, [price]);
   const ready = visible && (price !== null || empty);
+  // Asks again the moment a first price arrives, so market cap doesn't wait for the next round.
+  const priced = price !== null;
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -31,20 +33,23 @@ export default function CompanyFacts({ symbol, price, visible, empty }: Props) {
       if (latest.current !== null) query.set("price", String(latest.current));
       try {
         const response = await fetch(`/api/chat/gainers/facts/one?${query}`, { signal, cache: "no-store" });
+        // A passing server error keeps the card it has and asks again; only a refusal or "no facts" removes it.
+        const failed = !response.ok && response.status >= 500;
         const facts: ChartFacts | null = response.ok ? await response.json() : null;
         if (signal.aborted) return;
-        setAnswer(facts ? { symbol, facts } : null);
+        if (!failed) setAnswer(facts ? { symbol, facts } : null);
         // Sample the latest candle at the table's cadence, never once per tick.
-        if (facts) timer = setTimeout(read, 15_000);
+        if (facts || failed) timer = setTimeout(read, 15_000);
       } catch {
-        if (!signal.aborted) setAnswer(null);
+        if (!signal.aborted) timer = setTimeout(read, 15_000);
       }
     }
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [symbol, ready]);
+  }, [symbol, ready, priced]);
 
-  if (!answer) return null;
+  // Never another stock's facts over this chart.
+  if (!answer || answer.symbol !== symbol) return null;
   function toggle() {
     setCollapsed(!collapsed);
     try { localStorage.setItem(preference, collapsed ? "0" : "1"); } catch { /* Keep this pane's choice. */ }
