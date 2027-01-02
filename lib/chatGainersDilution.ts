@@ -1,0 +1,47 @@
+export const flagLabels = {
+  atm: "Can sell shares any day",
+  shelf: "Cleared to sell more shares",
+  equityLine: "Can sell shares to an investor",
+  resale: "Holders cleared to sell",
+  floatingConvert: "Notes convert at a discount",
+  goingConcern: "Says it may run out of money",
+  listingNotice: "Listing may be at risk",
+  shareIncreaseVote: "Vote to allow more shares",
+  newOffering: "New offering filed",
+} as const;
+
+type Filing = { filed: string; url: string };
+type Warrant = Filing & { strike: number; shares: number | null; expires: string | null; prefunded?: boolean };
+type Deal = { date: string; kind: string; price: number | null; shares: number | null; url: string };
+
+export type DilutionView = {
+  asOf: string;
+  flags: (Filing & { key: keyof typeof flagLabels; label: string; detail?: string })[];
+  warrants: Warrant[];
+  deals: Deal[];
+};
+
+const quantity = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const price = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6, useGrouping: false });
+const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+export function warrantLabel({ strike, shares }: Warrant) {
+  return `Warrants ${price.format(strike)}${shares === null ? "" : " · " + quantity.format(shares)}`;
+}
+
+export function dealLabel(deal: Deal) {
+  return `${deal.kind} · ${day.format(Date.parse(deal.date))}${deal.price === null ? "" : " · $" + price.format(deal.price)}`;
+}
+
+// Use the chart's price transform so these never widen the scale.
+export function visibleStrikes(warrants: Warrant[], current: number, toY: (price: number) => number | null, top: number, bottom: number) {
+  return warrants.flatMap((warrant) => {
+    const y = toY(warrant.strike);
+    return y !== null && y >= top && y <= bottom ? [{ warrant, y }] : [];
+  }).sort((a, b) => Math.abs(a.warrant.strike - current) - Math.abs(b.warrant.strike - current)).slice(0, 4);
+}
+
+// Keys use the same day number as easternDay. A gap between sessions has no marker.
+export function dealPositions(deals: Deal[], visibleDays: Map<number, number>) {
+  return deals.map(({ date }) => visibleDays.get(Date.parse(date) / 86400000));
+}

@@ -77,6 +77,7 @@
         { "file": "components/chat/useMiniGainersFeed.ts", "offers": "The live feed behind the small gainers list in the Studio and the Trading Desk." },
         { "file": "lib/studioGainersMini.ts", "offers": "Labels and sorting for the small gainers list in the Studio and the Trading Desk." },
         { "file": "lib/chatGainersFacts.ts", "offers": "The shape of a stock's facts and the labels for price, change and volume. No database, no network." },
+        { "file": "lib/chatGainersDilution.ts", "offers": "Display data, labels and placement for dilution on the live chart.", "onlyFrom": ["components/chat/liveChart/CompanyFacts.tsx", "components/chat/liveChart/Pane.tsx", "components/chat/liveChart/plush.ts"] },
         { "file": "lib/chatGainersBorrow.ts", "offers": "The shape of a borrow quote and its labels. No database, no network." },
         { "file": "lib/chatGainersBorrowDb.ts", "offers": "The one read of a day's stored borrow quotes by ticker (borrowForDay). Read only, never throws; the caller passes its own database client." },
         { "file": "lib/chatGainersAlertNews.ts", "offers": "Adds the news line to gainers alerts when room history is read." },
