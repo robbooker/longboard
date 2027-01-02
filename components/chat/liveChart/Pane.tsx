@@ -9,7 +9,8 @@ import { attachCardSwipe } from "../cards/cardStackExtras";
 import { handDrawings, type Drawn } from "./draw";
 import { AlertMenu, Bell, type Menu } from "./AlertMenu";
 import type { AlertHooks, Level } from "./alertLines";
-import CompanyFacts from "./CompanyFacts";
+import { dealLabel, secUrl, warrantLabel, type DilutionView } from "@/lib/chatGainersDilution";
+import CompanyFacts, { useCompanyFacts } from "./CompanyFacts";
 import Notes, { type Pen } from "./Notes";
 import { pictureOf, pngOf, type Named } from "./picture";
 import { hours, long, MARKS, plushEdge, plushView, STUDIES, type Item, type Placed, type Rgb, type Scene, type Study } from "./plush";
@@ -128,7 +129,7 @@ function said({ state, at }: Status): string {
 }
 
 /** The chart itself: made once, then told about new candles. It reads its colors from the look around it. */
-function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, CrosshairMode, LineStyle, customSeriesDefaultOptions }: typeof import("lightweight-charts"), hooks: Hooks, on: Shown, shade: number) {
+function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, CrosshairMode, LineStyle, customSeriesDefaultOptions }: typeof import("lightweight-charts"), hooks: Hooks, on: Shown, shade: number, dilution?: DilutionView) {
   // The drawing needs plain colors, so each one goes through a pixel first.
   const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!pixel) throw new Error("no canvas");
@@ -138,7 +139,22 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
   const black: Rgb = [0, 0, 0];
+  const marks = part("deals").children;
+  const strikes = part("strikes").children;
   const scene: Scene = {
+    dilution,
+    strikeLabels(labels) {
+      for (let i = 0; i < strikes.length; i++) {
+        const link = strikes[i] as HTMLElement;
+        const label = labels.get(i);
+        show(link, !!label);
+        if (label) {
+          link.style.top = label.top + "px";
+          link.style.width = label.width + "px";
+          link.style.height = label.height + "px";
+        }
+      }
+    },
     colors: { up: black, down: black, text: black, back: black, muted: black, sma: black, daily: black, vwap: black, ema: black, breach: black, deep: black, day: black, draw: black, pre: black, post: black },
     dark: false, font: "sans-serif", fontSize: 11, digits: 2, watermark: { symbol, name: null, shade: shade / 100 }, on, frame: 2, pivot: null, missed: [], reached: null, top: 0, volume: 0, strip: 0, levels: [], placed,
     tags: () => {
@@ -222,7 +238,17 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     const under = (priceTag.offsetHeight || 22) + 2;
     return pivot < price ? Math.min(pivot, price - 24) : Math.max(pivot, price + under);
   };
-  function placed({ x, price, pivot, space, height }: Placed) {
+  function placed({ x, price, pivot, space, height, deals }: Placed) {
+    for (let i = 0; i < marks.length; i++) {
+      const mark = marks[i] as HTMLElement;
+      const left = deals[i];
+      show(mark, left !== undefined);
+      if (left !== undefined) {
+        mark.style.setProperty("--deal-x", left + "px");
+        const row = deals.slice(0, i).filter(x => x !== undefined && Math.abs(x - left) < 16).length;
+        mark.style.setProperty("--row", String(row));
+      }
+    }
     // Shown from the first candle on: until there is one, nothing says where these belong.
     over.toggleAttribute("data-ready", true);
     over.toggleAttribute("data-ease", ease);
@@ -435,6 +461,11 @@ function makeChart(symbol: string, box: HTMLElement, { createChart, ColorType, C
     /** The volume of the candle before this one. */
     before: (candle: Candle) => shown[shown.lastIndexOf(candle) - 1]?.v ?? null,
     /** A study switched on or off: the room and the scale are worked out again. */
+    filings(next?: DilutionView) {
+      if (JSON.stringify(scene.dilution) === JSON.stringify(next)) return;
+      scene.dilution = next;
+      if (shown.length) setAll(shown);
+    },
     show(next: Shown) {
       on = next;
       scene.on = studies();
@@ -777,6 +808,10 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
   const [now, setNow] = useState<Now | null>(null);
   /** Nothing to show: the chart could not be read, or this symbol has no prices. */
   const [trouble, setTrouble] = useState<"failed" | "empty" | null>(null);
+  const facts = useCompanyFacts(symbol, now?.symbol === symbol ? now.price : null, visible, !!trouble);
+  const dilution = facts?.dilution ?? undefined;
+  const latestDilution = useRef(dilution);
+  latestDilution.current = dilution;
   const [status, setStatus] = useState<Status>({ state: "connecting", at: null });
   const [reading, setReading] = useState<Reading | null>(null);
   const [away, setAway] = useState(false);
@@ -884,7 +919,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
         drawn: setDrawn, levels: setLevels, menu: setMenu, error: setFailure,
         write: (at) => pen.current?.write(at),
         redrawn: () => pen.current?.place(),
-      }, chosen.current, shaded.current));
+      }, chosen.current, shaded.current, latestDilution.current));
       const watching = (watch.current = watchChart(symbol, wanted.current, {
         draw(data, change) {
           const last = chart.draw(data, change);
@@ -923,6 +958,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
       setStatus({ state: "connecting", at: null });
     };
   }, [visible, attempt, symbol, place]);
+  useEffect(() => { made.current?.filings(dilution); }, [dilution]);
 
   /** Left and Right read one candle at a time, Escape lets go. */
   const readKeys = (event: KeyboardEvent) => {
@@ -950,6 +986,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
     { id: "ema", name: "9 EMA", value: money(at.ema) },
     { id: "pivot", name: "Monthly pivot", value: money(now!.pivot) },
     { id: "missed", name: "Missed pivots" },
+    ...(dilution ? [{ id: "dilution", name: "Dilution" }] : []),
     ...(isLong ? [] : [{ id: "session", name: "Market hours" }]),
   ];
   const parts: Named[] = !at ? [] : [
@@ -978,6 +1015,16 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
           <i className={s.bead} data-part="bead"><i data-part="ring" /></i>
           <span className={s.tag} data-part="pivot"><small>Pivot</small>{now && money(now.pivot)}</span>
           <span className={s.tag} data-part="price"><span>{now && money(now.price)}</span>{now && status.state !== "closed" && <Left frame={drawnFrame ?? frame} time={() => watch.current?.time() ?? Date.now()} />}</span>
+        </div>
+        <div data-part="strikes" className={s.strikes} hidden={!on.dilution || waiting || now?.symbol !== symbol}>
+          {dilution?.warrants.map((w, i) => <a key={symbol+i} hidden aria-label={warrantLabel(w)} href={secUrl(w.url) ? w.url : undefined} target="_blank" rel="noopener noreferrer" />)}
+        </div>
+        <div data-part="deals" className={s.deals} hidden={!on.dilution || waiting || now?.symbol !== symbol}>
+          {dilution?.deals.map((deal, i) => deal.unadjusted ? <span hidden key={symbol + i} /> : (
+            <a key={symbol + i} hidden aria-label={dealLabel(deal)} href={secUrl(deal.url) ? deal.url : undefined} target="_blank" rel="noopener noreferrer">
+              <span role="tooltip">{dealLabel(deal)}</span>
+            </a>
+          ))}
         </div>
         {levels.map(({ id, y, text, picked, saving }) => (
           <div key={id} className={s.alertLine} data-alert-line={id} data-picked={picked || undefined} data-saving={saving || undefined} style={{ top: y }}>
@@ -1031,7 +1078,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
           </ul>
         )}
       </div>
-      <CompanyFacts symbol={symbol} price={now?.symbol === symbol ? now.price : null} visible={visible} empty={!!trouble} />
+      <CompanyFacts facts={facts} symbol={symbol} />
       {read && (
         <div className={s.card} data-read={read.c >= read.o ? "up" : "down"}>
           <p role="status">

@@ -53,6 +53,34 @@ await alert('2026-11-07T06:00:00Z',body('NEXT',500000)); // the next Eastern day
 await alert('2026-11-06T03:59:00Z',body('PREV',500000)); // the day before, in Eastern time
 await alert('2026-11-06T16:00:00Z',body('BRK.B',300000));
 await alert('2026-11-06T16:01:00Z','No ticker here\nVolume: 900,000');
+// Dilution is read through the server only. Reservations survive repeated reads of the same ticker.
+eq((await one("select relrowsecurity from pg_class where oid='public.chat_gainers_dilution'::regclass")).relrowsecurity,true,'dilution RLS');
+eq((await one("select has_table_privilege('authenticated','public.chat_gainers_dilution','select') ok")).ok,false,'private dilution');
+eq((await one("select has_function_privilege('anon','public.reserve_gainers_dilution(integer)','execute') ok")).ok,false,'private budget');
+for (const allowed of [true,false]) eq((await one('select public.reserve_gainers_dilution(1) ok')).ok,allowed,'daily limit');
+await db.exec("begin; insert into public.chat_gainers_facts(ticker) values ('TEST') on conflict do nothing");
+await alert('2026-11-07T12:00:00Z',body('TEST',200000));
+const queue=async()=> (await db.query("select ticker from public.gainers_dilution_queue('2026-11-07')")).rows.map(r=>r.ticker);
+eq((await queue())[0],'TEST','newest eligible alert first');
+await db.exec("insert into public.chat_gainers_dilution(ticker,view,status,attempts) values ('TEST','{}','failed',1)");
+for (const [attempts,hours] of [[1,1],[2,6],[3,24]]) {
+  for(const delta of [-1,1]){
+    await db.query("update public.chat_gainers_dilution set attempts=$1, checked_at=now()-make_interval(mins=>$2) where ticker='TEST'",[attempts,60*hours+delta]);
+    eq((await queue()).includes('TEST'),delta>0,'retry delay');
+  }
+}
+await db.exec("update chat_gainers_dilution set status='ok', attempts=2, checked_at=now()-interval '2 hours' where ticker='TEST'");
+eq((await queue()).includes('TEST'),false,'good row respects retry delay');
+await db.exec("update chat_gainers_dilution set attempts=0, reader='capped', checked_at=now() where ticker='TEST'");
+eq((await queue()).includes('TEST'),false,'no immediate cap retry');
+await db.exec("update chat_gainers_dilution set read_at=now()-interval '24 hours' where ticker='TEST'");
+eq((await queue()).includes('TEST'),true,'cap expires next UTC day');
+await db.exec("insert into chat_gainers_dilution_daily(day,blocked_until) values ((now() at time zone 'UTC')::date,now()+interval '15 minutes') on conflict(day) do update set blocked_until=excluded.blocked_until");
+eq(await queue(),[],'shared block');
+eq((await one('select public.reserve_gainers_dilution(1) ok')).ok,false,'pause preserves daily count');
+await db.exec("update chat_gainers_dilution_daily set blocked_until=now()-interval '1 second'");
+eq((await queue()).includes('TEST'),true,'resume after block');
+await db.exec('rollback');
 const table=async()=>(await db.query(`select ticker,last_alert_at,alerts,country,cash_usd,not_found,last_after_hours from chat_gainers_table('2026-11-06')`)).rows;
 let rows=await table();
 eq(Object.keys((await db.query(`select * from chat_gainers_table('2026-11-06')`)).rows[0]).slice(-4),['any_not_after_hours','after_hours_high','float_shares','float_checked_at'],'#433, #466: the migration chain ends with their new columns');

@@ -1,3 +1,4 @@
+import { enabled } from "@/lib/gainersDilution/config";
 import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
@@ -35,6 +36,19 @@ export async function GET(request: NextRequest) {
   const ticker = raw.toUpperCase();
   const db = createChatAdminClient();
   if (!db) return json(null, 503);
+  const audience = auth.access.admin || process.env.GAINERS_DILUTION_AUDIENCE === "all";
+  async function answer(facts: ReturnType<typeof chartFacts>) {
+    if (!enabled() || !audience || !db) return json(facts);
+    try {
+      const { data, error } = await db.from("chat_gainers_dilution").select("status,view,checked_at").eq("ticker", ticker).maybeSingle();
+      // Only a view checked in the last 8 days is shown: after that nobody has looked for a new filing or a split.
+      const recent = !!data?.checked_at && Date.now() - Date.parse(data.checked_at) < 8 * 86_400_000;
+      const dilution = !error && data?.status === "ok" && recent ? data.view : null;
+      return json(facts || dilution ? { ...facts, dilution } : null);
+    } catch {
+      return json(facts ? { ...facts, dilution: null } : null);
+    }
+  }
   try {
     const today = easternDay();
     const row = await savedGainersRow(db, today, ticker);
@@ -44,7 +58,7 @@ export async function GET(request: NextRequest) {
     const validPrice = Number.isFinite(clientPrice) && clientPrice > 0 && clientPrice < 1_000_000;
     const price = (tableRow ? snapshot?.quote?.price : null) ?? (validPrice ? clientPrice : null);
     const cached = cachedGainersShares(ticker);
-    if (tableRow && cached) return json(chartFacts(tableRow, price, cached, today));
+    if (tableRow && cached && !(enabled() && audience)) return answer(chartFacts(tableRow, price, cached, today));
 
     // Today's alerts can include tickers with no facts record. Only a real record permits a refresh.
     const { data, error } = await db.from("chat_gainers_facts")
@@ -54,7 +68,8 @@ export async function GET(request: NextRequest) {
     const source = tableRow ?? data;
     if (!source) return json(null);
     const shares = cached ?? (data && !error ? await sharesForFacts(ticker, data) : null);
-    return json(chartFacts(source, price, shares, today));
+    const facts = chartFacts(source, price, shares, today);
+    return data && !error ? answer(facts) : json(facts);
   } catch {
     return json(null, 503);
   }

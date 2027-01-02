@@ -8,16 +8,18 @@
 import type { CustomData, CustomSeriesOptions, CustomSeriesPricePlotValues, CustomSeriesWhitespaceData, ICustomSeriesPaneRenderer, ICustomSeriesPaneView, ISeriesPrimitive, PaneRendererCustomData, Time } from "lightweight-charts";
 import { easternClock, easternDay, easternMinute, frameName, type Candle, type Frame } from "@/lib/liveChart/bars";
 import { BIG_VOLUME, FLOOR, SURFACE, type WillyMark } from "@/lib/liveChart/willy";
+import { dealPositions, visibleStrikes, warrantLabel, type DilutionView } from "@/lib/chatGainersDilution";
 import { roundLevels, short, type AxisLevel } from "./levels";
 import type { MissedPivot } from "@/lib/monthlyPivots";
 
 export type Rgb = readonly [number, number, number];
 export type Item = CustomData<Time> & { candle: Candle };
-export const STUDIES = ["vwap", "sma", "daily", "ema", "pivot", "missed", "willy", "volume", "session"] as const;
+export const STUDIES = ["vwap", "sma", "daily", "ema", "pivot", "missed", "willy", "volume", "session", "dilution"] as const;
 export type Study = (typeof STUDIES)[number];
 /** Where things ended up, in pixels from the pane's top left, for what floats over the drawing. */
-export type Placed = { x: number | null; price: number | null; pivot: number | null; space: number; width: number; height: number };
+export type Placed = { deals: (number | undefined)[]; x: number | null; price: number | null; pivot: number | null; space: number; width: number; height: number };
 export type Scene = {
+  dilution?: DilutionView;
   colors: Record<"up" | "down" | "text" | "back" | "muted" | "sma" | "daily" | "vwap" | "ema" | "breach" | "deep" | "day" | "draw" | "pre" | "post", Rgb>;
   dark: boolean;
   font: string;
@@ -47,6 +49,7 @@ export type Scene = {
   edge: () => 0 | 1 | 2;
   /** The newest value of each line, tagged beside the price numbers, and the heights that other tags cover there. */
   tags: () => { values: { y: number; value: number; color: Rgb; plain?: boolean }[]; price: number | null; taken: [number, number][] };
+  strikeLabels?: (labels: Map<number, { top: number; height: number; width: number }>) => void;
   placed: (at: Placed) => void;
 };
 type Data = PaneRendererCustomData<Time, Item>;
@@ -180,13 +183,24 @@ const rises = (mark: WillyMark) => mark === "free" || mark === "freeA";
 function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data, scene: Scene) {
   target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize: { width: W, height: H }, horizontalPixelRatio: rx, verticalPixelRatio: ry }) => {
     const last = bars[bars.length - 1];
+    const dilution = scene.on.dilution ? scene.dilution : undefined;
+    const days = new Map<number, number>();
+    if (dilution?.deals.length && visibleRange) {
+      for (let i = visibleRange.from; i < visibleRange.to; i++) {
+        const { x, originalData } = bars[i];
+        if (x < 0 || x > W / rx) continue;
+        const date = easternDay(originalData.candle.t);
+        if (!days.has(date)) days.set(date, x);
+      }
+    }
     scene.placed({
+      deals: dilution ? dealPositions(dilution.deals, days) : [],
       x: last && visibleRange && visibleRange.to >= bars.length ? last.x : null,
       price: last ? toY(last.originalData.candle.c) : null,
       pivot: scene.pivot === null ? null : toY(scene.pivot),
       space: barSpacing, width: W / rx, height: H / ry,
     });
-    if (!visibleRange || visibleRange.to <= visibleRange.from) return;
+    if (!visibleRange || visibleRange.to <= visibleRange.from) { scene.strikeLabels?.(new Map()); return; }
     const { from, to } = visibleRange;
     const { on } = scene;
     const { up, down, text, back, muted, sma, daily, vwap, ema, breach, deep, day } = scene.colors;
@@ -478,6 +492,42 @@ function draw(target: Target, toY: ToY, { bars, barSpacing, visibleRange }: Data
     ctx.fill(shine[0]);
     ctx.fillStyle = "rgba(255,255,255,0.3)";
     ctx.fill(shine[1]);
+
+    if (dilution && last) {
+      const strikes = visibleStrikes(dilution.warrants, last.originalData.candle.c, toY, ceiling / ry, ground / ry);
+      ctx.save();
+      ctx.font = small;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = ry;
+      ctx.strokeStyle = rgba(breach, 0.85);
+      ctx.setLineDash([5 * rx, 4 * rx]);
+      const right = W - 7 * rx, gap = (scene.fontSize + 5) * ry;
+      const links = new Map<number, { top: number; height: number; width: number }>();
+      const labels: number[] = [];
+      for (const { warrant, y } of strikes) {
+        const line = y * ry;
+        ctx.beginPath();
+        ctx.moveTo(0, line);
+        ctx.lineTo(W, line);
+        ctx.stroke();
+        const text = warrantLabel(warrant);
+        const width = ctx.measureText(text).width + 6 * rx;
+        let center = Math.max(ceiling + gap / 2, line - gap / 2);
+        for (let step = 1; step <= 8 && labels.some(other => Math.abs(other - center) < gap - 0.1); step++) {
+          const offset = Math.ceil(step / 2) * gap * (step % 2 ? 1 : -1);
+          center = Math.max(ceiling + gap / 2, Math.min(ground - gap / 2, line - gap / 2 + offset));
+        }
+        links.set(dilution.warrants.indexOf(warrant), { top: (center - gap / 2) / ry, height: gap / ry, width: width / rx });
+        labels.push(center);
+        ctx.fillStyle = rgba(back, 0.94);
+        ctx.fillRect(right - width, center - gap / 2, width + 3 * rx, gap);
+        ctx.fillStyle = rgba(breach);
+        ctx.fillText(text, right, center);
+      }
+      scene.strikeLabels?.(links);
+      ctx.restore();
+    }
 
     if (!on.willy) return;
 

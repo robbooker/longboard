@@ -350,3 +350,40 @@
 .facts small { display: block; margin-top: 5px; font-size: 0.92em; }
 .facts button { height: 28px; font-size: inherit; }
 .factsHeading button { min-width: 26px; height: 26px; padding: 0; margin-right: -5px; font-size: 17px; border: none; box-shadow: none; background: none; }
+
+.factsPanel:has(.flags) {
+  width: 222px; max-height: calc(100cqh - var(--top, 72px) - var(--foot, 26px) - 16px);
+  overflow: auto; overscroll-behavior: contain;
+}
+.flags { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--edge); }
+.flags summary { cursor: pointer; list-style: none; padding: 3px 0 3px 12px; position: relative; }
+.flags summary::-webkit-details-marker { display: none; }
+.flags summary::before {
+  content: ""; position: absolute; left: 0; top: 0.7em; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--pre);
+}
+.flags summary:hover, .flags details[open] summary { text-decoration: underline; }
+.flags details div, .flags a { margin-left: 12px; color: var(--chat-muted); }
+.flags a { display: inline-block; padding: 4px 0; color: var(--sma); }
+.chart .chip[data-study="dilution"] i { height: 0; border-top: 2px dashed var(--breach); background: none; }
+.flags small { white-space: normal; line-height: 1.35; }
+.flags > a { display: block; margin-left: 0; }
+.strikes a { position: absolute; right: calc(var(--axis) + 7px); pointer-events: auto; }
+.strikes a:hover, .strikes a:focus-visible { outline: 1px solid var(--breach); }
+.deals { position: absolute; bottom: calc(var(--foot) - 8px); left: 0; right: var(--axis); pointer-events: none; }
+.chart .deals a {
+  position: absolute; left: var(--deal-x); bottom: calc(var(--row) * 17px); transform: translateX(-50%); width: 16px; min-width: 0; height: 16px;
+  padding: 0; border: none; background: transparent; box-shadow: none; pointer-events: auto;
+}
+.deals [hidden] { display: none !important; }
+.deals a::before {
+  content: ""; display: block; width: 9px; height: 9px; margin: auto; transform: rotate(45deg);
+  background: var(--breach); border: 1px solid var(--chat-bg);
+}
+.deals span {
+  display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(clamp(calc(4px - var(--deal-x)), -50%, calc(100cqw - var(--axis) - var(--deal-x) - 100% - 4px)));
+  background: var(--chat-bg); color: var(--chat-text); font-size: 12px; white-space: nowrap;
+  border: 1px solid var(--edge); border-radius: 6px; padding: 4px 7px; box-shadow: var(--float);
+}
+.deals a:is(:hover, :focus) { z-index: 1; }
+.deals a:is(:hover, :focus) span { display: block; }
