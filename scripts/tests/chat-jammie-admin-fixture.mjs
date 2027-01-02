@@ -13,7 +13,7 @@ await db.exec("alter table profiles add column created_at timestamptz default no
 const foundation=await readFile(root+'/supabase/migrations/20260413_phase2a_multitenant.sql','utf8');
 for(const fn of ['is_admin','prevent_role_self_escalation'])await db.exec(foundation.match(new RegExp('create or replace function '+fn+'[\\\\s\\\\S]*?\\\\$\\\\$;'))[0]);
 await db.exec('create trigger profiles_prevent_role_escalation before update on profiles for each row execute function prevent_role_self_escalation()');
-await db.exec('create table invites(id uuid,email text,invited_by_email text,created_at timestamptz,accepted_at timestamptz,revoked_at timestamptz,status text);create table signup_requests(id uuid,email text,message text,status text,created_at timestamptz,reviewed_by uuid,reviewed_at timestamptz,source_ip text,user_agent text)');
+await db.exec('create table invites(id uuid,email text,invited_by_email text,created_at timestamptz,accepted_at timestamptz,revoked_at timestamptz,status text,invite_token_hash text,invite_token_created_at timestamptz);create table signup_requests(id uuid,email text,message text,status text,created_at timestamptz,reviewed_by uuid,reviewed_at timestamptz,source_ip text,user_agent text)');
 const jammie={id:'6ad10d99-fe91-4955-86fa-a893b9763573',email:'ojammie@gmail.com',name:'Jammie Synthetic'};
 await db.query('insert into auth.users values($1)',[jammie.id]);
 await db.query("insert into profiles(id,email,role) values($1,$2,'user')",[jammie.id,jammie.email]);
