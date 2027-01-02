@@ -10,7 +10,7 @@ await db.exec("alter table public.user_tags add column if not exists created_at 
 await db.exec("alter table public.user_tags add column if not exists created_by uuid;");
 await db.exec("alter table public.user_tags add primary key (user_id, tag);");
 await db.exec("grant select, insert, update, delete on public.user_tags to service_role;");
-await db.exec("create table if not exists public.invites(id uuid,email text,invited_by_email text,created_at timestamptz,accepted_at timestamptz,revoked_at timestamptz,status text);");
+await db.exec("create table if not exists public.invites(id uuid,email text,invited_by_email text,created_at timestamptz,accepted_at timestamptz,revoked_at timestamptz,status text,invite_token_hash text,invite_token_created_at timestamptz);");
 await db.exec("create table if not exists public.signup_requests(id uuid,email text,message text,status text,created_at timestamptz,reviewed_by uuid,reviewed_at timestamptz,source_ip text,user_agent text);");
 await db.exec("grant select on public.invites, public.signup_requests to service_role;");
 

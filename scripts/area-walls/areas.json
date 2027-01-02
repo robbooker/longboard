@@ -4,6 +4,17 @@
   "ignore": ["**/__tests__/**","**/*.test.*","scripts/tests/**"],
   "areas": [
     {
+      "id": "security-checks",
+      "name": "Security checks",
+      "protects": "Weekly checks and their release rules.",
+      "files": ["components/chat/securityChecks/**", "lib/securityChecks.ts", "content/securityChecks.ts", "app/api/chat/security-checks/**"],
+      "public": [
+        { "file": "components/chat/securityChecks/SecurityChecks.tsx", "offers": "The weekly checks page.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "lib/securityChecks.ts", "offers": "Server-side visibility for the navigation.", "onlyFrom": ["app/chat/page.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
       "id": "rockwell-journal",
       "name": "Rockwell Journal",
       "protects": "The shared trade journal, voice entry, market checks and settlement.",

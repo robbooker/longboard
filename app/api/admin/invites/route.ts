@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
-import { createInviteLink } from "@/lib/invites";
+import { createInviteLink, inviteCutoff, inviteRecipient } from "@/lib/invites";
 import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
@@ -40,14 +40,19 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await adminClient()
     .from("invites")
-    .select("id, email, invited_by_email, created_at, accepted_at, revoked_at, status")
+    .select("id, email, invited_by_email, created_at, accepted_at, revoked_at, status, invite_token_created_at")
     .order("created_at", { ascending: false });
 
   if (error) {
     return NextResponse.json(plainErrorBody("admin/invites", "fetch_failed", error), { status: 500 });
   }
 
-  return NextResponse.json({ invites: (data ?? []) as InviteRow[] });
+  const cutoff = inviteCutoff();
+  const invites = (data ?? []).map(({ invite_token_created_at: issued, ...row }) => {
+    const expired = issued == null ? Date.parse(row.created_at) < cutoff : Date.parse(issued) <= cutoff;
+    return row.status === "pending" && expired ? { ...row, status: "expired" } : row;
+  });
+  return NextResponse.json({ invites });
 }
 
 export async function POST(req: NextRequest) {
@@ -70,6 +75,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "server_misconfigured" }, { status: 500 });
   }
   const admin = adminClient();
+  const recipient = await inviteRecipient(admin, email);
+  if (recipient.error) {
+    return NextResponse.json(plainErrorBody("admin/invites", "profile_lookup_failed", recipient.error), { status: 500 });
+  }
+  if (recipient.privileged) {
+    return NextResponse.json({ error: "privileged_account" }, { status: 409 });
+  }
   const inviteLink = createInviteLink();
 
   // 1. If an invite already exists, reset it to pending with a fresh durable

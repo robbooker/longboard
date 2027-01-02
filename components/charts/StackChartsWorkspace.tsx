@@ -25,7 +25,6 @@ import type { AlpacaPosition } from "@/types/alpaca";
 import type { GainersData, PolygonTickerSnapshot } from "@/types/polygon";
 import {
   DEFAULT_ROB_TOP_STOCKS,
-  ROB_TOP_STOCKS_EDITOR_EMAIL,
   normalizeRobTopStocks,
   parseRobTopStocksText,
 } from "@/lib/charts/robTopStocks";
@@ -103,13 +102,9 @@ type TopGainersState =
   | { status: "error"; data: GainersData | null; error: string };
 
 type RobTopStocksState =
-  | { status: "loading"; symbols: string[]; error: null; updatedAt: string | null; updatedByEmail: string | null }
-  | { status: "ready"; symbols: string[]; error: null; updatedAt: string | null; updatedByEmail: string | null }
-  | { status: "error"; symbols: string[]; error: string; updatedAt: string | null; updatedByEmail: string | null };
-
-type ViewerState =
-  | { status: "loading"; email: null }
-  | { status: "ready"; email: string | null };
+  | { status: "loading"; symbols: string[]; error: null; updatedAt: string | null; canEdit: boolean }
+  | { status: "ready"; symbols: string[]; error: null; updatedAt: string | null; canEdit: boolean }
+  | { status: "error"; symbols: string[]; error: string; updatedAt: string | null; canEdit: boolean };
 
 type PositionState =
   | { status: "idle"; positions: AlpacaPosition[] }
@@ -893,7 +888,7 @@ async function fetchRobTopStocks(signal?: AbortSignal) {
   return {
     symbols: normalizeRobTopStocks(json?.symbols),
     updatedAt: typeof json?.updatedAt === "string" ? json.updatedAt : null,
-    updatedByEmail: typeof json?.updatedByEmail === "string" ? json.updatedByEmail : null,
+    canEdit: json?.canEdit === true,
   };
 }
 
@@ -910,7 +905,7 @@ async function saveRobTopStocks(symbols: string[]) {
   return {
     symbols: normalizeRobTopStocks(json?.symbols),
     updatedAt: typeof json?.updatedAt === "string" ? json.updatedAt : null,
-    updatedByEmail: typeof json?.updatedByEmail === "string" ? json.updatedByEmail : null,
+    canEdit: json?.canEdit === true,
   };
 }
 
@@ -2129,11 +2124,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
     symbols: DEFAULT_ROB_TOP_STOCKS,
     error: null,
     updatedAt: null,
-    updatedByEmail: null,
-  });
-  const [viewer, setViewer] = useState<ViewerState>({
-    status: "loading",
-    email: null,
+    canEdit: false,
   });
   const [positions, setPositions] = useState<PositionState>({
     status: "idle",
@@ -2363,7 +2354,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
         symbols: current.symbols,
         error: null,
         updatedAt: current.updatedAt,
-        updatedByEmail: current.updatedByEmail,
+        canEdit: false,
       }));
       try {
         const data = await fetchRobTopStocks(controller.signal);
@@ -2373,7 +2364,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
           symbols: data.symbols,
           error: null,
           updatedAt: data.updatedAt,
-          updatedByEmail: data.updatedByEmail,
+          canEdit: data.canEdit,
         });
         setRobListDraft(data.symbols.join("\n"));
       } catch (error) {
@@ -2383,7 +2374,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
           symbols: current.symbols,
           error: error instanceof Error ? error.message : "Rob's List unavailable.",
           updatedAt: current.updatedAt,
-          updatedByEmail: current.updatedByEmail,
+          canEdit: false,
         }));
       }
     }
@@ -2392,31 +2383,6 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
     return () => {
       cancelled = true;
       controller.abort();
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadViewer() {
-      try {
-        const response = await fetch("/api/auth/me", { cache: "no-store" });
-        if (!response.ok) {
-          if (!cancelled) setViewer({ status: "ready", email: null });
-          return;
-        }
-        const data = (await response.json()) as { email?: unknown };
-        if (!cancelled) {
-          setViewer({ status: "ready", email: typeof data.email === "string" ? data.email.toLowerCase() : null });
-        }
-      } catch {
-        if (!cancelled) setViewer({ status: "ready", email: null });
-      }
-    }
-
-    void loadViewer();
-    return () => {
-      cancelled = true;
     };
   }, []);
 
@@ -3105,7 +3071,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
         symbols: data.symbols,
         error: null,
         updatedAt: data.updatedAt,
-        updatedByEmail: data.updatedByEmail,
+        canEdit: data.canEdit,
       });
       setRobListDraft(data.symbols.join("\n"));
       setRobListEditing(false);
@@ -3124,7 +3090,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
   }
 
   function renderRobTopStocks() {
-    const isRobListEditor = viewer.email === ROB_TOP_STOCKS_EDITOR_EMAIL;
+    const isRobListEditor = robTopStocks.canEdit;
     return (
       <div className="stack-watchlist__rows">
         <div className="stack-shared-list-meta">
@@ -3138,7 +3104,7 @@ export default function StackChartsWorkspace({ initialSymbol }: { initialSymbol:
             </button>
           )}
         </div>
-        {robListEditing && (
+        {isRobListEditor && robListEditing && (
           <form className="stack-rob-list-editor" onSubmit={submitRobList}>
             <textarea
               value={robListDraft}

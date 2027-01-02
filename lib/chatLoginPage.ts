@@ -9,7 +9,7 @@ import { RESEARCH_PAGES } from "@/lib/club/reports";
 import { linkedChart } from "@/lib/liveChart/link";
 
 /** Built-in pages every signed-in member's chat knows by name (components/chat/hooks/useChatPages.ts). */
-const BUILT_IN_LOGIN_PAGES: readonly string[] = ["faq", "gainers-table", "news-feed", "grok-bot", "rockwell-journal", ...RESEARCH_PAGES];
+const BUILT_IN_LOGIN_PAGES: readonly string[] = ["faq", "gainers-table", "news-feed", "grok-bot", "rockwell-journal", "security-checks", ...RESEARCH_PAGES];
 
 /**
  * The games library is a page of its own (/chat/games), not a page inside the chat. Its name still

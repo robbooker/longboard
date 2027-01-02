@@ -82,14 +82,15 @@ describe("admin routes answer a database failure in plain words", () => {
   it("a bulk invite reset reports each failed email without the database's words", async () => {
     const res = await BULK_RESET(req("/api/admin/invites/bulk-reset", "POST", { emails: ["new@example.test"] }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ results: [{ email: "new@example.test", ok: false, error: PLAIN_ERROR_MESSAGE }] });
+    expect(await res.json()).toEqual({ skipped: 0, results: [{ email: "new@example.test", ok: false, error: PLAIN_ERROR_MESSAGE }] });
     expect(logged()).toContain(RAW);
   });
 });
 
 describe("claiming an invite", () => {
   const claim = () => CLAIM(req("/api/invites/claim", "POST", { token: "t".repeat(40), password: "long-enough-password" }));
-  const pendingInvite = () => mock.result.mockReturnValueOnce({ data: { id: "i1", email: "new@example.test", accepted_at: null, revoked_at: null, status: "pending" }, error: null }).mockReturnValueOnce({ data: [], error: null });
+  // The link is read (with its dates), then taken, then the profile is looked up.
+  const pendingInvite = () => { const row = { id: "i1", email: "new@example.test", accepted_at: null, revoked_at: null, status: "pending", created_at: new Date().toISOString(), invite_token_created_at: new Date().toISOString() }; mock.result.mockReturnValueOnce({ data: row, error: null }).mockReturnValueOnce({ data: row, error: null }).mockReturnValueOnce({ data: [], error: null }); };
 
   it("a password too long for the sign-in service is refused up front with its own reason", async () => {
     const res = await CLAIM(req("/api/invites/claim", "POST", { token: "t".repeat(40), password: "p".repeat(73) }));

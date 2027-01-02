@@ -171,6 +171,7 @@ export type RoomNavProps = FindActions & {
   /** The Research row under Booker Stock Club (whoever has the club room and a name). */
   showResearch?: boolean;
   showJournal?: boolean;
+  showSecurityChecks?: boolean;
   /**
    * #406: the apps this member may use (the server decided, lib/chatApps.server.ts), listed in the
    * Apps section below the rooms. Each opens as a page with its own id (the Reader: "reader").
@@ -249,6 +250,7 @@ function RoomNav({
   showGainersPages,
   showResearch = false,
   showJournal = false,
+  showSecurityChecks = false,
   apps,
   showInnerCircleUpgrade = false,
   showGoalGrid = false,
@@ -1047,6 +1049,7 @@ function RoomNav({
     addRoom({ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false }, "Updates");
   if (studio) addLink("The Studio", "/chat/studio?room=" + studio, "Top links");
   if (calendarPage) addPage(calendarPage.name, calendarPage.id);
+  if (showSecurityChecks) addPage("Security checks", "security-checks");
   if (showFaq) addPage("FAQ", FAQ_CHAT_PAGE);
   for (const group of visibleGroups) {
     for (const row of group.rows) addRoom(row, group.label);
@@ -1175,6 +1178,28 @@ function RoomNav({
           {sections[id]?.node}
         </Fragment>
       ))}
+      {showSecurityChecks && (
+        <a
+          href="/chat?page=security-checks"
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+            event.preventDefault();
+            if (navigationBusy) return;
+            if (openPageId !== "security-checks") saveSnapshot();
+            setSearchOpen(false);
+            onOpenPage("security-checks");
+          }}
+          aria-current={openPageId === "security-checks" ? "page" : undefined}
+        >
+          <span
+            className={styles.roomMark}
+            aria-hidden="true"
+            data-initials="SC"
+            style={{ background: chatAvatarColor("security-checks") }}
+          />
+          <span className={styles.roomRowText}>Security checks</span>
+        </a>
+      )}
       {canArrange && <ArrangeButton open={arranging} onToggle={() => setSidebarArranging(!arranging)} />}
       {layout === "rowan" && member && <button className={styles.rowanAccount}
         onClick={() => window.dispatchEvent(new Event("chat-open-profile-settings"))}>

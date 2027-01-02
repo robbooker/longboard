@@ -77,7 +77,7 @@ import { GET as longingGET } from "@/app/api/command2/this-week-in-longing/route
 import { POST as briefingRequestPOST } from "@/app/api/briefings/request/route";
 import { GET as briefingStatusGET } from "@/app/api/briefings/status/route";
 import { GET as chartsGainersGET } from "@/app/api/charts/gainers/route";
-import { GET as robListGET } from "@/app/api/charts/rob-list/route";
+import { GET as robListGET, PUT as robListPUT } from "@/app/api/charts/rob-list/route";
 import { GET as chartTokenGET } from "@/app/api/ably/chart-token/route";
 import { GET as polygonBarsGET } from "@/app/api/polygon/bars/route";
 
@@ -308,7 +308,7 @@ describe("the member check itself", () => {
     m.requireChatUser.mockResolvedValue(CHAT_CLUB);
     expect(await requireMarketMember()).toEqual({ ok: true, id: "chat-acct", via: "chat" });
     m.getCurrentUser.mockResolvedValue(MEMBER);
-    expect(await requireMarketMember()).toEqual({ ok: true, id: "acct-member", via: "longboard" });
+    expect(await requireMarketMember()).toEqual({ ok: true, id: "acct-member", via: "longboard", role: "user" });
   });
 
   it("a Longboard account with no profile but a member's chat sign-in is let in by the chat sign-in", async () => {
@@ -726,5 +726,42 @@ describe("the way back after sign-in", () => {
       expect(html).toContain(`href="/login?next=${encodeURIComponent("/chat?room=main")}"`);
       expect(html).not.toContain("evil.example");
     }
+  });
+});
+
+describe("shared chart list", () => {
+  const owner = "00000000-0000-4000-8000-000000000001";
+  const other = "00000000-0000-4000-8000-000000000002";
+
+  it.each([
+    { name: "owner", setting: owner, id: owner, role: "admin", canEdit: true },
+    { name: "another admin", setting: owner, id: other, role: "admin", canEdit: false },
+    { name: "ordinary member", setting: owner, id: owner, role: "user", canEdit: false },
+    { name: "missing setting", setting: undefined, id: owner, role: "admin", canEdit: false },
+    { name: "invalid setting", setting: "invalid", id: owner, role: "admin", canEdit: false },
+  ])("enforces edit permission for $name", async ({ setting, id, role, canEdit }) => {
+    vi.stubEnv("CHAT_OWNER_ACCOUNT_ID", setting);
+    m.getCurrentUser.mockResolvedValue({ ok: true, user: { ...MEMBER.user, id, role } });
+    const path = "/api/charts/rob-list";
+    const read = await robListGET(get(path));
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ canEdit, symbols: expect.any(Array), updatedAt: null });
+    m.from.mockClear();
+    const write = await robListPUT(new NextRequest("https://app.test" + path, {
+      method: "PUT", body: JSON.stringify({ symbols: ["ABC"] }),
+    }));
+    expect(write.status).toBe(canEdit ? 200 : 403);
+    if (canEdit) {
+      expect(m.from).toHaveBeenCalledWith("chart_shared_watchlists");
+      expect(await write.json()).toEqual({ canEdit: true, symbols: expect.any(Array), updatedAt: null });
+    } else {
+      expect(m.from).not.toHaveBeenCalled();
+      expect(await write.json()).toEqual({ error: role === "admin" ? "rob_list_editor_only" : "admin_only" });
+    }
+  });
+
+  it("keeps chat members read-only", async () => {
+    m.requireChatUser.mockResolvedValue(chatSession({ longboard: true }));
+    expect(await (await robListGET(get("/api/charts/rob-list"))).json()).toMatchObject({ canEdit: false });
   });
 });
