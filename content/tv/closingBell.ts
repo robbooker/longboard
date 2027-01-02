@@ -8,6 +8,17 @@ type ClosingBell = Pick<TvVideo, "title" | "tickers" | "streamUid" | "runtime" |
 // Add each new day at the top. The newest picture also heads the list.
 const DAYS: readonly ClosingBell[] = [
   {
+    day: "2026-12-31",
+    title: "Four in one morning",
+    tickers: ["JEM", "VIVK", "SLXN", "APVO"],
+    streamUid: "6ac32825634b135e65cc9a0a40cdbf22",
+    runtime: "1:22",
+    durationSeconds: 82,
+    posterTime: 9,
+    shortDescription: "Four club posts before 10 AM Eastern. Three closed up more than 70%. One closed down 77%.",
+    description: "The club posted four stocks on Thursday morning: 707 Cayman Holdings (JEM), Vivakor (VIVK), Silexion Therapeutics (SLXN) and Aptevo Therapeutics (APVO). JEM closed up 73.51%, VIVK up 84.26% and APVO up 81.36% from Wednesday’s close. SLXN was posted at $1.97 before the open and closed at $0.28, down 77.42%. Also: the last session of 2026 on Wall Street, and the S&P 500’s 6.14% gain for the year.",
+  },
+  {
     day: "2026-12-30",
     title: "Since when?",
     tickers: ["AKAN"],
