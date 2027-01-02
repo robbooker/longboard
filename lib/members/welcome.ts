@@ -205,7 +205,7 @@ const CLUB_ITEMS: Rich[] = [
   [{ b: "The #1 Short of the Day." }, " For those of you interested in short selling."],
   [{ b: "Real-Time Alerts." }, " Delivered to your devices through the Booker App."],
   [{ b: "Monday Morning Live Webinars." }, " Join me every Monday at 8 AM Eastern before the market opens."],
-  [{ b: "Complete Training Library." }, " Learn my trading system, including entries, exits, risk management and trade selection. Available January 1."],
+  [{ b: "Complete Training Library." }, " Learn my trading system, including entries, exits, risk management and trade selection. Coming in January."],
   [{ b: "My Trading Indicator." }, " Install and use the same indicator I use to plan my trades. Available now in the Booker App."],
   [{ b: "The $5,000 Project." }, " Follow along as I trade $5,000 of my own money. The wins, the losses, the mistakes. All of it. We get started January 10."],
   [{ b: "January 30\u201331 Online Trading Workshop." }, " I\u2019ll spend two days teaching you my trading systems and giving you a first look at some new ones I\u2019m working on. If you can\u2019t make it, you\u2019ll get the recording. More details coming January 10."],
@@ -214,7 +214,7 @@ const CLUB_ITEMS: Rich[] = [
 const INNER_CIRCLE_ITEMS: Rich[] = [
   [{ b: "Monthly Trading Masterclasses." }, " Each month, I\u2019ll take you deeper into my trading strategies, beginning with our January 30\u201331 online workshop. More details coming January 10."],
   [{ b: "Monthly Members-Only Q&A." }, " Bring your trading questions and let\u2019s talk through them together. Our first session is Saturday, January 16, at 10 AM Eastern. You\u2019ll receive the join link one week before the session."],
-  [{ b: "Big Trades Monthly Newsletter." }, " Follow my research into stocks I believe have the potential for significant moves. The first issue arrives January 1."],
+  [{ b: "Big Trades Monthly Newsletter." }, " Follow my research into stocks I believe have the potential for significant moves. The first issue arrives in January."],
   [{ b: "Two-Day Live Trading Conference." }, " Join me in person on December 4\u20135, 2027, for an entire weekend dedicated to becoming a better trader. More details coming in April."],
   [{ b: "Live Conference Streaming." }, " If you can\u2019t make it in person, you can attend the entire conference online."],
   [{ b: "Full Conference Recordings." }, " Revisit every session and learn at your own pace."],
