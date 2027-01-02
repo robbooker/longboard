@@ -25,6 +25,7 @@ let db;try{({db}=await import(target.href));}finally{await unlink(target);}
 const one=async(sql,args=[])=>(await db.query(sql,args)).rows[0];
 let checks=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);checks++;};
 const up=await readFile(`${root}supabase/migrations/20261107120000_chat_gainers_facts.sql`,'utf8');
+const sharesUp=await readFile(`${root}supabase/migrations/20270308120001_chat_gainers_facts_shares.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/20261107120000_chat_gainers_facts.down.sql`,'utf8');
 const ahUp=await readFile(`${root}supabase/migrations/20261110190000_chat_gainers_after_hours.sql`,'utf8');
 const ahDown=await readFile(`${root}supabase/rollbacks/20261110190000_chat_gainers_after_hours.down.sql`,'utf8');
@@ -224,6 +225,9 @@ await db.exec(floatDown+"\n-- before the facts rollback");
 await db.exec(down);
 eq((await one(`select to_regclass('public.chat_gainers_facts') r`)).r,null,'rolled back');
 await db.exec(up+"\n-- again");
+await db.exec(sharesUp);
+await db.exec(sharesUp);
+eq(await one("select shares_outstanding,shares_checked_at from chat_gainers_facts where ticker='AEHL'"),{shares_outstanding:null,shares_checked_at:null},'shares start unknown');
 eq((await one('select count(*)::int n from chat_gainers_facts')).n,331,'re-applies');
 console.log(`chat-gainers-table database: ${checks} checks passed`);
 process.exit(0);
