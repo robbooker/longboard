@@ -98,6 +98,8 @@ if(productionOnly.includes('20270216120000_chat_big_news.sql'))productionOnly.pu
 if(productionOnly.some(f=>['20261111170000_chat_merge_linked_profiles.sql','20261209120000_chat_member_managers.sql','20261109100000_members_stripe.sql','20270224120000_member_product_lists.sql'].includes(f)))productionOnly.push('20270305120000_member_master_list.sql');
 if(productionOnly.includes('20270305120000_member_master_list.sql'))productionOnly.push('20270306120000_member_one_sign_in.sql');
 if(productionOnly.includes('20270305120000_member_master_list.sql'))productionOnly.push('20270307120000_chat_member_badges.sql');
+// The code join edits functions as the two files below leave them: without either, it waits too.
+if(['20270306120000_member_one_sign_in.sql','20261019150000_chat_activity_inbox_fast.sql'].some(f=>productionOnly.includes(f)))productionOnly.push('20270308120000_chat_join_code_account.sql');
 for(const file of (await readdir(`${root}/supabase/migrations`)).filter(f=>f>'20260917202524_'&&!productionOnly.includes(f)).sort()){
  const sql=await readFile(`${root}/supabase/migrations/${file}`,'utf8');
  if(!ran.has(sql))try{await db.exec(sql);}catch(e){throw Error(`${file}: ${e.message}`);}
