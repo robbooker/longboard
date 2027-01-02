@@ -2,7 +2,7 @@
 
 ## In plain English
 
-The chat is one app, but it is built in **areas**: Rockwell Journal, Gainers, Booker Stock Club, DMs, TV,
+The chat is one app, but it is built in **areas**: Security checks, Rockwell Journal, Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, the Live Chart, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
 the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, the Goal Grid, the Guided Tour, the Juniper Layout, and the Trading Desk. Each area is a group of files that do
@@ -124,6 +124,10 @@ feed use them as well, so they belong to no area.
 | `lib/gainerBalloons/places.server.ts` | The search of the balloons' list of U.S. places, and its rate limit; server only, no database | Only `app/api/chat/member/location/route.ts` |
 
 Allowed crossings: none.
+
+#### Security checks (`security-checks`)
+
+The chat server checks visibility through `lib/securityChecks.ts`. The chat opens the Security checks screen on demand. Its route filters weekly entries before sending them to the browser.
 
 #### Rockwell Journal (`rockwell-journal`)
 

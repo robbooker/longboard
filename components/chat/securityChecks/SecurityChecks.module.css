@@ -1,0 +1,43 @@
+.page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font: calc(17px * var(--chat-text-scale, 1))/1.65 var(--chat-font-ui, system-ui, sans-serif);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.page article {
+  max-width: 44em;
+  margin: auto;
+  padding: 2em clamp(16px, 5cqi, 40px) 6em;
+}
+.page :is(h1, h2, h3, h4) {
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.page h1 { font-size: clamp(2em, 7cqi, 3em); }
+.page h2 { margin: 1.6em 0 .6em; font-size: 1.55em; }
+.page h3 { font-size: 1.25em; }
+.page h4 { margin: 1.5em 0 .6em; }
+.page section[id] { margin-top: 1.5em; padding-top: 1.5em; border-top: 1px solid var(--chat-line); }
+.page a { color: var(--chat-palm); text-decoration: underline; text-underline-offset: .2em; }
+.page p, .page ul { margin: .85em 0; }
+.page ul { list-style: disc; padding-left: 1.25em; }
+.page li + li { margin-top: .6em; }
+.page li::marker { color: var(--chat-palm); }
+.page dl {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: .5em;
+  background: var(--chat-panel-raised);
+  border: 1px solid var(--chat-line);
+  border-radius: .6em;
+  padding: .85em;
+}
+.page dt { font-size: .85em; color: var(--chat-muted); }
+.page dd { margin: 0; font-size: 1.55em; font-weight: 700; }
+.page dl div { display: flex; flex-direction: column; justify-content: space-between; }
