@@ -679,6 +679,14 @@
         { "file": "lib/chatTour.ts", "offers": "The launch and seen rules for the account preferences read.", "onlyFrom": ["app/api/chat/theme/route.ts"] }
       ],
       "allowed": []
+    },
+    {
+      "id": "pairs",
+      "name": "Pairs",
+      "protects": "The admin research page, daily prices and pair statistics.",
+      "files": ["app/chat/pairs/**", "app/api/chat/pairs/**", "lib/pairs/**"],
+      "public": [],
+      "allowed": []
     }
   ]
 }

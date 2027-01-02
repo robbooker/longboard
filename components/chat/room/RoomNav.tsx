@@ -742,6 +742,24 @@ function RoomNav({
               <span className={styles.roomRowText}>Chat usage</span> <ChatIcon name="lock" size={14} />
             </a>
           )}
+          {!groupFolded && group.fold === "admin" && isAdmin && (
+            <a
+              href="/chat/pairs"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-locked="true"
+              data-sidebar-pairs="true"
+              aria-label="Pairs (admins only, opens in a new tab)"
+            >
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials="P"
+                style={{ background: chatAvatarColor("group:admin") }}
+              />
+              <span className={styles.roomRowText}>Pairs</span> <ChatIcon name="lock" size={14} />
+            </a>
+          )}
         </>
       ),
     };
