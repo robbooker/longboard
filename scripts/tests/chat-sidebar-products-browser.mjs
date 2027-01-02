@@ -359,6 +359,7 @@ const EXPECTED_ADMIN_GROUPS = [
     rows: [
       ['admins', 'Admins', false],
       ['/admin/usage', 'Chat usage', true],
+      ['/chat/pairs', 'Pairs', true],
     ],
   },
 ];

@@ -86,7 +86,7 @@ try{
   await has(p,"$90.00");
   // Keyboard navigation through the real focus order, including the modal focus trap.
   const press=async(label,key="Enter")=>{
-    for(let i=0;i<100;i++){
+    for(let i=0;i<160;i++){ // room for every link in the sidebar before the journal
       if(await p.evaluate(label=>{
         const el=document.activeElement;
         return el?.matches("[data-journal] :is(button,input)")&&
