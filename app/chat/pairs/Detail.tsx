@@ -22,6 +22,9 @@ export default function Detail({ pair: p, t }: { pair: Pair; t: Stats }) {
       <h2>
         <span className={s.a}>{p.first}</span> / <span className={s.b}>{p.second}</span>
       </h2>
+      {p.group === "Mixed" && (p.a.startsWith("X:") || p.b.startsWith("X:")) && (
+        <p>Stocks and crypto close at different times of day, so past results are approximate.</p>
+      )}
       <Charts pair={p} t={t} />
       <section>
         <h3>Today</h3>

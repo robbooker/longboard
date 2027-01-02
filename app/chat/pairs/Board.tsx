@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { unpack } from "@/lib/pairs/payload";
 import { groups } from "@/lib/pairs/favorites";
 import type { Stats } from "@/lib/pairs/stats";
 import Detail from "./Detail";
@@ -98,6 +99,7 @@ export default function Board() {
         if (!r.ok) throw Error();
         return r.json();
       })
+      .then(unpack)
       .then((rows) => {
         if (!Array.isArray(rows) || !rows.length) throw Error();
         setData(rows);

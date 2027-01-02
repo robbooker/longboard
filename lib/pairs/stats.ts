@@ -5,7 +5,7 @@ type Day = {
   b: number;
   rolling: number | null;
   stretch: number | null;
-  slope: number | null;
+  slope?: number | null;
 };
 const mean = (x: number[]) => x.reduce((s, n) => s + n, 0) / x.length;
 const sd = (x: number[]) => {
@@ -94,9 +94,13 @@ function monthsBefore(date: string, months: number) {
   d.setUTCDate(Math.min(day, last.getUTCDate()));
   return d.toISOString().slice(0, 10);
 }
-export function analyze(left?: Price[], right?: Price[]) {
+export function analyze(
+  left?: Price[],
+  right?: Price[],
+  options: { invertB?: boolean; group?: string } = {},
+) {
   if (!left || !right) return null;
-  const lookup = new Map(right.map((p) => [p.date, p.close]));
+  const lookup = new Map(right.map((p) => [p.date, options.invertB ? 1 / p.close : p.close]));
   const points = left
     .flatMap(({ date, close: a }) => {
       const b = lookup.get(date);
@@ -110,22 +114,19 @@ export function analyze(left?: Price[], right?: Price[]) {
     rb = returns(b),
     la = a.map(Math.log),
     lb = b.map(Math.log);
-  const spreads: number[] = [];
+  let last: number[] = [];
   let distance = 0;
   const days: Day[] = points.map((p, i) => {
     const rolling = i < 60 ? null : fit(ra.slice(i - 60, i), rb.slice(i - 60, i)).correlation;
-    if (i < 250) return { ...p, rolling, stretch: null, slope: null };
-    // The intercept is intentionally retained in the spread. Only past spreads set its baseline.
-    const { slope } = fit(lb.slice(i - 250, i), la.slice(i - 250, i));
-    const spread = la[i] - slope * lb[i];
-    let stretch = null;
-    if (i >= 310) {
-      const past = spreads.slice(-60),
-        scale = sd(past);
-      distance = spread - mean(past);
-      stretch = scale > 1e-12 ? distance / scale : 0;
-    }
-    spreads.push(spread);
+    if (i < 310) return { ...p, rolling, stretch: null, slope: null };
+    // Compare every observation in the window under a single, prior-only fit.
+    const { slope, intercept } = fit(lb.slice(i - 250, i), la.slice(i - 250, i));
+    const leftover = (j: number) => la[j] - (intercept + slope * lb[j]);
+    const past = Array.from({ length: 60 }, (_, k) => leftover(i - 60 + k));
+    const scale = sd(past);
+    distance = leftover(i) - mean(past);
+    const stretch = scale > 1e-12 ? distance / scale : 0;
+    if (i === points.length - 1) last = Array.from({ length: 250 }, (_, k) => leftover(i - 249 + k));
     return { ...p, rolling, slope, stretch };
   });
   const today = days.at(-1)!,
@@ -134,8 +135,7 @@ export function analyze(left?: Price[], right?: Price[]) {
   let streak = 0;
   for (let i = days.length - 1; i >= 0 && (days[i].stretch ?? 0) * Math.sign(stretch) > 1.5; i--) streak++;
   const rolling = days.flatMap((d) => (d.rolling === null ? [] : [d.rolling]));
-  const last = spreads.slice(-250);
-  const phi = last.length === 250 ? fit(last.slice(0, -1), last.slice(1)).slope : 0;
+  const phi = sd(last) > 1e-12 ? fit(last.slice(0, -1), last.slice(1)).slope : 0;
   const yearStart = monthsBefore(today.date, 12);
   const year = days.findIndex((d) => d.date >= yearStart);
   const ratios = days.slice(year).map((d) => d.a / d.b);
@@ -155,10 +155,14 @@ export function analyze(left?: Price[], right?: Price[]) {
       return days.findLastIndex((d) => d.date <= cutoff);
     }),
   ];
+  const directions = ra.slice(-250).flatMap((v, i) => {
+    const w = rb[rb.length - 250 + i];
+    return v && w ? [Number(v * w > 0)] : [];
+  });
   function leg(values: number[], r: number[]) {
     return {
       changes: indices.map((i) => (i < 0 ? null : change(values[i], values.at(-1)!))),
-      volatility: sd(r) * Math.sqrt(252),
+      volatility: sd(r) * Math.sqrt(options.group === "Crypto" ? 365 : 252),
     };
   }
   return {
@@ -173,7 +177,7 @@ export function analyze(left?: Price[], right?: Price[]) {
     annual: fit(ra.slice(-250), rb.slice(-250)).correlation,
     min: rolling.length ? Math.min(...rolling) : null,
     max: rolling.length ? Math.max(...rolling) : null,
-    agreement: mean(ra.slice(-250).map((v, i) => Number(v * rb[rb.length - 250 + i] > 0))),
+    agreement: directions.length ? mean(directions) : null,
     halfLife: phi > 0 && phi < 1 ? -Math.LN2 / Math.log(phi) : null,
     ratio,
     low,

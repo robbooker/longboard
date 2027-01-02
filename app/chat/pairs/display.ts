@@ -1,6 +1,6 @@
 import type { favorites } from "@/lib/pairs/favorites";
 import type { Stats } from "@/lib/pairs/stats";
-export type Pair = (typeof favorites)[number] & { stats: Stats | null };
+export type Pair = Omit<(typeof favorites)[number], "invertB"> & { stats: Stats | null };
 export const num = (v: number | null, d = 2) => (v === null ? "—" : v.toFixed(d));
 export function side(p: Pair, t: Stats) {
   if (t.slope < 0)

@@ -6,13 +6,22 @@ function pair(
   first: string,
   second: string,
   group: (typeof groups)[number],
+  invertB?: boolean,
 ) {
-  return { id, a, b, first, second, group };
+  return { id, a, b, first, second, group, invertB };
 }
 export const favorites = [
   pair("nvda-tsla", "NVDA", "TSLA", "NVIDIA", "Tesla", "Stocks"),
   pair("nvda-btc", "NVDA", "X:BTCUSD", "NVIDIA", "Bitcoin", "Mixed"),
-  pair("aud-cad", "C:AUDUSD", "C:USDCAD", "Australian dollar", "Canadian dollar", "Currencies"),
+  pair(
+    "aud-cad",
+    "C:AUDUSD",
+    "C:USDCAD",
+    "Australian dollar (in US dollars)",
+    "Canadian dollar (in US dollars)",
+    "Currencies",
+    true,
+  ),
   pair("eth-btc", "X:ETHUSD", "X:BTCUSD", "Ethereum", "Bitcoin", "Crypto"),
   pair("xom-xle", "XOM", "XLE", "Exxon", "Energy fund", "Mixed"),
   pair("xom-cvx", "XOM", "CVX", "Exxon", "Chevron", "Stocks"),

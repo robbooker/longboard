@@ -55,3 +55,42 @@ it("isolates a failed ticker", () => {
   expect(analyze(undefined, bars)).toBeNull();
   expect(analyze(bars, other)).not.toBeNull();
 });
+it("keeps every stretch unchanged when the second price changes units", () => {
+  const original = analyze(bars, other)!;
+  const scaled = analyze(
+    bars,
+    other.map((p) => ({ ...p, close: p.close * 1000 })),
+  )!;
+  original.days.forEach(({ stretch }, i) => {
+    if (stretch === null) expect(scaled.days[i].stretch).toBeNull();
+    else expect(Math.abs(scaled.days[i].stretch! - stretch)).toBeLessThan(1e-9);
+  });
+  expect(scaled.reset).toBeCloseTo(original.reset, 10);
+  expect(scaled.halfLife).toBeCloseTo(original.halfLife!, 9);
+  expect(scaled.cases.map((c) => c.date)).toEqual(original.cases.map((c) => c.date));
+});
+it("stays near zero as older observations with a different slope roll off", () => {
+  const x = bars.map((p, i) => ({ ...p, close: Math.exp(6 + 0.1 * Math.sin(((i - 649) * Math.PI) / 10)) }));
+  const y = x.map((p, i) => ({ ...p, close: Math.exp(5 + (i < 460 ? 2 : 1) * (Math.log(p.close) - 6)) }));
+  const s = analyze(y, x)!;
+  expect(s.days[589].slope! - s.slope).toBeGreaterThan(0.15);
+  expect(Math.abs(s.stretch)).toBeLessThan(0.01);
+});
+it("inverts before computing returns, ratios and relationships", () => {
+  const inverse = bars.map((p) => ({ ...p, close: 1 / p.close }));
+  const s = analyze(bars, inverse, { invertB: true })!;
+  expect(s.ratio).toBeCloseTo(1);
+  expect(s.correlation).toBeCloseTo(1);
+  expect(s.legs[1].changes[0]).toBeCloseTo(s.legs[0].changes[0]!);
+});
+it("annualizes crypto pairs over 365 days and ignores unchanged days", () => {
+  const crypto = analyze(bars, other, { group: "Crypto" })!;
+  expect(crypto.legs[0].volatility / analyze(bars, other)!.legs[0].volatility).toBeCloseTo(
+    Math.sqrt(365 / 252),
+  );
+  const flat = bars.map((p) => ({ ...p, close: 1 }));
+  expect(analyze(bars, flat)!.agreement).toBeNull();
+  flat[649].close = bars[649].close > bars[648].close ? 2 : 0.5;
+  expect(analyze(bars, flat)!.agreement).toBe(1);
+  expect(analyze(flat, bars)!.agreement).toBe(1);
+});
