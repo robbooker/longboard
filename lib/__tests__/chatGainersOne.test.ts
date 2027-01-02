@@ -49,7 +49,7 @@ describe("single chart facts route", () => {
     mocks.today.mockResolvedValue(undefined);
     mocks.shares.mockReturnValue(5000000);
     mocks.refresh.mockResolvedValue(new Map([["TEST", 6000000]]));
-    maybeSingle.mockResolvedValue({ data: null, error: null });
+    maybeSingle.mockReset().mockResolvedValue({ data: null, error: null });
   });
   it.each([["admins", false, false], ["admins", true, true], ["all", false, true]] as const)("dilution audience %s, admin %s", async (audience, admin, allowed) => {
     vi.stubEnv("GAINERS_DILUTION", "1");
@@ -59,11 +59,26 @@ describe("single chart facts route", () => {
       mocks.auth.mockResolvedValue({ ok: true, access: { admin } });
       mocks.today.mockResolvedValue(saved);
       const view = { asOf: "2026-12-30", flags: [], deals: [], warrants: [] };
-      maybeSingle.mockResolvedValue({ data: { status: "ok", view }, error: null });
+      maybeSingle.mockResolvedValueOnce({ data: saved, error: null }).mockResolvedValue({ data: { status: "ok", view }, error: null });
       const answer = await (await read("TEST")).json();
       if (allowed) expect(answer.dilution).toEqual(view);
       else expect(answer).not.toHaveProperty("dilution");
-      expect(from).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      expect(from).toHaveBeenCalledTimes(allowed ? 2 : 0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it.each([null, 5000000])("omits dilution for table-only alerts with cached shares %s", async (shares) => {
+    vi.stubEnv("GAINERS_DILUTION", "1");
+    vi.stubEnv("SEC_USER_AGENT", "Test reader");
+    vi.stubEnv("GAINERS_DILUTION_AUDIENCE", "all");
+    try {
+      mocks.today.mockResolvedValue(saved);
+      mocks.shares.mockReturnValue(shares);
+      const answer = await (await read("TEST")).json();
+      expect(answer.country).toBe(display.country);
+      expect(answer).not.toHaveProperty("dilution");
+      expect(from).not.toHaveBeenCalledWith("chat_gainers_dilution");
     } finally {
       vi.unstubAllEnvs();
     }

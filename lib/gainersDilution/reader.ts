@@ -1,9 +1,18 @@
 import { enabled } from "./config";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { secUrl } from "../chatGainersDilution";
+import { secUrl, type DilutionView } from "../chatGainersDilution";
 import { askPedroAi } from "../pedro/commands";
 import { polygonGet } from "../polygon/client";
-import { deterministic, plainText, secRead, selectDocuments, submissions, windows, type Document } from "./edgar";
+import {
+  deterministic,
+  plainText,
+  SecBlocked,
+  secRead,
+  selectDocuments,
+  submissions,
+  windows,
+  type Document,
+} from "./edgar";
 import { adjust, instructions, verify, type Split } from "./verify";
 
 export type Candidate = {
@@ -12,6 +21,10 @@ export type Candidate = {
   newest_filing_at: string | null;
   attempts: number;
   status: string | null;
+  reader?: string | null;
+  filed_view?: DilutionView | null;
+  splits?: Split[] | null;
+  splits_checked_at?: string | null;
 };
 const table = "chat_gainers_dilution";
 async function splits(ticker: string) {
@@ -32,17 +45,32 @@ export async function readTicker(db: SupabaseClient, row: Candidate, today: stri
     const { error } = await db.from(table).upsert({ ticker, checked_at, read_at: new Date().toISOString(), ...values });
     if (error) throw new Error("Could not save reading");
   };
+  const update = async (values: Record<string, unknown>) => {
+    const { error } = await db
+      .from(table)
+      .update({ checked_at, ...values })
+      .eq("ticker", ticker);
+    if (error) throw new Error("Could not save check");
+  };
+  // Always apply the entire history to original terms, including cached future executions.
+  async function refreshSplits(original?: DilutionView | null) {
+    const cached = row.splits_checked_at && Date.now() - Date.parse(row.splits_checked_at) < 86400000;
+    const splits = cached ? (row.splits ?? null) : await io.splits(ticker).catch(() => null);
+    const view = original ? structuredClone(original) : undefined;
+    if (view) adjust(view, splits, today);
+    return { splits, splits_checked_at: cached ? row.splits_checked_at : checked_at, ...(view && { view }) };
+  }
   try {
     const list = await submissions(ticker, io.read);
     const newest = list[0]?.accepted ?? null;
     if (
       row.status !== "failed" &&
       row.read_at &&
+      !(row.reader === "capped" && new Date(row.read_at).toISOString().slice(0, 10) < checked_at.slice(0, 10)) &&
       Date.now() - Date.parse(row.read_at) < 7 * 86400000 &&
       (!newest || (row.newest_filing_at && Date.parse(newest) <= Date.parse(row.newest_filing_at)))
     ) {
-      const { error } = await db.from(table).update({ checked_at }).eq("ticker", ticker);
-      if (error) throw new Error("Could not save check");
+      await update({ attempts: 0, ...(await refreshSplits(row.filed_view)) });
       return "unchanged";
     }
     const docs: Document[] = [];
@@ -68,7 +96,7 @@ export async function readTicker(db: SupabaseClient, row: Candidate, today: stri
           documents: excerpts.length,
           characters: excerpts.reduce((n, d) => n + d.text.length, 0),
         });
-        const raw = await io.ask(input, instructions, AbortSignal.timeout(35000));
+        const raw = await io.ask(input, instructions, AbortSignal.timeout(35000), false);
         if (!raw) throw new Error("No model answer");
         verify(
           view,
@@ -76,24 +104,38 @@ export async function readTicker(db: SupabaseClient, row: Candidate, today: stri
           docs.filter((d) => excerpts.some((e) => e.url === d.url)),
           today,
         );
-      }
+      } else reader = "capped";
     }
 
-    if (view.warrants.length || view.deals.length)
-      adjust(view, await io.splits(ticker).catch(() => null), today);
     const items = [...view.flags, ...view.warrants, ...view.deals];
     if (items.some((i) => !secUrl(i.url))) throw new Error("Invalid filing");
     const status = items.length ? "ok" : "none";
-    await save({ view, status, attempts: 0, reader, as_of: view.asOf || null, newest_filing_at: newest });
-    return status;
-  } catch {
     await save({
-      view: { asOf: "", flags: [], warrants: [], deals: [] },
-      status: "failed",
-      attempts: row.attempts + 1,
-      as_of: null,
-      reader: null,
+      filed_view: view,
+      ...(await refreshSplits(view)),
+      status,
+      attempts: 0,
+      reader,
+      as_of: view.asOf || null,
+      newest_filing_at: newest,
     });
-    return "failed";
+    return status;
+  } catch (error) {
+    const blocked = error instanceof SecBlocked;
+    if (blocked) {
+      // A partial upsert leaves the existing daily reservation count intact.
+      const marker = await db.from("chat_gainers_dilution_daily").upsert({
+        day: new Date().toISOString().slice(0, 10),
+        blocked_until: new Date(Date.now() + 15 * 60000).toISOString(),
+      });
+      if (marker.error) throw new Error("Could not record SEC backoff");
+    }
+    const attempts = row.attempts + 1;
+    if (row.status === "ok" || row.status === "none") {
+      await update({ attempts });
+    } else {
+      await save({ view: { asOf: "", flags: [], warrants: [], deals: [] }, status: "failed", attempts });
+    }
+    return blocked ? "blocked" : "failed";
   }
 }

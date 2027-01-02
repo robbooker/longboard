@@ -1060,7 +1060,7 @@ function hasPedroAiProvider(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
 }
 
-export async function askPedroAi(input: string, instructions = SYSTEM_PROMPT, signal?: AbortSignal): Promise<string | null> {
+export async function askPedroAi(input: string, instructions = SYSTEM_PROMPT, signal?: AbortSignal, allowFallback = true): Promise<string | null> {
   const providers = [
     { name: "Anthropic", configured: Boolean(process.env.ANTHROPIC_API_KEY), ask: askAnthropic },
     { name: "OpenAI", configured: Boolean(process.env.OPENAI_API_KEY), ask: askOpenAI },
@@ -1073,9 +1073,11 @@ export async function askPedroAi(input: string, instructions = SYSTEM_PROMPT, si
       const text = await provider.ask(input, instructions, signal);
       if (text) return text;
       failures.push(`${provider.name}: empty response`);
+      if (!allowFallback) break;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       failures.push(`${provider.name}: ${message}`);
+      if (!allowFallback) break;
       if (!signal) console.warn(`[pedro] ${provider.name} provider failed; trying fallback`, message);
     }
   }

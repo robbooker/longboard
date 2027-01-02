@@ -23,7 +23,9 @@ export async function GET(req: NextRequest) {
   const start = Date.now();
   for (const row of (data as Candidate[]).slice(0, 3)) {
     if (Date.now() - start > 140000) break;
-    results.push(await readTicker(db, row, today));
+    const result = await readTicker(db, row, today);
+    results.push(result);
+    if (result === "blocked") break;
   }
   return NextResponse.json({ ran: true, results }, { headers });
 }

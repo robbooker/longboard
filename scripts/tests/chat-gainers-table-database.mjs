@@ -65,10 +65,21 @@ eq((await queue())[0],'TEST','newest eligible alert first');
 await db.exec("insert into public.chat_gainers_dilution(ticker,view,status,attempts) values ('TEST','{}','failed',1)");
 for (const [attempts,hours] of [[1,1],[2,6],[3,24]]) {
   for(const delta of [-1,1]){
-    await db.query("update public.chat_gainers_dilution set attempts=$1, read_at=now()-make_interval(mins=>$2) where ticker='TEST'",[attempts,60*hours+delta]);
+    await db.query("update public.chat_gainers_dilution set attempts=$1, checked_at=now()-make_interval(mins=>$2) where ticker='TEST'",[attempts,60*hours+delta]);
     eq((await queue()).includes('TEST'),delta>0,'retry delay');
   }
 }
+await db.exec("update chat_gainers_dilution set status='ok', attempts=2, checked_at=now()-interval '2 hours' where ticker='TEST'");
+eq((await queue()).includes('TEST'),false,'good row respects retry delay');
+await db.exec("update chat_gainers_dilution set attempts=0, reader='capped', checked_at=now() where ticker='TEST'");
+eq((await queue()).includes('TEST'),false,'no immediate cap retry');
+await db.exec("update chat_gainers_dilution set read_at=now()-interval '24 hours' where ticker='TEST'");
+eq((await queue()).includes('TEST'),true,'cap expires next UTC day');
+await db.exec("insert into chat_gainers_dilution_daily(day,blocked_until) values ((now() at time zone 'UTC')::date,now()+interval '15 minutes') on conflict(day) do update set blocked_until=excluded.blocked_until");
+eq(await queue(),[],'shared block');
+eq((await one('select public.reserve_gainers_dilution(1) ok')).ok,false,'pause preserves daily count');
+await db.exec("update chat_gainers_dilution_daily set blocked_until=now()-interval '1 second'");
+eq((await queue()).includes('TEST'),true,'resume after block');
 await db.exec('rollback');
 const table=async()=>(await db.query(`select ticker,last_alert_at,alerts,country,cash_usd,not_found,last_after_hours from chat_gainers_table('2026-11-06')`)).rows;
 let rows=await table();

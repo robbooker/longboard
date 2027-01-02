@@ -1020,7 +1020,7 @@ export default function Pane({ visible, place, asked: wants, first, showing, hea
           {dilution?.warrants.map((w, i) => <a key={symbol+i} hidden aria-label={warrantLabel(w)} href={secUrl(w.url) ? w.url : undefined} target="_blank" rel="noopener noreferrer" />)}
         </div>
         <div data-part="deals" className={s.deals} hidden={!on.dilution || waiting || now?.symbol !== symbol}>
-          {dilution?.deals.map((deal, i) => (
+          {dilution?.deals.map((deal, i) => deal.unadjusted ? <span hidden key={symbol + i} /> : (
             <a key={symbol + i} hidden aria-label={dealLabel(deal)} href={secUrl(deal.url) ? deal.url : undefined} target="_blank" rel="noopener noreferrer">
               <span role="tooltip">{dealLabel(deal)}</span>
             </a>

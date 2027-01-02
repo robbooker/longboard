@@ -15,6 +15,8 @@ export type Document = Filing & { text: string };
 let directory: { until: number; ids: Map<string, number> } | undefined;
 let nextRequest = 0;
 
+export class SecBlocked extends Error {}
+
 export async function secRead(url: string) {
   const agent = process.env.SEC_USER_AGENT?.trim();
   if (!agent) throw new Error("SEC disabled");
@@ -27,8 +29,23 @@ export async function secRead(url: string) {
     cache: "no-store",
     signal: AbortSignal.timeout(12000),
   });
+  if (response.status === 403 || response.status === 429) throw new SecBlocked();
   if (!response.ok) throw new Error("SEC unavailable");
-  return response.text();
+  if (!url.includes("/Archives/")) return response.text();
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Missing filing");
+  const decoder = new TextDecoder();
+  let remaining = 4 * 1024 * 1024;
+  let text = "";
+  while (remaining > 0) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value.subarray(0, remaining), { stream: true });
+    remaining -= value.length;
+  }
+  await reader.cancel();
+  console.info("gainers-dilution filing reached 4 MB limit");
+  return text + decoder.decode();
 }
 
 export type Read = typeof secRead;

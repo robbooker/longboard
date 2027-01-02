@@ -33,10 +33,10 @@ function Flags({ flags, warrants, deals, asOf }: DilutionView) {
       </button>}
       <small>From SEC filings through {asOf}. Filings can lag what has happened since.</small>
       {warrants.map((w, i) => <a key={"w"+i} href={secUrl(w.url) ? w.url : undefined} target="_blank" rel="noopener noreferrer">
-        {warrantLabel(w)}{w.unadjusted && " before a later split"} ↗
+        {warrantLabel(w)} ↗
       </a>)}
       {deals.map((d, i) => <a key={"d"+i} href={secUrl(d.url) ? d.url : undefined} target="_blank" rel="noopener noreferrer">
-        {dealLabel(d)}{d.unadjusted && " before a later split"} ↗
+        {dealLabel(d)} ↗
       </a>)}
     </div>
   );

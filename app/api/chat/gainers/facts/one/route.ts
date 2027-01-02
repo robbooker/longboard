@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
     const validPrice = Number.isFinite(clientPrice) && clientPrice > 0 && clientPrice < 1_000_000;
     const price = (tableRow ? snapshot?.quote?.price : null) ?? (validPrice ? clientPrice : null);
     const cached = cachedGainersShares(ticker);
-    if (tableRow && cached) return answer(chartFacts(tableRow, price, cached, today));
+    if (tableRow && cached && !(enabled() && audience)) return answer(chartFacts(tableRow, price, cached, today));
 
     // Today's alerts can include tickers with no facts record. Only a real record permits a refresh.
     const { data, error } = await db.from("chat_gainers_facts")
@@ -66,7 +66,8 @@ export async function GET(request: NextRequest) {
     const source = tableRow ?? data;
     if (!source) return json(null);
     const shares = cached ?? (data && !error ? await sharesForFacts(ticker, data) : null);
-    return answer(chartFacts(source, price, shares, today));
+    const facts = chartFacts(source, price, shares, today);
+    return data && !error ? answer(facts) : json(facts);
   } catch {
     return json(null, 503);
   }

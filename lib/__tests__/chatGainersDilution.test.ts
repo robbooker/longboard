@@ -26,3 +26,11 @@ it("requires a visible candle on the deal day, even between visible dates", () =
   expect(dealPositions([deal], days)).toEqual([undefined]);
   expect(dealPositions([deal], days.set(day, 0))).toEqual([0]);
 });
+
+it("keeps unchecked terms on the card without placing a deal marker", () => {
+  const unchecked = { ...deal, unadjusted: true };
+  const days = new Map([[Date.parse(deal.date) / 86400000, 5]]);
+  expect(dealPositions([unchecked, deal], days)).toEqual([undefined, 5]);
+  expect(dealLabel(unchecked)).toContain("split history not checked");
+  expect(warrantLabel({ ...warrant, unadjusted: true })).toContain("split history not checked");
+});
