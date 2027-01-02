@@ -1,0 +1,337 @@
+.page {
+  max-width: 1500px;
+  margin: auto;
+  padding: clamp(14px, 3vw, 48px);
+  color: var(--text-primary);
+  font: 14px/1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.page header,
+.controls,
+.charts h4 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.page header {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+}
+.page h1,
+.page h2,
+.page h3 {
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+}
+.page h1 {
+  font-size: 38px;
+}
+.page h2 {
+  font-size: 28px;
+  margin: 24px 0;
+}
+.page h3 {
+  font-size: 21px;
+  margin-bottom: 14px;
+}
+.page h4 {
+  font-weight: 600;
+  margin: 18px 0 8px;
+}
+.page small,
+.page p,
+.page dt {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.page small {
+  display: block;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.page p {
+  margin: 8px 0;
+  max-width: 90ch;
+}
+.controls {
+  justify-content: flex-start;
+  margin-bottom: 18px;
+  gap: 6px;
+}
+.page button,
+.page select {
+  padding: 7px 13px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+.page button[aria-pressed="true"] {
+  background: var(--text-primary);
+  color: var(--bg);
+}
+.page button:hover,
+.page button:focus-visible {
+  border-color: var(--accent);
+}
+.controls label,
+.controls .reverse {
+  display: none;
+}
+.page .board,
+.page section table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+  background: var(--surface);
+}
+.board th,
+.board td,
+.page section th,
+.page section td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.board thead th,
+.page section thead th {
+  background: var(--surface-hi);
+  font-weight: 500;
+}
+.board th button {
+  border: 0;
+  background: none;
+  text-align: left;
+  padding: 0;
+}
+.board th[aria-sort="ascending"],
+.board th[aria-sort="descending"] {
+  box-shadow: inset 0 -2px var(--accent);
+}
+.board tbody tr {
+  cursor: pointer;
+}
+.board tbody tr:hover,
+.board tbody tr:focus-visible {
+  background: var(--accent-10);
+}
+.board th:first-child {
+  width: 21%;
+}
+.board td:nth-child(2) {
+  width: 15%;
+}
+.board td:nth-child(6) {
+  max-width: 23ch;
+}
+.board svg {
+  width: 100%;
+  height: 34px;
+  min-width: 85px;
+}
+.a,
+.b {
+  color: color-mix(in srgb, var(--accent) 78%, var(--text-primary));
+}
+.b {
+  color: color-mix(in srgb, var(--danger) 80%, var(--text-primary));
+}
+.meter {
+  position: relative;
+  background: var(--border);
+  height: 5px;
+  margin-top: 6px;
+  width: 84px;
+}
+.meter:after,
+.meter i {
+  position: absolute;
+  content: "";
+  background: var(--text-primary);
+  height: 100%;
+}
+.meter:after {
+  left: 50%;
+  width: 1px;
+  height: 11px;
+  top: -3px;
+}
+.page article {
+  max-width: 1040px;
+  margin: auto;
+}
+.page section,
+.charts {
+  margin: 18px 0;
+  padding: clamp(12px, 2vw, 24px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.page dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+.page dl div {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.page dd {
+  font-size: 19px;
+  font-weight: 600;
+}
+.scroll {
+  overflow: auto;
+  white-space: nowrap;
+}
+.controls time {
+  margin-left: auto;
+}
+.plot {
+  position: relative;
+  height: 168px;
+  cursor: crosshair;
+}
+.plot > div {
+  pointer-events: none;
+}
+.plot b,
+.plot i,
+.plot em {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+}
+.plot b {
+  right: 64px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--surface);
+  font-size: 11px;
+  padding: 1px 4px;
+}
+.plot i {
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--text-primary);
+}
+.plot em {
+  top: 0;
+  left: 0;
+  right: 62px;
+  height: var(--zone);
+  background: var(--danger-15);
+  border-bottom: 1px dashed var(--danger);
+}
+.plot em + em {
+  top: auto;
+  bottom: 0;
+  border-top: 1px dashed var(--danger);
+  border-bottom: 0;
+}
+@media (max-width: 1050px) {
+  .board,
+  .board tbody,
+  .board tbody tr {
+    display: block;
+  }
+  .page .board {
+    background: none;
+  }
+  .board thead {
+    display: none;
+  }
+  .board tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
+    gap: 14px;
+  }
+  .board tbody tr {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px;
+  }
+  .page .board th:first-child,
+  .page .board td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 0;
+    width: 100%;
+    max-width: none;
+    text-align: right;
+  }
+  .page .board th:first-child {
+    display: block;
+    text-align: left;
+    font-size: 16px;
+  }
+  .board td:before {
+    content: attr(data-label);
+    text-align: left;
+    color: var(--text-secondary);
+    min-width: 38%;
+  }
+  .board svg {
+    width: 56%;
+  }
+  .board td:last-child {
+    border: 0;
+  }
+  .controls label,
+  .controls .reverse {
+    display: block;
+  }
+  .controls label {
+    font-size: 12px;
+  }
+  .page section table {
+    font-size: 12px;
+  }
+  .page section td,
+  .page section th {
+    padding: 8px 4px;
+  }
+}
+
+.plot u {
+  position: absolute;
+  left: 0;
+  right: 62px;
+  border-top: 1px dashed var(--text-tertiary);
+  pointer-events: none;
+  z-index: 2;
+}
+.page section table {
+  overflow-wrap: anywhere;
+}
+.scroll table {
+  overflow-wrap: normal;
+}
+.page .board td[colspan] {
+  justify-content: flex-start;
+}
+.page .board td[colspan]:before {
+  display: none;
+}
+@media (max-width: 400px) {
+  .page section table {
+    font-size: 11px;
+  }
+  .page button,
+  .page select {
+    padding: 6px 9px;
+  }
+  .controls time {
+    font-size: 12px;
+  }
+}

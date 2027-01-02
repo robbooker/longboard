@@ -225,6 +225,7 @@ export const TESTS = [
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
   // #640: 10 AM Eastern so the access reminders' cron is outside its 9 PM to 8 AM quiet hours.
   { name: 'chat-members-welcome', area: 'billing', preload: 'chat-members-join-preload.mjs', env: ['members', 'cron', 'accessReminders'], timeout: 360, clock: '10:00' },
+  { name: 'chat-pairs', area: 'pairs', env: ['polygon'] },
   { name: 'chat-gainers-table', area: 'gainers', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #476: the heading as one slim "About this table" bar; reuses the Gainers Table's fake Polygon.
   // #528: Gainer Balloons (the app and the Dual, Quad and Six card), with a fake Polygon (chat-gainer-balloons-preload.mjs).
